@@ -440,7 +440,10 @@ int main(int argc, char **argv) {
     M.print(Out->os(), nullptr, false);
   } else if (EmitMetallib) {
     mullion::metallib::MetallibWriter writer;
-    writer.Write(M, Out->os());
+    if (auto error = writer.Write(M, Out->os())) {
+      errs() << toString(std::move(error)) << '\n';
+      return 1;
+    }
   } else {
     WriteBitcodeToFile(
       M, Out->os(), false, nullptr, true

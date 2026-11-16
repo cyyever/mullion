@@ -2770,7 +2770,7 @@ Converter::SampleImplicit(
   // `Other` reads where not; the branch, with the sample's value and residency joined after it, is at the insert point
   auto Choose = [&](llvm::Value *Fits, auto &&Other, bool Mergeable) {
     auto Whole = ir.CreateCall(QuadAll, {Fits});
-    Whole->setDoesNotAccessMemory();
+    Whole->setMemoryEffects(MemoryEffects::none());
     auto Head = ir.GetInsertBlock();
     auto Tail = SplitAtInsertPoint(ir, Head);
     auto Own = llvm::BasicBlock::Create(ctx.llvm, "sample_implicit", Head->getParent(), Tail);
@@ -2886,7 +2886,7 @@ Converter::MinMaxFilter(
   if (Derivatives) {
     auto Any =
         air.AirCall("air.quad_any", ir.getInt1Ty(), {Reduces}, air.AirAttributes({{~0U, AirAttribute::Convergent}}));
-    Any->setDoesNotAccessMemory();
+    Any->setMemoryEffects(MemoryEffects::none());
     Taken = Any;
   }
   auto Head = ir.GetInsertBlock();
@@ -2989,7 +2989,7 @@ Converter::MinMaxFilter(
     Reducer->addFnAttr(Attribute::Convergent);
     Reducer->addFnAttr(Attribute::NoUnwind);
     Reducer->addFnAttr(Attribute::WillReturn);
-    Reducer->addFnAttr(Attribute::ReadOnly);
+    Reducer->setMemoryEffects(MemoryEffects::readOnly());
     IRBuilderBase::InsertPointGuard Guard(ir);
     ir.SetInsertPoint(llvm::BasicBlock::Create(ctx.llvm, "entry", Reducer));
     // the caller's values are not this function's
