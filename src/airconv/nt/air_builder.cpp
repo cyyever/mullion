@@ -9,6 +9,9 @@
 #include "llvm/Support/raw_ostream.h"
 #include <cmath>
 #include <format>
+#include <algorithm>
+#include <array>
+#include <string_view>
 
 namespace llvm::air {
 
@@ -1591,46 +1594,34 @@ AIRBuilder::CreateAtomicRMW(AtomicRMWInst::BinOp Op, Value *Ptr, Value *Val) {
     debug << "invalid operation: atomicrmw: not a valid address space.\n";
     return nullptr; // TODO
   }
-  Signedness Sign = Signedness::Unsigned;
-  switch (Op) {
-  case llvm::AtomicRMWInst::Add:
-    FnName += "add";
-    break;
-  case llvm::AtomicRMWInst::Sub:
-    FnName += "sub";
-    break;
-  case llvm::AtomicRMWInst::And:
-    FnName += "and";
-    break;
-  case llvm::AtomicRMWInst::Or:
-    FnName += "or";
-    break;
-  case llvm::AtomicRMWInst::Xor:
-    FnName += "xor";
-    break;
-  case llvm::AtomicRMWInst::Max:
-    Sign = Signedness::Signed;
-    FnName += "max";
-    break;
-  case llvm::AtomicRMWInst::Min:
-    Sign = Signedness::Signed;
-    FnName += "min";
-    break;
-  case llvm::AtomicRMWInst::UMax:
-    FnName += "max";
-    break;
-  case llvm::AtomicRMWInst::UMin:
-    FnName += "min";
-    break;
-  case llvm::AtomicRMWInst::Xchg:
-    FnName += "xchg";
-    Sign = Signedness::DontCare;
-    break;
-  default:
-    FnName += "<invalid atomic op>";
-    break;
+  struct Operation {
+    AtomicRMWInst::BinOp Code;
+    std::string_view Name;
+    Signedness Sign;
+  };
+  static constexpr std::array Operations{
+      Operation{AtomicRMWInst::Add, "add", Signedness::Unsigned},
+      Operation{AtomicRMWInst::Sub, "sub", Signedness::Unsigned},
+      Operation{AtomicRMWInst::And, "and", Signedness::Unsigned},
+      Operation{AtomicRMWInst::Or, "or", Signedness::Unsigned},
+      Operation{AtomicRMWInst::Xor, "xor", Signedness::Unsigned},
+      Operation{AtomicRMWInst::Max, "max", Signedness::Signed},
+      Operation{AtomicRMWInst::Min, "min", Signedness::Signed},
+      Operation{AtomicRMWInst::UMax, "max", Signedness::Unsigned},
+      Operation{AtomicRMWInst::UMin, "min", Signedness::Unsigned},
+      Operation{AtomicRMWInst::Xchg, "xchg", Signedness::DontCare},
+  };
+  static_assert(std::ranges::all_of(Operations, [](const auto &Entry) {
+    return !Entry.Name.empty() && std::ranges::count(Operations, Entry.Code, &Operation::Code) == 1;
+  }), "atomic operation names must be nonempty and operation codes unique");
+  auto Entry = std::ranges::find(Operations, Op, &Operation::Code);
+  if (Entry == Operations.end()) {
+    debug << "invalid operation: unsupported atomicrmw.\n";
+    return nullptr;
   }
-  FnName += getTypeOverloadSuffix(TyOp, Sign);
+  FnName += Entry->Name;
+  // AIR atomics overload on the value, not the pointer; global/local already names its address space.
+  FnName += getTypeOverloadSuffix(TyOp, Entry->Sign);
 
   auto Attrs = AirAttributes({{1, AirAttribute::NoCapture}});
 

@@ -11,7 +11,7 @@ Mullion handles graphics only; Wine or CrossOver runs the rest of the game. It i
 
 ## Requirements
 
-- An Apple silicon Mac (M1 or later) running macOS 15 or later.
+- An Apple silicon Mac (M1 or later) running macOS 26 or later, with Metal 4 support.
 - Wine or CrossOver. Stock Wine works without patches or manual DLL overrides.
 - A 64-bit game, or a 32-bit game using Direct3D 10 or 11. Direct3D 12 requires a 64-bit game.
 
@@ -44,7 +44,7 @@ If a game crashes, hangs, or renders incorrectly, open an [issue](https://github
 
 | API | Feature level | Notes |
 |---|---|---|
-| Direct3D 12 | up to 12_2 | Uses Metal 4 on macOS 26+ and Metal 3 on macOS 15 (`MULLION_D3D12_METAL4=0` forces Metal 3). |
+| Direct3D 12 | up to 12_2 | Requires Metal 4. |
 | Direct3D 11 | 11_1 | |
 | Direct3D 10 and 10.1 | 10_1 | Runs on the Direct3D 11 backend. |
 

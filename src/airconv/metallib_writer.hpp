@@ -1,6 +1,7 @@
 #pragma once
 #include "llvm/IR/Module.h"
 #include <array>
+#include "llvm/Support/Error.h"
 #include <cstdint>
 
 namespace mullion::metallib {
@@ -118,7 +119,7 @@ static_assert(sizeof(MTLB_VATY) == 2, "");
 class MetallibWriter {
 
 public:
-  void Write(const llvm::Module &module, llvm::raw_ostream &OS);
+  llvm::Error Write(const llvm::Module &module, llvm::raw_ostream &OS);
 };
 
 } // namespace mullion::metallib
