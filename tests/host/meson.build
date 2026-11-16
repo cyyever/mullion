@@ -158,3 +158,16 @@ test('host_thunk32_args', find_program('python3', native : true),
 # the router's rules, every one of them, without a GPU or a Windows: the policy takes its input as an argument, so
 # precedence, the environment and the 32-bit rule are all reachable here
 test('host_router', executable('host_router', 'router.cpp', override_options : ['cpp_std=c++20'], native : true), suite : 'host')
+
+# Requires a Metal device; the host suite intentionally needs no GPU.
+test('air_bitcode', executable('air_bitcode', 'air_bitcode.cpp',
+  include_directories : llvm_include_path_darwin,
+  dependencies : airconv_dep_darwin,
+  cpp_args : ['-x', 'objective-c++', '-fobjc-arc'],
+  link_args : ['-framework', 'Foundation', '-framework', 'Metal'],
+  native : true), suite : 'native-metal')
+
+test('air_attributes', executable('air_attributes', 'air_attributes.cpp',
+  include_directories : llvm_include_path_darwin,
+  dependencies : airconv_dep_darwin,
+  native : true), suite : 'host')
