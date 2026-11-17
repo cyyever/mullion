@@ -7,3 +7,7 @@
 [submodule "external/spdlog"]
 	path = external/spdlog
 	url = https://github.com/gabime/spdlog.git
+[submodule "tests/engines/unity-graphics"]
+	path = tests/engines/unity-graphics
+	url = https://github.com/Unity-Technologies/Graphics.git
+	branch = 6000.1/staging
