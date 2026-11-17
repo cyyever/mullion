@@ -16,3 +16,6 @@ if test_d3d12
   benchmark('d3d12_upload_changing', upload, args: ['4096', '16', '8', '1', '4'], timeout: 300)
   benchmark('d3d12_upload_boxes', upload, args: ['4096', '16', '0', '1', '4'], timeout: 300)
 endif
+
+# Fixed D3D11 sampling workload; the caller controls AIRCONV_SKIP in a fresh process.
+executable('d3d11_sample_probe', 'd3d11_sample_probe.cpp', dependencies: [cpp.find_library('d3d11'), cpp.find_library('dxgi'), cpp.find_library('d3dcompiler_47')])
