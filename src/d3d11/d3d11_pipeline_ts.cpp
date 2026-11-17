@@ -179,6 +179,7 @@ public:
       }
     }
 
+    TraceGraphicsPipeline(state_rasterization_.handle, *description);
     return this;
   }
 
