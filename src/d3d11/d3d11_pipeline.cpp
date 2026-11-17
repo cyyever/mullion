@@ -24,8 +24,20 @@
 #include "d3d11_pipeline.hpp"
 #include "d3d11_shader.hpp"
 #include "log/log.hpp"
+#include "log/trace.hpp"
 
 namespace mullion {
+
+// The Metal handle is the Render:<handle> key in the pass profiler.
+static void TraceGraphicsPipeline(uint64_t handle, const MTL_GRAPHICS_PIPELINE_DESC &desc) {
+  if (!handle || !mullion::trace::On(mullion::trace::Shader))
+    return;
+  auto hash = [](const ManagedShader &shader) { return shader ? shader->sha1().string() : "none"; };
+  mullion::trace::Write(mullion::trace::Shader, mullion::str::format(
+      "D3D11 Render:", handle, " VS=", hash(desc.VertexShader), " PS=", hash(desc.PixelShader),
+      " GS=", hash(desc.GeometryShader), " HS=", hash(desc.HullShader), " DS=", hash(desc.DomainShader),
+      " samples=", desc.SampleCount));
+}
 
 // the tables each draw or dispatch writes to the argument ring once, which Metal may read ahead of a shader
 constexpr uint32_t kImmutableTables =
@@ -260,6 +272,8 @@ MTLCompiledGraphicsPipeline::RunThreadpoolWork() {
     auto state = device_->GetMTLDevice().newRenderPipelineState(info, err);
     if (!state)
       ERR("Failed to create a graphics pipeline: ", err.description().getUTF8String());
+    else
+      TraceGraphicsPipeline(state.handle, description);
     return state;
   };
 
@@ -309,7 +323,8 @@ MTLCompiledGraphicsPipeline::RunThreadpoolWork() {
 
 MTLCompiledComputePipeline::MTLCompiledComputePipeline(MTLD3D11Device *device, ManagedShader shader) :
     device_(device),
-    shader_(shader->get_shader(ShaderVariantDefault{})) {
+    shader_(shader->get_shader(ShaderVariantDefault{})),
+    shader_hash_(shader->sha1()) {
   auto &size = shader->reflection().ThreadgroupSize;
   whole_simd_groups_ = size[0] * size[1] * size[2] % 32 == 0;
 }
@@ -335,6 +350,8 @@ MTLCompiledComputePipeline::RunThreadpoolWork() {
   state_ = device_->GetMTLDevice().newComputePipelineState(info, err);
   if (!state_)
     ERR("Failed to create a compute pipeline: ", err.description().getUTF8String());
+  else
+    TRACE_IN(Shader, "D3D11 Compute:", state_.handle, " CS=", shader_hash_.string());
   return this;
 }
 

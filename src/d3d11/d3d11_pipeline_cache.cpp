@@ -10,6 +10,9 @@
 #include "DXBCParser/d3d12tokenizedprogramformat.hpp"
 #include "mullion_tasks.hpp"
 #include "log/log.hpp"
+#include "log/trace.hpp"
+#include "util_env.hpp"
+#include <fstream>
 #include "sha1/sha1_util.hpp"
 #include "thread.hpp"
 #include "util_md5.hpp"
@@ -89,20 +92,32 @@ class PipelineCache : public MTLD3D11PipelineCacheBase {
     }
     virtual const Sha1Digest &sha1() { return sha1_; };
 
-#ifdef MULLION_DEBUG
     void dump() final {
-      auto name = "shader_dump_" + sha1_.string() + ".cso";
-      std::ofstream out(name, std::ios::binary);
-      out.write(source_.bytes.data(), source_.bytes.size());
-      out.close();
-      if (out)
-        WARN("shader dumped to ./", name);
-      else
-        ERR("Failed to write shader to ./", name);
-    }
-#else
-    virtual void dump() {}
+#ifdef MULLION_DEBUG
+      dump(source_.bytes);
 #endif
+    }
+
+    void dump(std::string_view bytecode) const {
+      if (bytecode.empty())
+        return;
+      auto directory = env::getEnvVar("MULLION_SHADER_DUMP_PATH");
+      if (directory.empty()) {
+        directory = trace::WindowsDirectory();
+        if (directory.empty())
+          return;
+        directory += "/shaders";
+      }
+      env::createDirectory(directory);
+      auto path = directory + "/" + sha1_.string() + ".dxbc";
+      std::ofstream output(path, std::ios::binary);
+      output.write(bytecode.data(), bytecode.size());
+      output.close();
+      if (!output)
+        ERR("D3D11 shader dump failed: ", path);
+      else
+        TRACE_IN(Shader, "D3D11 shader ", sha1_.string(), " dumped to ", path);
+    }
   };
 
   ShaderCache& scache_;
@@ -162,7 +177,10 @@ class PipelineCache : public MTLD3D11PipelineCacheBase {
       source.bytes.assign(static_cast<const char *>(pBytecode), BytecodeLength);
     auto shader = std::make_unique<CachedSM50Shader>(this, std::move(source), sha1, std::move(info));
     std::unique_lock lock(mutex_shares);
-    return shaders_.try_emplace(sha1, std::move(shader)).first->second.get();
+    auto [it, inserted] = shaders_.try_emplace(sha1, std::move(shader));
+    if (inserted && trace::Heavy(trace::Shader))
+      it->second->dump({static_cast<const char *>(pBytecode), BytecodeLength});
+    return it->second.get();
   }
 
   // the stage a container's code is of, which each Create call takes its own of (Wine's test_stream_output has a

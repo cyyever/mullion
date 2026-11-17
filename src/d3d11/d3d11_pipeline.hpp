@@ -202,6 +202,7 @@ public:
 private:
   MTLD3D11Device *device_;
   CompiledShader *shader_;
+  Sha1Digest shader_hash_;
   bool whole_simd_groups_;
   WMT::Reference<WMT::ComputePipelineState> state_;
 };
