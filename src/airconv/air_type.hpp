@@ -4,14 +4,12 @@
 #include "llvm/IR/Type.h"
 #include "llvm/Support/ErrorHandling.h"
 #include <cassert>
-#include <map>
 
 namespace mullion::air {
 
 class AirType {
 
 public:
-  llvm::Type *getTypeByMetalTypeName(const std::string &name);
   AirType(llvm::LLVMContext &context);
 
   llvm::Type *_bool;
@@ -72,7 +70,6 @@ public:
 
   llvm::Type *_mesh;
 
-  std::map<std::string, llvm::Type *> typeContext;
 
   llvm::LLVMContext &context;
 };
