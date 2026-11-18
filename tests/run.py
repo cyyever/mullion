@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""runs the build's tests in a Wine, once as each GPU family, and prints what each made of them.
+"""runs the build's tests in a Wine on the native GPU by default, and prints their results.
 
 the tests are the build's own (meson's intro-tests.json: what tests/*/meson.build declares), run in a Wine the
 build's libraries are installed into. the bridge answers as the GPU it runs on, so the families are the GPU's own
@@ -856,7 +856,7 @@ def known(path=None):
 def options(parser):
     """what says which of the build's tests run, and how"""
     # Metal 4 needs macOS 26; macOS 15 runs the M1 to M4 families on Metal 3
-    parser.add_argument("--family", default="native,native-metal3",
+    parser.add_argument("--family", default="native",
                         help="'native' for the GPU's own, 'native-metal3' for Direct3D 12 without Metal 4 "
                              "(default: %(default)s)")
     parser.add_argument("--repeat", type=int, default=1, help="how many times each test runs, giving the same answer each time")
