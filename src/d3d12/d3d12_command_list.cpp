@@ -1525,7 +1525,7 @@ public:
       }
 
       auto [depth_bias, scole_scale, depth_bias_clamp, offset] = metal_depth_bias_;
-      if (pso_graphics_->fragment_depth_bias)
+      if (pso_graphics_->fragment_depth_bias && !pso_graphics_->clamp_hardware_bias)
         depth_bias = scole_scale = depth_bias_clamp = 0.0f;
       PassRasterizerState rs{
           pso_graphics_->cull_mode,
@@ -1656,8 +1656,8 @@ public:
             pso_graphics_->depth_bias, pso_graphics_->depth_bias_clamp, pso_graphics_->scole_scale});
         auto bias = static_cast<float *>(ranges) + 2 * count + std::size(blend_factor_);
         bias[0] = constant;
-        bias[1] = slope;
-        bias[2] = clamp;
+        bias[1] = pso_graphics_->clamp_hardware_bias ? 0 : slope;
+        bias[2] = pso_graphics_->clamp_hardware_bias ? 0 : clamp;
         bias[3] = float(pso_graphics_->depth_bias_unorm_max);
       }
       EncodeBuffer(WMTRenderCommandSetFragmentBuffer, ranges_offset, SM50_BINDING_INDEX_DEPTH_RANGES);
