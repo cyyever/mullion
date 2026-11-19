@@ -115,8 +115,8 @@ static_assert(sizeof(ShaderVisibleDescriptorGPUStorage) == 1 << EMBEDDED_DESCRIP
 // a multisample view's sample pattern, and a view of planes' sample count (SM50_TEXTURE_MULTISAMPLE_METADATA)
 static uint64_t
 PlanesMetadata(Texture *texture) {
-  return (texture->centered ? SM50_TEXTURE_MULTISAMPLE_METADATA_CENTERED : 0) |
-         (texture->paired ? SM50_TEXTURE_MULTISAMPLE_METADATA_PAIRED : 0) |
+  return (texture->centered ? uint64_t(SM50_TEXTURE_MULTISAMPLE_METADATA_CENTERED) : uint64_t{0}) |
+         (texture->paired ? uint64_t(SM50_TEXTURE_MULTISAMPLE_METADATA_PAIRED) : uint64_t{0}) |
          uint64_t(texture->plane_count) << SM50_TEXTURE_MULTISAMPLE_METADATA_PLANE_COUNT;
 }
 
@@ -269,7 +269,7 @@ public:
       if (Multisample)
         gpu_storage.SRVTexture.metadata =
             TextureMetadata(Texture->arrayLength(View), 0) |
-            (Texture->sampleCount() == 1 ? SM50_TEXTURE_MULTISAMPLE_METADATA_SINGLE : 0) |
+            (Texture->sampleCount() == 1 ? uint64_t(SM50_TEXTURE_MULTISAMPLE_METADATA_SINGLE) : uint64_t{0}) |
             PlanesMetadata(Texture);
       gpu_storage.SRVTexture.padding[0] = std::bit_cast<uint64_t>(BorderRange);
       // the view's place in its resource, which sampler feedback is recorded for: the first mip and how many mips the
