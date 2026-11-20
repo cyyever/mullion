@@ -99,14 +99,6 @@ SetFlag(D3D12_DESCRIPTOR_RANGE1 *A, const D3D12_DESCRIPTOR_RANGE1 *B) {
   A->Flags = B->Flags;
 };
 
-template <typename T> struct GetType {
-  using ROOT_PARAMETER = std::decay_t<decltype(std::declval<T>().pParameters[0])>;
-  using ROOT_DESCRIPTOR = decltype(std::declval<T>().pParameters[0].Descriptor);
-  using DESCRIPTOR_RANGE =
-      std::decay_t<decltype(std::declval<T>().pParameters[0].DescriptorTable.pDescriptorRanges[0])>;
-  using STATIC_SAMPLER = std::decay_t<decltype(std::declval<T>().pStaticSamplers[0])>;
-};
-
 class RootSignatureDeserializer {
 public:
   RootSignatureDeserializer() = default;
@@ -130,10 +122,10 @@ public:
   template <typename ROOT_SIGNATURE_DESC>
   HRESULT
   DeserializeVersionedRootSignatureImpl(ROOT_SIGNATURE_DESC &Output, SIZE_T DataSize) {
-    using ROOT_PARAMETER = GetType<ROOT_SIGNATURE_DESC>::ROOT_PARAMETER;
-    using ROOT_DESCRIPTOR = GetType<ROOT_SIGNATURE_DESC>::ROOT_DESCRIPTOR;
-    using DESCRIPTOR_RANGE = GetType<ROOT_SIGNATURE_DESC>::DESCRIPTOR_RANGE;
-    using STATIC_SAMPLER = GetType<ROOT_SIGNATURE_DESC>::STATIC_SAMPLER;
+    using ROOT_PARAMETER = std::remove_cvref_t<decltype(*Output.pParameters)>;
+    using ROOT_DESCRIPTOR = decltype(Output.pParameters[0].Descriptor);
+    using DESCRIPTOR_RANGE = std::remove_cvref_t<decltype(*Output.pParameters[0].DescriptorTable.pDescriptorRanges)>;
+    using STATIC_SAMPLER = std::remove_cvref_t<decltype(*Output.pStaticSamplers)>;
 
     // offsets are DWORD-aligned; division checks counts without overflowing (DXC, DxilRootSignatureSerializer.cpp)
     auto contains = [DataSize](uint32_t Offset, size_t Count, size_t Stride) {
@@ -203,10 +195,10 @@ public:
   template <typename ROOT_SIGNATURE_DESC_FROM, typename ROOT_SIGNATURE_DESC_TO>
   HRESULT
   ConvertVersionedRootSignature(ROOT_SIGNATURE_DESC_FROM &From, ROOT_SIGNATURE_DESC_TO &To) {
-    using ROOT_PARAMETER_TO = GetType<ROOT_SIGNATURE_DESC_TO>::ROOT_PARAMETER;
-    using DESCRIPTOR_RANGE_TO = GetType<ROOT_SIGNATURE_DESC_TO>::DESCRIPTOR_RANGE;
-    using STATIC_SAMPLER_FROM = GetType<ROOT_SIGNATURE_DESC_FROM>::STATIC_SAMPLER;
-    using STATIC_SAMPLER_TO = GetType<ROOT_SIGNATURE_DESC_TO>::STATIC_SAMPLER;
+    using ROOT_PARAMETER_TO = std::remove_cvref_t<decltype(*To.pParameters)>;
+    using DESCRIPTOR_RANGE_TO = std::remove_cvref_t<decltype(*To.pParameters[0].DescriptorTable.pDescriptorRanges)>;
+    using STATIC_SAMPLER_FROM = std::remove_cvref_t<decltype(*From.pStaticSamplers)>;
+    using STATIC_SAMPLER_TO = std::remove_cvref_t<decltype(*To.pStaticSamplers)>;
 
     auto pParametersTo = AllocateBuffer<ROOT_PARAMETER_TO>(From.NumParameters);
     if (From.NumParameters && !pParametersTo)
