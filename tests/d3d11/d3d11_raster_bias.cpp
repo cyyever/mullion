@@ -6,6 +6,7 @@
 // shader that passes each primitive on, and with a pixel shader that writes the depth.
 #include "d3d11_test.hpp"
 #include "../raster_bias.hpp"
+#include <algorithm>
 #include <cstddef>
 #include <map>
 
