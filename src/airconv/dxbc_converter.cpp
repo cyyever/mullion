@@ -808,7 +808,7 @@ llvm::Error convert_dxbc_pixel_shader(
                               })
                             : ~0u;
   if (pso_data && (pso_data->conservative || diamond)) {
-    auto &inputs = func_signature.Inputs();
+    auto inputs = func_signature.Inputs();
     for (uint32_t i = 0; i < inputs.size(); i++) {
       if (auto in = std::get_if<air::InputFragmentStageIn>(&inputs[i])) {
         using air::Interpolation;
