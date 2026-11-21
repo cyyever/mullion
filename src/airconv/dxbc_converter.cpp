@@ -2474,7 +2474,7 @@ AIRCONV_API int SM50Initialize(
     return SM50InitializeUncached(pBytecode, BytecodeSize, ppShader, pRefl, ppError);
   BytecodeKey key(std::string_view(static_cast<const char *>(pBytecode), BytecodeSize));
   {
-    std::lock_guard lock(initialized_mutex);
+    std::scoped_lock lock(initialized_mutex);
     if (auto found = initialized_by_bytecode.find(key); found != initialized_by_bytecode.end()) {
       auto &entry = *initialized.at(found->second);
       entry.references++;
@@ -2498,7 +2498,7 @@ AIRCONV_API int SM50Initialize(
     return 0;
   std::unique_ptr<mullion::dxbc::SM50ShaderInternal> duplicate;
   {
-    std::lock_guard lock(initialized_mutex);
+    std::scoped_lock lock(initialized_mutex);
     if (auto found = initialized_by_bytecode.find(key); found != initialized_by_bytecode.end()) {
       // Another thread initialized the same bytecode concurrently; destroy ours after unlocking.
       duplicate.reset(shader);
@@ -2519,7 +2519,7 @@ AIRCONV_API int SM50Initialize(
 AIRCONV_API void SM50Destroy(sm50_shader_t pShader) {
   auto shader = (mullion::dxbc::SM50ShaderInternal *)pShader;
   {
-    std::lock_guard lock(initialized_mutex);
+    std::scoped_lock lock(initialized_mutex);
     if (auto found = initialized.find(shader); found != initialized.end()) {
       if (--found->second->references)
         return;

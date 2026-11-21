@@ -88,7 +88,7 @@ public:
   HRESULT
   STDMETHODCALLTYPE
   GetBuffer(UINT buffer_idx, REFIID riid, void **surface) final {
-    std::lock_guard<d3d11_device_mutex> lock(device_->mutex);
+    std::scoped_lock<d3d11_device_mutex> lock(device_->mutex);
     if (buffer_idx >= backbuffers_.size())
       return DXGI_ERROR_INVALID_CALL;
     return backbuffers_[buffer_idx]->QueryInterface(riid, surface);

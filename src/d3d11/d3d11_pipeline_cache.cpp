@@ -87,7 +87,7 @@ class PipelineCache : public MTLD3D11PipelineCacheBase {
     CachedSM50Shader(const CachedSM50Shader &copy) = delete;
 
     virtual sm50_shader_t handle() {
-      std::lock_guard<mullion::mutex> lock(shader_mutex);
+      std::scoped_lock<mullion::mutex> lock(shader_mutex);
       if (!shader && !bytecode_.empty()) {
         sm50_error_t err = nullptr;
         MTL_SHADER_REFLECTION reflection;
@@ -108,7 +108,7 @@ class PipelineCache : public MTLD3D11PipelineCacheBase {
       return info_.arguments.data() + info_.reflection.NumConstantBuffers;
     };
     virtual CompiledShader *get_shader(ShaderVariant variant) {
-      std::lock_guard<mullion::mutex> lock(variants_mutex);
+      std::scoped_lock<mullion::mutex> lock(variants_mutex);
       auto c = variants.insert({variant, nullptr});
       if (c.second) {
         c.first->second = std::visit(
@@ -372,7 +372,7 @@ class PipelineCache : public MTLD3D11PipelineCacheBase {
                          const D3D11_INPUT_ELEMENT_DESC *pInputElementDesc,
                          UINT NumElements,
                          IMTLD3D11InputLayout **ppInputLayout) override {
-    std::lock_guard<mullion::mutex> lock(mutex_ia_);
+    std::scoped_lock<mullion::mutex> lock(mutex_ia_);
     std::vector<MTL_SHADER_INPUT_LAYOUT_ELEMENT_DESC> buffer(NumElements);
     uint32_t num_metal_ia_elements;
     HRESULT hr;
@@ -424,7 +424,7 @@ class PipelineCache : public MTLD3D11PipelineCacheBase {
         desc.Strides[element.output_slot] =
             std::max<uint32_t>(desc.Strides[element.output_slot], element.offset + sizeof(uint32_t));
     desc.RasterizedStream = RasterizedStream;
-    std::lock_guard<mullion::mutex> lock(mutex_so_);
+    std::scoped_lock<mullion::mutex> lock(mutex_so_);
     return so_layouts.CreateStateObject(&desc, ppSOLayout);
   };
 
@@ -439,7 +439,7 @@ class PipelineCache : public MTLD3D11PipelineCacheBase {
   Pipeline *
   GetOrMake(std::unordered_map<Key, std::unique_ptr<Pipeline>> &pipelines, mullion::mutex &mutex, const Key &key,
             Make make) {
-    std::lock_guard lock(mutex);
+    std::scoped_lock lock(mutex);
     auto it = pipelines.try_emplace(key, nullptr).first;
     if (!it->second) {
       it->second = make();

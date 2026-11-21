@@ -139,7 +139,7 @@ public:
   ) {
     // held buffers cannot be retired (IDXGISwapChain::ResizeBuffers, Remarks).
     {
-      std::lock_guard<mullion::mutex> lock(buffer_refs_.mutex);
+      std::scoped_lock<mullion::mutex> lock(buffer_refs_.mutex);
       if (buffer_refs_.referenced_buffers)
         return FAIL(DXGI_ERROR_INVALID_CALL);
     }
