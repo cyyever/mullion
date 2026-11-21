@@ -28,7 +28,7 @@ private:
       this->ViewTexture(pResource->texture_.ptr(), descriptor);
     }
 
-    ~SRV() {}
+    ~SRV() = default;
   };
 
 public:
