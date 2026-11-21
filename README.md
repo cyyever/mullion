@@ -52,14 +52,14 @@ Direct3D 12 capabilities:
 
 | Feature | Support | Notes |
 |---|---|---|
-| Feature level | 12_2 | 12_0 and above require macOS 26.4+ for Metal placement sparse resources; earlier macOS versions report 11_1. |
+| Feature level | 12_2 on M3 or later, up to 12_1 on M1 and M2 | 12_0 and above require macOS 26.4+ for Metal placement sparse resources; earlier macOS versions report 11_1. |
 | Shader model | 6.8 | DXBC and DXIL compile directly to Apple AIR through LLVM. |
 | Resource binding | Tier 3 | |
 | Resource heaps | Tier 2 | |
 | Tiled and reserved resources | Tier 4 | Requires macOS 26.4+ (`d3d12.tiledResources = False` disables). |
 | Conservative rasterization | Tier 3 | Emulated via a mesh shader. Counts toward 12_2 by default; direct capability queries report unsupported unless `d3d12.reportEmulatedFeatures = True`. |
 | Variable rate shading | Tier 2 | Emulated in pixel shaders (up to 2x2 coarse pixels, 16x16 tiles). Direct queries report unsupported unless `d3d12.reportEmulatedFeatures = True`. |
-| Ray tracing | Tier 1.1 | `MULLION_D3D12_RAYTRACING=0` disables it (and drops feature level below 12_2) for games that break when ray tracing is exposed. |
+| Ray tracing | Tier 1.1 on M3 or later | `MULLION_D3D12_RAYTRACING=0` disables it (and drops feature level below 12_2) for games that break when ray tracing is exposed. |
 | Mesh and amplification shaders | Tier 1 | |
 | Sampler feedback | Tier 1.0 | Emulated; direct queries report unsupported unless `d3d12.reportEmulatedFeatures = True`. |
 | Programmable sample positions | Tier 1 | Emulated; direct queries report unsupported unless `d3d12.reportEmulatedFeatures = True`. |
