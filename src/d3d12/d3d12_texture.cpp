@@ -27,6 +27,7 @@
 #include "util_env.hpp"
 #include "mullion_shared_texture.hpp"
 #include "mullion_texture_info.hpp"
+#include "mullion_bc_snorm.hpp"
 #include "com/com_pointer.hpp"
 
 namespace mullion {
@@ -532,7 +533,9 @@ public:
           return E_INVALIDARG;
         texture_info = pTexture->texture_info;
       }
-      Rc<Texture> storage = new Texture(texture_info, device_->GetMTLDevice());
+      bool accurate_bc = desc_.Format == DXGI_FORMAT_BC4_SNORM || desc_.Format == DXGI_FORMAT_BC5_SNORM ||
+                         desc_.Format == DXGI_FORMAT_BC4_TYPELESS || desc_.Format == DXGI_FORMAT_BC5_TYPELESS;
+      Rc<Texture> storage = new Texture(texture_info, device_->GetMTLDevice(), accurate_bc);
       WMT::Texture adopted;
       adopted.handle = pTexture ? pTexture->texture : NULL_OBJECT_HANDLE;
       // a small texture's memory is the kernel's to wire quickly, and Metal suballocates it where the device's count
@@ -540,7 +543,7 @@ public:
       // are pooled too, with their contents restored before submission
       const bool target = (texture_info.usage & WMTTextureUsageRenderTarget) &&
                           (desc_.Flags & (D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL));
-      bool pooled = AllowPool && !pTexture && planes == 1 &&
+      bool pooled = !accurate_bc && AllowPool && !pTexture && planes == 1 &&
                           flags.test(TextureAllocationFlag::CpuInvisible) && !(HeapFlags & D3D12_HEAP_FLAG_SHARED) &&
                           ((HeapFlags & D3D12_HEAP_FLAG_CREATE_NOT_ZEROED) || target) &&
                           !(desc_.Flags & D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS);
@@ -560,6 +563,8 @@ public:
         TexturePool::describe(*storage->current(), texture_info);
       if (!resident)
         device_->RegisterResidency(storage->current()->texture());
+      if (storage->current()->signedBC)
+        device_->RegisterResidency(storage->current()->signedBC);
       DescribeSamples(*storage, desc_.SampleDesc);
       if (pHeap || Reserved)
         storage->storage = Texture::Storage::Aliasable;
@@ -812,9 +817,12 @@ public:
         device->UnregisterResidency(texture->planes->current()->texture());
       if (auto allocation = texture->current(); pooled && allocation->recycle_size && device->texture_pool->recycle(allocation))
         return;
-      for (auto storage = texture.ptr(); storage; storage = storage->chroma.ptr())
+      for (auto storage = texture.ptr(); storage; storage = storage->chroma.ptr()) {
         if (storage->current())
           device->UnregisterResidency(storage->current()->texture());
+        if (storage->current() && storage->current()->signedBC)
+          device->UnregisterResidency(storage->current()->signedBC);
+      }
     };
     // an allocation failure before publication must not allocate a deferred queue entry to clean up
     if (initialized_)
@@ -915,11 +923,33 @@ public:
     auto region = LocateCpuRegion(DstSubresource, pDstBox);
     if (!region)
       return FAIL(E_INVALIDARG);
-    if (region->size.width)
-      region->storage->current()->texture().replaceRegion(
-          region->origin, region->size, region->level, region->slice, pSrcData, SrcRowPitch,
-          desc_.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D ? SrcSlicePitch : 0
-      );
+    if (!region->size.width)
+      return S_OK;
+    auto storage = region->storage;
+    std::vector<float> decoded;
+    UINT channels = storage->pixelFormat() == WMTPixelFormatBC5_RGUnorm ||
+                    storage->pixelFormat() == WMTPixelFormatBC5_RGSnorm ? 2 : 1;
+    UINT width = region->size.width, height = region->size.height;
+    if (storage->current()->signedBC) {
+      try { decoded.resize(size_t(width) * height * channels); }
+      catch (const std::bad_alloc &) { return E_OUTOFMEMORY; }
+      auto src = static_cast<const uint8_t *>(pSrcData);
+      for (UINT y = 0; y < height; y++)
+        for (UINT x = 0; x < width; x++)
+          for (UINT channel = 0; channel < channels; channel++) {
+            uint32_t words[2];
+            memcpy(words, src + size_t(y / 4) * SrcRowPitch + size_t(x / 4) * channels * 8 + channel * 8, 8);
+            auto value = decodeBCSnorm(words[0], words[1], (y % 4) * 4 + x % 4);
+            decoded[(size_t(y) * width + x) * channels + channel] = float(value.numerator) / value.denominator;
+          }
+    }
+    storage->current()->texture().replaceRegion(
+        region->origin, region->size, region->level, region->slice, pSrcData, SrcRowPitch,
+        desc_.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D ? SrcSlicePitch : 0
+    );
+    if (!decoded.empty())
+      storage->current()->signedBC.replaceRegion(
+          region->origin, region->size, region->level, region->slice, decoded.data(), width * channels * sizeof(float), 0);
     return S_OK;
   };
 
