@@ -156,7 +156,6 @@ NVNGX_API NVNGX_RESULT
 NVSDK_NGX_D3D12_Init(
     unsigned long long id, const wchar_t *path, ID3D12Device *device, const void *feature_info, unsigned int sdk_version
 ) {
-  Logger::debug("NGX: NVSDK_NGX_D3D12_Init");
   RememberLibraryPaths(feature_info);
   return Start(device);
 }
@@ -165,7 +164,6 @@ NVNGX_API NVNGX_RESULT
 NVSDK_NGX_D3D12_Init_Ext(
     unsigned long long id, const wchar_t *path, ID3D12Device *device, unsigned int sdk_version, const void *parameters
 ) {
-  Logger::debug("NGX: NVSDK_NGX_D3D12_Init_Ext");
   return Start(device);
 }
 
@@ -174,7 +172,6 @@ NVSDK_NGX_D3D12_Init_ProjectID(
     const char *project, unsigned int engine_type, const char *engine_version, const wchar_t *path,
     ID3D12Device *device, unsigned int sdk_version, const void *feature_info
 ) {
-  Logger::debug("NGX: NVSDK_NGX_D3D12_Init_ProjectID");
   RememberLibraryPaths(feature_info);
   return Start(device);
 }
@@ -184,26 +181,22 @@ NVSDK_NGX_D3D12_Init_with_ProjectID(
     const char *project, unsigned int engine_type, const char *engine_version, const wchar_t *path,
     ID3D12Device *device, const void *feature_info, unsigned int sdk_version
 ) {
-  Logger::debug("NGX: NVSDK_NGX_D3D12_Init_with_ProjectID");
   RememberLibraryPaths(feature_info);
   return Start(device);
 }
 
 NVNGX_API NVNGX_RESULT
 NVSDK_NGX_D3D12_Shutdown() {
-  Logger::debug("NGX: NVSDK_NGX_D3D12_Shutdown");
   return NVNGX_RESULT_OK;
 }
 
 NVNGX_API NVNGX_RESULT
 NVSDK_NGX_D3D12_Shutdown1(ID3D12Device *device) {
-  Logger::debug("NGX: NVSDK_NGX_D3D12_Shutdown1");
   return NVNGX_RESULT_OK;
 }
 
 NVNGX_API NVNGX_RESULT
 NVSDK_NGX_D3D12_GetScratchBufferSize(unsigned int feature, const NVNGXParameter *params, size_t *out_size) {
-  Logger::debug("NGX: NVSDK_NGX_D3D12_GetScratchBufferSize");
   if (out_size)
     *out_size = 0;
   return NVNGX_RESULT_OK;
@@ -211,14 +204,12 @@ NVSDK_NGX_D3D12_GetScratchBufferSize(unsigned int feature, const NVNGXParameter 
 
 NVNGX_API NVNGX_RESULT
 NVSDK_NGX_D3D12_AllocateParameters(NVNGXParameter **out_params) {
-  Logger::debug("NGX: NVSDK_NGX_D3D12_AllocateParameters");
   *out_params = new ParametersImpl();
   return NVNGX_RESULT_OK;
 }
 
 NVNGX_API NVNGX_RESULT
 NVSDK_NGX_D3D12_DestroyParameters(NVNGXParameter *params) {
-  Logger::debug("NGX: NVSDK_NGX_D3D12_DestroyParameters");
   delete static_cast<ParametersImpl *>(params);
   return NVNGX_RESULT_OK;
 }
@@ -249,7 +240,6 @@ DLSSG_EstimateVRAM(
 // D3D11's, with Ray Reconstruction and Frame Generation
 NVNGX_API NVNGX_RESULT
 NVSDK_NGX_D3D12_GetCapabilityParameters(NVNGXParameter **out_params) {
-  Logger::debug("NGX: NVSDK_NGX_D3D12_GetCapabilityParameters");
   NVNGX_RESULT result = NVSDK_NGX_D3D11_GetCapabilityParameters(out_params);
   if (NVNGX_FAILED(result))
     return result;
@@ -281,7 +271,6 @@ NVSDK_NGX_D3D12_GetCapabilityParameters(NVNGXParameter **out_params) {
 
 NVNGX_API NVNGX_RESULT
 NVSDK_NGX_D3D12_GetParameters(NVNGXParameter **out_params) {
-  Logger::debug("NGX: NVSDK_NGX_D3D12_GetParameters");
   return NVSDK_NGX_D3D12_GetCapabilityParameters(out_params);
 }
 
@@ -289,7 +278,6 @@ NVNGX_API NVNGX_RESULT
 NVSDK_NGX_D3D12_GetFeatureRequirements(
     IDXGIAdapter *adapter, const NVNGX_FeatureDiscoveryInfo *discovery_info, NVNGX_FeatureRequirement *requirement
 ) {
-  Logger::debug("NGX: NVSDK_NGX_D3D12_GetFeatureRequirements");
   if (!requirement || !discovery_info)
     return NVNGX_RESULT_INVALID_PARAMETER;
   if (discovery_info->FeatureID == NVNGX_FEATURE_SUPERSAMPLING ||
@@ -311,7 +299,6 @@ NVNGX_API NVNGX_RESULT
 NVSDK_NGX_D3D12_CreateFeature(
     ID3D12GraphicsCommandList *list, unsigned int feature, NVNGXParameter *params, unsigned int **out_handle
 ) {
-  Logger::debug("NGX: NVSDK_NGX_D3D12_CreateFeature");
   if (!out_handle)
     return NVNGX_RESULT_INVALID_PARAMETER;
   *out_handle = nullptr;
@@ -536,7 +523,6 @@ NVNGX_API NVNGX_RESULT
 NVSDK_NGX_D3D12_EvaluateFeature(
     ID3D12GraphicsCommandList *list, const unsigned int *handle, NVNGXParameter *params, void *callback
 ) {
-  Logger::debug("NGX: NVSDK_NGX_D3D12_EvaluateFeature");
   auto parameters = static_cast<ParametersImpl *>(params);
   auto ext = GetExt(list);
   if (!params) {
@@ -633,13 +619,11 @@ NVNGX_API NVNGX_RESULT
 NVSDK_NGX_D3D12_EvaluateFeature_C(
     ID3D12GraphicsCommandList *list, const unsigned int *handle, NVNGXParameter *params, void *callback
 ) {
-  Logger::debug("NGX: NVSDK_NGX_D3D12_EvaluateFeature_C");
   return NVSDK_NGX_D3D12_EvaluateFeature(list, handle, params, callback);
 }
 
 NVNGX_API NVNGX_RESULT
 NVSDK_NGX_D3D12_ReleaseFeature(unsigned int *handle) {
-  Logger::debug("NGX: NVSDK_NGX_D3D12_ReleaseFeature");
   if (!handle)
     return NVNGX_RESULT_INVALID_PARAMETER;
   auto common = static_cast<CommonFeature *>((void *)handle);
