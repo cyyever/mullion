@@ -19,6 +19,7 @@
 #include <atomic>
 #include <bit>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <variant>
 #include "d3d12_command_allocator.hpp"
@@ -40,7 +41,9 @@
 
 namespace mullion {
 
-enum class DirtyState {
+// Flags stores the mask in the underlying type, with one bit per enumerator.
+// NOLINTNEXTLINE(performance-enum-size)
+enum class DirtyState : uint32_t {
   VertexBuffer,
   GraphicsRootArguments,
   GraphicsRootSignature,
@@ -54,7 +57,9 @@ enum class DirtyState {
   DrawWriteBarrier,
   GraphicsPipelineState,
   ComputePipelineState,
+  Count,
 };
+static_assert(uint32_t(DirtyState::Count) <= std::numeric_limits<Flags<DirtyState>::IntType>::digits);
 
 // `Graphics`CommandList is a really confusing name
 class MTLD3D12GraphicsCommandListImpl : public MTLD3D12DeviceChild<MTLD3D12GraphicsCommandList> {
