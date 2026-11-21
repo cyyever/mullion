@@ -333,7 +333,7 @@ MTLD3D12PipelineState::DumpShaders(std::initializer_list<D3D12_SHADER_BYTECODE> 
       continue;
     auto hash = ShaderDigest(Shader.pShaderBytecode, Shader.BytecodeLength).string();
     {
-      std::lock_guard lock(mutex);
+      std::scoped_lock lock(mutex);
       if (!written.insert(hash).second)
         continue;
     }
@@ -586,7 +586,7 @@ CompileFunction(
   auto &shared = device->functions;
   // the pipeline keeps the function and what it was loaded from, for a pipeline library that stores it
   auto keep = [&](std::shared_ptr<const MTLD3D12Device::SharedFunction> kept) {
-    std::lock_guard lock(pipeline->shader_mutex);
+    std::scoped_lock lock(pipeline->shader_mutex);
     pipeline->cached_shaders.emplace(key, kept->data);
     pipeline->functions.push_back(kept);
     return kept->function;
@@ -594,7 +594,7 @@ CompileFunction(
   auto share = [&](WMT::Reference<WMT::Function> function, WMT::Reference<WMT::DispatchData> data) {
     auto kept = std::make_shared<const MTLD3D12Device::SharedFunction>(std::move(function), std::move(data));
     if (enabled) {
-      std::lock_guard lock(shared.mutex);
+      std::scoped_lock lock(shared.mutex);
       auto &made = shared.made[key];
       if (auto other = made.lock())
         kept = other;
@@ -624,7 +624,7 @@ CompileFunction(
   };
   WMT::Reference<WMT::DispatchData> stored;
   {
-    std::lock_guard lock(pipeline->shader_mutex);
+    std::scoped_lock lock(pipeline->shader_mutex);
     if (auto found = pipeline->cached_shaders.find(key); found != pipeline->cached_shaders.end())
       stored = found->second;
   }
@@ -658,7 +658,7 @@ CompileFunction(
     Conversion(Sha1Digest key) : key(key) {}
     ~Conversion() {
       {
-        std::lock_guard lock(pending_mutex);
+        std::scoped_lock lock(pending_mutex);
         pending.erase(key);
       }
       completed.notify_all();
@@ -750,7 +750,7 @@ protected:
     auto pipeline = MetalPipeline(info, error);
     if (!pipeline || (!rtv_mask && !dsv_mask && !pixel_shader && !statistics_geometry_shader))
       return pipeline;
-    std::lock_guard<mullion::mutex> lock(render_targets_mutex_);
+    std::scoped_lock<mullion::mutex> lock(render_targets_mutex_);
     auto &descriptor = pipeline_descriptors_[pipeline.handle];
     descriptor.info = info;
     descriptor.statistics_geometry_shader = std::move(statistics_geometry_shader);
@@ -1007,7 +1007,7 @@ struct Group {
   // writing the depth where the pipeline clamps it (`cull_depth`, as cull_depth does). the device keeps one of each
   WMT::Reference<WMT::Function>
   TestFragment(bool conservative, bool depth, bool bounds, uint32_t sample_mask, uint32_t culls, bool cull_depth, bool fragment_bias) {
-    std::lock_guard<mullion::mutex> lock(device_->test_fragments_mutex);
+    std::scoped_lock<mullion::mutex> lock(device_->test_fragments_mutex);
     auto &function = device_->test_fragments[{conservative, depth, bounds, sample_mask, culls, cull_depth, fragment_bias}];
     if (!function)
       function = CompileTestFragment(conservative, depth, bounds, sample_mask, culls, cull_depth, fragment_bias);
@@ -1118,7 +1118,7 @@ public:
                  topology <= D3D_PRIMITIVE_TOPOLOGY_32_CONTROL_POINT_PATCHLIST;
     if (patch != patches)
       return {};
-    std::lock_guard<mullion::mutex> lock(topology_mutex_);
+    std::scoped_lock<mullion::mutex> lock(topology_mutex_);
     auto &variant = topology_variants_[topology * 2 + counting];
     if (!variant && topology_inputs_) {
       auto start = device_->NamesPasses() ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();
@@ -1141,7 +1141,7 @@ public:
   GeometryPipeline(bool strip, bool counting) final {
     if (strip && !geometry_strips_)
       return {};
-    std::lock_guard<mullion::mutex> lock(topology_mutex_);
+    std::scoped_lock<mullion::mutex> lock(topology_mutex_);
     auto &variant = geometry_variants_[strip][counting];
     if (!variant && !geometry_attempted_[strip][counting] && topology_inputs_) {
       geometry_attempted_[strip][counting] = true;
@@ -2361,7 +2361,7 @@ public:
     if (!Pipeline || (!Statistics && !late && !Coarse && Mask == rtv_mask && !other_encoding && !other_dsv &&
                       !unwritten && !unwritten_planes && (dsv_any_format ? !DSVPlanar : DSVPlanar == dsv_mask)))
       return Pipeline;
-    std::lock_guard<mullion::mutex> lock(render_targets_mutex_);
+    std::scoped_lock<mullion::mutex> lock(render_targets_mutex_);
     auto described = pipeline_descriptors_.find(Pipeline.handle);
     // a pipeline with nothing to vary has no descriptor
     if (described == pipeline_descriptors_.end())
@@ -2619,7 +2619,7 @@ MTLD3D12Device::KeepShader(D3D12_SHADER_BYTECODE code) {
   // which may come after this, not ours to read (ShaderContainerLength)
   auto size = ShaderContainerLength(code.pShaderBytecode, code.BytecodeLength);
   auto key = ShaderDigest(code.pShaderBytecode, size);
-  std::lock_guard<mullion::mutex> lock(kept_shaders.mutex);
+  std::scoped_lock<mullion::mutex> lock(kept_shaders.mutex);
   auto &kept = kept_shaders.bytes[key];
   auto shader = kept.lock();
   if (!shader)
@@ -2629,7 +2629,7 @@ MTLD3D12Device::KeepShader(D3D12_SHADER_BYTECODE code) {
 
 ID3D12PipelineState *
 MTLD3D12PipelineState::Fuller(MTLD3D12Device *Device) {
-  std::lock_guard<mullion::mutex> lock(shader_mutex);
+  std::scoped_lock<mullion::mutex> lock(shader_mutex);
   if (!fuller && FAILED(lean->Create(Device, __uuidof(ID3D12PipelineState), (void **)&fuller)))
     ERR("pipeline ", name, ": the variant that emulates its samplers failed");
   return fuller.ptr();

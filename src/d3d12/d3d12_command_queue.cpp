@@ -252,7 +252,7 @@ class MTLD3D12CommandQueueImpl : public MTLD3D12Pageable<MTLD3D12CommandQueue, I
 
     void
     Commit(MetalCommandBuffer buffer, uint64_t *committed) {
-      std::lock_guard<mullion::mutex> lock(mutex);
+      std::scoped_lock<mullion::mutex> lock(mutex);
       closed ? (void)buffers.emplace_back(buffer, committed) : Run(buffer, committed);
     }
 
@@ -291,7 +291,7 @@ class MTLD3D12CommandQueueImpl : public MTLD3D12Pageable<MTLD3D12CommandQueue, I
     void
     After(Follow &&follow) {
       {
-        std::lock_guard<mullion::mutex> lock(mutex);
+        std::scoped_lock<mullion::mutex> lock(mutex);
         if (cancelled)
           return;
         if (closed) {
@@ -304,14 +304,14 @@ class MTLD3D12CommandQueueImpl : public MTLD3D12Pageable<MTLD3D12CommandQueue, I
 
     bool
     Waits() {
-      std::lock_guard<mullion::mutex> lock(mutex);
+      std::scoped_lock<mullion::mutex> lock(mutex);
       return closed || event;
     }
 
     template <typename Wait>
     void
     Install(Wait &&wait) {
-      std::lock_guard<mullion::mutex> lock(mutex);
+      std::scoped_lock<mullion::mutex> lock(mutex);
       installed = true;
       if (!closed && event)
         wait(event, seq);
@@ -646,7 +646,7 @@ class MTLD3D12CommandQueueImpl : public MTLD3D12Pageable<MTLD3D12CommandQueue, I
   // come and whether anything failed: with neither, there is nothing to read, and no buffer is waited for
   void
   SettleFeedback(bool wait) {
-    std::lock_guard lock(feedback_mutex_);
+    std::scoped_lock lock(feedback_mutex_);
     if constexpr (Metal4) {
       auto counts = queue_.feedbackCounts();
       if (counts.received == feedback_received_ && (!wait || counts.errors == feedback_errors_))
@@ -681,7 +681,7 @@ class MTLD3D12CommandQueueImpl : public MTLD3D12Pageable<MTLD3D12CommandQueue, I
 public:
   static void
   SettleAll(MTLD3D12Device *device) {
-    std::lock_guard<mullion::mutex> lock(queues_mutex_);
+    std::scoped_lock<mullion::mutex> lock(queues_mutex_);
     for (auto queue : queues_)
       if (queue->device_ == device)
         queue->SettleFeedback(true);
@@ -689,7 +689,7 @@ public:
 
   static void
   OutlastAll(MTLD3D12Device *device, const std::shared_ptr<void> &kept) {
-    std::lock_guard<mullion::mutex> lock(queues_mutex_);
+    std::scoped_lock<mullion::mutex> lock(queues_mutex_);
     for (auto queue : queues_)
       if (queue->device_ == device)
         queue->Outlast(kept);
@@ -708,7 +708,7 @@ public:
     Hold([this, kept]() mutable {
       // ends after the lock, where the work has completed already
       std::function<void()> keeps = [kept = std::move(kept)] {};
-      std::lock_guard<mullion::mutex> lock(mutex_commit_);
+      std::scoped_lock<mullion::mutex> lock(mutex_commit_);
       retired_.Expect(inflight_cmdbuf_seq_ - 1, std::move(keeps));
     }, true);
   }
@@ -717,7 +717,7 @@ private:
 
   std::string
   QueuesInFlight() {
-    std::lock_guard<mullion::mutex> lock(queues_mutex_);
+    std::scoped_lock<mullion::mutex> lock(queues_mutex_);
     std::string text;
     for (auto queue : queues_)
       if (queue->device_ == device_)
@@ -916,7 +916,7 @@ private:
   // the command buffer the completion thread waits on, 0 for none
   void
   Watched(uint64_t seq) {
-    std::lock_guard<mullion::mutex> lock(watch_mutex_);
+    std::scoped_lock<mullion::mutex> lock(watch_mutex_);
     watched_seq_ = seq;
     watch_changed_.notify_all();
   }
@@ -1101,7 +1101,7 @@ private:
             "command was not run, and lists recorded from now on have that much");
       }
       if (status <= WMTCommandBufferStatusScheduled) {
-        std::lock_guard lock(feedback_mutex_);
+        std::scoped_lock lock(feedback_mutex_);
         unsettled_.emplace_back(inflight.cmdbuf, internal_seq);
       }
       for (auto &allocator : inflight.allocators)
@@ -1133,7 +1133,7 @@ private:
 
   struct CommittingScope {
     MTLD3D12CommandQueueImpl *queue;
-    std::lock_guard<mullion::mutex> lock;
+    std::scoped_lock<mullion::mutex> lock;
     InflightCommandBuffer *inflight;
     WMT::Reference<WMT::Object> pool;
 
@@ -1280,13 +1280,13 @@ public:
       MTLD3D12Pageable<MTLD3D12CommandQueue, IMTLSwapChainFactory>(pDevice),
       inflight_cmdbuf_wait_thread_([this]() { this->CommandBufferWaitingThread(); }),
       watch_thread_([this] { Watch(); }) {
-    std::lock_guard<mullion::mutex> lock(queues_mutex_);
+    std::scoped_lock<mullion::mutex> lock(queues_mutex_);
     queues_.push_back(this);
   }
 
   ~MTLD3D12CommandQueueImpl() {
     {
-      std::lock_guard<mullion::mutex> lock(queues_mutex_);
+      std::scoped_lock<mullion::mutex> lock(queues_mutex_);
       std::erase(queues_, this);
     }
     if (held_thread_.joinable()) {
@@ -1303,20 +1303,20 @@ public:
     }
     // the held work's encoding has ended with it
     {
-      std::lock_guard<mullion::mutex> lock(encode_mutex_);
+      std::scoped_lock<mullion::mutex> lock(encode_mutex_);
       encode_stop_ = true;
       encode_changed_.notify_all();
     }
     for (auto &thread : encode_threads_)
       thread.join();
-    std::lock_guard<mullion::mutex> lock(mutex_commit_);
+    std::scoped_lock<mullion::mutex> lock(mutex_commit_);
     // the marker first: the completion thread reads it as soon as the sequence moves
     inflight_cmdbuf_stop_.store(inflight_cmdbuf_seq_.load());
     inflight_cmdbuf_seq_.fetch_add(1);
     inflight_cmdbuf_seq_.notify_one();
     inflight_cmdbuf_wait_thread_.join();
     {
-      std::lock_guard<mullion::mutex> watch(watch_mutex_);
+      std::scoped_lock<mullion::mutex> watch(watch_mutex_);
       watch_stop_ = true;
       watch_changed_.notify_all();
     }
@@ -2449,7 +2449,7 @@ public:
   ) {
     auto parts = unsigned(std::min<uint64_t>({EncodeThreads(), commands / std::max<uint64_t>(kChunkCommands, 1), passes.size()}));
     if (encode_threads_.size() + 1 < parts) {
-      std::lock_guard<mullion::mutex> lock(encode_mutex_);
+      std::scoped_lock<mullion::mutex> lock(encode_mutex_);
       while (encode_threads_.size() + 1 < parts)
         encode_threads_.emplace_back([this] { EncodeWorker(); });
     }
@@ -2557,7 +2557,7 @@ public:
       }
     };
     {
-      std::lock_guard<mullion::mutex> lock(encode_mutex_);
+      std::scoped_lock<mullion::mutex> lock(encode_mutex_);
       for (unsigned k = 1; k < parts; k++)
         encode_jobs_.emplace_back([&, k] {
           {
@@ -2565,7 +2565,7 @@ public:
             auto pool = WMT::MakeAutoreleasePool();
             part(k);
           }
-          std::lock_guard<mullion::mutex> lock(encode_mutex_);
+          std::scoped_lock<mullion::mutex> lock(encode_mutex_);
           if (!--left)
             encoded_.notify_all();
         });
@@ -2690,7 +2690,7 @@ public:
   ) {
     std::vector<std::pair<MTLD3D12Fence::Opener, MTLD3D12Fence::Following>> due;
     {
-      std::lock_guard<mullion::mutex> lock(fence->following_mutex);
+      std::scoped_lock<mullion::mutex> lock(fence->following_mutex);
       // gone when the CPU has seen it reached, or the fence was signaled from the CPU since
       auto signal = std::find_if(fence->following.begin(), fence->following.end(), [&](auto &signal) {
         return signal.seq == seq && signal.value == Value && signal.event.handle == event.handle;
@@ -2725,7 +2725,7 @@ public:
       if (waited_)
         StartCommitting();
       // after a submission another thread is in the middle of
-      std::lock_guard<mullion::mutex> lock(mutex_commit_);
+      std::scoped_lock<mullion::mutex> lock(mutex_commit_);
       if (ends_since_signal_)
         ends_between_signals_ = std::exchange(ends_since_signal_, 0);
       // the Signal takes its place among the fence's in the queue's order, and a GPU wait for it waits until its
@@ -2733,7 +2733,7 @@ public:
       if constexpr (Metal4) {
         auto seq = inflight_cmdbuf_seq_ - 1;
         {
-          std::lock_guard<mullion::mutex> lock(fence->following_mutex);
+          std::scoped_lock<mullion::mutex> lock(fence->following_mutex);
           auto &followed = fence->following;
           uint64_t reached = fence->completion->value.load();
           std::erase_if(followed, [&](auto &signal) { return signal.value <= reached; });
