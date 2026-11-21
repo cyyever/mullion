@@ -96,7 +96,7 @@ std::string getExePath() {
 #if defined(_WIN32)
   std::vector<WCHAR> exePath(MAX_PATH + 1);
   for (;;) {
-    DWORD len = ::GetModuleFileNameW(NULL, exePath.data(), DWORD(exePath.size()));
+    DWORD len = ::GetModuleFileNameW(nullptr, exePath.data(), DWORD(exePath.size()));
     if (!len)
       return "";
     if (len < exePath.size())
