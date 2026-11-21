@@ -111,13 +111,15 @@ public:
     for (bool counting : {false, true}) {
       if (counting && !desc.SOLayout)
         break;
-      ShaderVariantStreamOutput so{desc.SOLayout, counting};
+      ShaderVariantStreamOutput so{.layout=desc.SOLayout, .counting=counting};
       VertexHullShader[counting] = desc.HullShader->get_shader(ShaderVariantTessellationVertexHull{
-          desc.InputLayout, desc.VertexShader, desc.IndexBufferFormat, max_potential_factor, mesh_vertex_size,
-          desc.GeometryShader, max_mesh_threadgroups, so});
+          .input_layout_handle=desc.InputLayout, .vertex_shader_handle=desc.VertexShader, .index_buffer_format=desc.IndexBufferFormat,
+          .max_potential_tess_factor=max_potential_factor, .mesh_vertex_size=mesh_vertex_size,
+          .geometry_shader_handle=desc.GeometryShader, .max_mesh_threadgroups=max_mesh_threadgroups, .stream_output=so});
       DomainShader[counting] = desc.DomainShader->get_shader(ShaderVariantTessellationDomain{
-          desc.HullShader, max_potential_factor, mesh_vertex_size, counting || !desc.RasterizationEnabled,
-          desc.GeometryShader, max_mesh_threadgroups, !counting && desc.ClipDistances != 0, so});
+          .hull_shader_handle=desc.HullShader, .max_potential_tess_factor=max_potential_factor, .mesh_vertex_size=mesh_vertex_size,
+          .rasterization_disabled=counting || !desc.RasterizationEnabled, .geometry_shader_handle=desc.GeometryShader,
+          .max_mesh_threadgroups=max_mesh_threadgroups, .clip_distance_varyings=!counting && desc.ClipDistances != 0, .stream_output=so});
     }
   }
 
@@ -130,8 +132,9 @@ public:
       return pipeline->GetPipeline(pPipeline);
     }
     ready_.wait(false, std::memory_order_acquire);
-    *pPipeline = {state_rasterization_, hull_reflection.NumOutputElement, hull_reflection.ThreadsPerPatch, parts,
-                  state_counting_, so_workloads, so_invocations};
+    *pPipeline = {.PipelineState=state_rasterization_, .NumControlPointOutputElement=hull_reflection.NumOutputElement,
+                  .ThreadsPerPatch=hull_reflection.ThreadsPerPatch, .Parts=parts,
+                  .StreamOutputCount=state_counting_, .SOWorkloads=so_workloads, .SOInvocations=so_invocations};
   }
 
   ThreadpoolWork *RunThreadpoolWork() override {

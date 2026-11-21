@@ -78,16 +78,16 @@ public:
         break;
       // the counting pass draws nothing
       ShaderVariantStreamOutput so{
-          pDesc->SOLayout,
-          counting,
-          pDesc->InputPrimitive,
-          pDesc->PassThrough && !counting,
-          pDesc->QuadLines && !counting,
-          pDesc->DiamondLines && !counting,
-          pDesc->DepthBias && !counting
+          .layout = pDesc->SOLayout,
+          .counting = counting,
+          .input_primitive = pDesc->InputPrimitive,
+          .pass_through = pDesc->PassThrough && !counting,
+          .quad_lines = pDesc->QuadLines && !counting,
+          .diamond_lines = pDesc->DiamondLines && !counting,
+          .depth_bias = pDesc->DepthBias && !counting
       };
       VertexShader[counting] = pDesc->VertexShader->get_shader(ShaderVariantGeometryVertex{
-          pDesc->InputLayout, pDesc->GeometryShader, pDesc->IndexBufferFormat, pDesc->GSStripTopology, so});
+          .input_layout_handle=pDesc->InputLayout, .geometry_shader_handle=pDesc->GeometryShader, .index_buffer_format=pDesc->IndexBufferFormat, .strip_topology=pDesc->GSStripTopology, .stream_output=so});
       GeometryShader[counting] =
           owner->get_shader(ShaderVariantGeometry{
           pDesc->VertexShader, pDesc->GSStripTopology, so, pDesc->PipelineStatistics, pDesc->ClipDistances != 0,
@@ -131,7 +131,7 @@ public:
       return pipeline->GetPipeline(pPipeline);
     }
     ready_.wait(false, std::memory_order_acquire);
-    *pPipeline = {state_mesh_[0], state_mesh_[1], GeometryInstances, MeshInstances, MeshInvocations};
+    *pPipeline = {.PipelineState=state_mesh_[0], .StreamOutputCount=state_mesh_[1], .GeometryInstances=GeometryInstances, .MeshInstances=MeshInstances, .MeshInvocations=MeshInvocations};
   }
 
   ThreadpoolWork *RunThreadpoolWork() override {

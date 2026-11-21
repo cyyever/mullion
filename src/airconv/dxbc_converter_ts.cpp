@@ -469,8 +469,8 @@ convert_dxbc_vertex_hull_shader(
       .memory_access = air::MemoryAccess::read,
       .address_space = air::AddressSpace::constant,
       .type = is_indexed_draw //
-                  ? air::MSLWhateverStruct{"draw_indexed_arguments", types._mullion_draw_indexed_arguments}
-                  : air::MSLWhateverStruct{"draw_arguments", types._mullion_draw_arguments},
+                  ? air::MSLWhateverStruct{.name="draw_indexed_arguments", .type=types._mullion_draw_indexed_arguments}
+                  : air::MSLWhateverStruct{.name="draw_arguments", .type=types._mullion_draw_arguments},
       .arg_name = "draw_arguments",
       .raster_order_group = {}
   });
@@ -484,7 +484,7 @@ convert_dxbc_vertex_hull_shader(
         .memory_access = air::MemoryAccess::read,
         .address_space = air::AddressSpace::device,
         .type = index_view ? air::MSLRepresentableType(air::MSLWhateverStruct{
-                                 "index_buffer_view", llvm::StructType::get(context, {types._long, types._int, types._int})
+                                 .name="index_buffer_view", .type=llvm::StructType::get(context, {types._long, types._int, types._int})
                              })
                 : ia_layout->index_buffer_format == 1 ? air::MSLRepresentableType(air::MSLUshort{})
                                                       : air::MSLRepresentableType(air::MSLUint{}),
@@ -1238,16 +1238,16 @@ convert_dxbc_tesselator_domain_shader(
   }
   switch (pHullStage->tessellator_output_primitive) {
   case microsoft::D3D11_SB_TESSELLATOR_OUTPUT_POINT: {
-    func_signature.DefineInput(air::InputMesh{mesh_vertices, mesh_primitives, air::MeshOutputTopology::Point});
+    func_signature.DefineInput(air::InputMesh{.vertex_count=mesh_vertices, .primitive_count=mesh_primitives, .topology=air::MeshOutputTopology::Point});
     point_rasterization = true; // TESS TODO: not necessary... if combined with GS/SO
     break;
   }
   case microsoft::D3D11_SB_TESSELLATOR_OUTPUT_LINE: {
-    func_signature.DefineInput(air::InputMesh{mesh_vertices, mesh_primitives, air::MeshOutputTopology::Line});
+    func_signature.DefineInput(air::InputMesh{.vertex_count=mesh_vertices, .primitive_count=mesh_primitives, .topology=air::MeshOutputTopology::Line});
     break;
   }
   default: {
-    func_signature.DefineInput(air::InputMesh{mesh_vertices, mesh_primitives, air::MeshOutputTopology::Triangle});
+    func_signature.DefineInput(air::InputMesh{.vertex_count=mesh_vertices, .primitive_count=mesh_primitives, .topology=air::MeshOutputTopology::Triangle});
     break;
   }
   }
@@ -1476,7 +1476,7 @@ convert_dxbc_tesselator_domain_shader(
   // a primitive's vertices are `corners` threads' when it has its own
   auto primitive_id =
       pieces.primitives ? builder.CreateUDiv(actual_thread_index, builder.getInt32(corners)) : actual_thread_index;
-  MeshOutputContext gs_out_ctx{vertex_id, primitive_id};
+  MeshOutputContext gs_out_ctx{.vertex_id=vertex_id, .primitive_id=primitive_id};
   for (auto &h : ds_output_handlers) {
     if (auto err = h(gs_out_ctx).build(ctx).takeError()) {
       return err;
@@ -1573,7 +1573,7 @@ convert_dxbc_tesselator_domain_shader(
             [&](uint32_t k, uint32_t reg) { return corner_at(p, k, reg); }, resource_map.output.ptr_int4
         );
         auto vertex = builder.CreateAdd(vertex_base, builder.getInt32(u));
-        MeshOutputContext out{vertex, p};
+        MeshOutputContext out{.vertex_id=vertex, .primitive_id=p};
         for (auto &h : ds_output_handlers)
           if (auto err = h(out).build(ctx).takeError())
             return err;

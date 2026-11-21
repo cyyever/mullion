@@ -26,7 +26,7 @@ public:
     }
 
     VertexShader = pDesc->VertexShader->get_shader(ShaderVariantVertex{
-        pDesc->InputLayout, pDesc->GSPassthrough, !pDesc->RasterizationEnabled, pDesc->ClipDistances != 0});
+        .input_layout_handle=pDesc->InputLayout, .gs_passthrough=pDesc->GSPassthrough, .rasterization_disabled=!pDesc->RasterizationEnabled, .clip_distance_varyings=pDesc->ClipDistances != 0});
 
     if (pDesc->PixelShader) {
       PixelShader = pDesc->PixelShader->get_pixel_shader(
@@ -61,7 +61,7 @@ public:
       return pipeline->GetPipeline(pPipeline);
     }
     ready_.wait(false, std::memory_order_acquire);
-    *pPipeline = {state_};
+    *pPipeline = {.PipelineState=state_};
   }
 
   ThreadpoolWork *RunThreadpoolWork() override {
