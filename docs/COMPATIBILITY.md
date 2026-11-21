@@ -12,9 +12,9 @@ The [choice of command queue](ARCHITECTURE.md#metal-3-and-metal-4) depends on th
 
 | Feature | Upper limit | What can affect it |
 |---|---|---|
-| Feature level | 12_2 | Levels 12_0 and above require tiled resources. Builds with `MULLION_NO_PRIVATE_API` lack output merger logic operations and stop at 11_0. |
+| Feature level | 12_2 on M3 or later, up to 12_1 on M1 and M2 | Levels 12_0 and above require tiled resources. Builds with `MULLION_NO_PRIVATE_API` lack output merger logic operations and stop at 11_0. |
 | Tiled and reserved resources | Tier 4 | Metal needs placement sparse resources and [64 KiB tiles](https://learn.microsoft.com/en-us/windows/win32/direct3d12/constants), available from macOS 26.4. Without them, or with `d3d12.tiledResources = False`, the maximum feature level is 11_1 or below. |
-| Ray tracing | Tier 1.1 | `MULLION_D3D12_RAYTRACING=0` disables ray tracing and limits the feature level to 12_1 or below. |
+| Ray tracing | Tier 1.1 on M3 or later | `MULLION_D3D12_RAYTRACING=0` disables ray tracing and limits the feature level to 12_1 or below. |
 | View instancing | Tier 1 | Mullion issues one draw per view. |
 | Depth bounds test | Supported | Apple10 and later GPUs use hardware depth bounds. Earlier families use a pixel shader. |
 | Writable multisample textures | [Eight hardware samples](../src/mullion/mullion_format.hpp) required | Shader writes use an array texture synchronized at barriers. Four hardware samples cannot preserve eight distinct writes. |
