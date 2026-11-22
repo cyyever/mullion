@@ -88,7 +88,7 @@ public:
   }
 
   HRESULT STDMETHODCALLTYPE
-  QueryInterface(REFIID riid, void **ppvObject) {
+  QueryInterface(REFIID riid, void **ppvObject) override {
     return QueryObject<MTLD3D12Pageable, ID3D12QueryHeap, ID3D12Pageable>(this, "D3D12QueryHeap", riid, ppvObject);
   }
 };

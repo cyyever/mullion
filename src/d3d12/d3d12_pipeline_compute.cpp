@@ -153,7 +153,7 @@ public:
   }
 
   HRESULT STDMETHODCALLTYPE
-  QueryInterface(REFIID riid, void **ppvObject) {
+  QueryInterface(REFIID riid, void **ppvObject) override {
     return QueryObject<MTLD3D12PipelineObject, ID3D12PipelineState, ID3D12Pageable>(
         this, "D3D12ComputePipelineState", riid, ppvObject
     );

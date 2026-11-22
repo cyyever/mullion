@@ -1093,7 +1093,7 @@ public:
   }
 
   HRESULT STDMETHODCALLTYPE
-  QueryInterface(REFIID riid, void **ppvObject) {
+  QueryInterface(REFIID riid, void **ppvObject) override {
     return QueryObject<MTLD3D12Pageable, ID3D12Resource, ID3D12Pageable, ID3D12Resource1, ID3D12Resource2>(
         this, "D3D12Texture", riid, ppvObject
     );

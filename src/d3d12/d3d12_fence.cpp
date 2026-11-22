@@ -199,7 +199,7 @@ public:
   }
 
   HRESULT STDMETHODCALLTYPE
-  QueryInterface(REFIID riid, void **ppvObject) {
+  QueryInterface(REFIID riid, void **ppvObject) override {
     return QueryObject<MTLD3D12DeviceChild, ID3D12Fence1, ID3D12Pageable, ID3D12Fence>(
         this, "ID3D12Fence", riid, ppvObject
     );
