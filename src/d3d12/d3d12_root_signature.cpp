@@ -252,7 +252,7 @@ D3D12SerializeRootSignature(
 template <typename Base> class MTLD3D12RootSignatureDeserializer : public ComObject<Base> {
 public:
   HRESULT STDMETHODCALLTYPE
-  QueryInterface(REFIID riid, void **ppvObject) {
+  QueryInterface(REFIID riid, void **ppvObject) override {
     if (ppvObject == nullptr)
       return FAIL(E_POINTER);
 
@@ -727,7 +727,7 @@ public:
   }
 
   HRESULT STDMETHODCALLTYPE
-  QueryInterface(REFIID riid, void **ppvObject) {
+  QueryInterface(REFIID riid, void **ppvObject) override {
     return QueryObject<MTLD3D12DeviceChild, ID3D12RootSignature>(this, "D3D12RootSignature", riid, ppvObject);
   }
 

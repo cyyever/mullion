@@ -770,7 +770,7 @@ public:
   ~MTLD3D12CommandSignatureImpl() override = default;
 
   HRESULT STDMETHODCALLTYPE
-  QueryInterface(REFIID riid, void **ppvObject) {
+  QueryInterface(REFIID riid, void **ppvObject) override {
     return QueryObject<MTLD3D12Pageable, ID3D12CommandSignature, ID3D12Pageable>(
         this, "D3D12CommandSignature", riid, ppvObject
     );
