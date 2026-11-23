@@ -2733,9 +2733,10 @@ public:
         if (!views->blocks.empty()) {
           auto blocks = views->blocks[m].ptr();
           D3D12_BOX grid{0, 0, 0, blocks->width(), blocks->height(), 1};
-          if (source == CastSource::Blocks)
+          if (source == CastSource::Blocks) {
             CopyTexels(blocks, block, 0, s, {}, {grid.right, grid.bottom, 1}, base.ptr(), own, m, s, {}, extent);
-          else
+            allocator_->RefreshSignedBC(base.ptr(), m, s);
+          } else
             CopyTexels(base.ptr(), own, m, s, {}, size, blocks, block, 0, s, {}, grid);
         }
         for (auto &twin : views->twins)
@@ -3045,8 +3046,7 @@ public:
 
       // RGB32, D24 and some BC formats need a conversion kernel, so their copies must end the current render pass.
       Hoisted hoisted{this};
-      if (dst->accurateBC || dst_desc.Format == DXGI_FORMAT_BC7_TYPELESS || dst_desc.Format == DXGI_FORMAT_BC7_UNORM ||
-          dst_desc.Format == DXGI_FORMAT_BC7_UNORM_SRGB ||
+      if (dst->accurateBC ||
           (dst_format.Flag & (MTL_DXGI_FORMAT_EMULATED_RGB32 | MTL_DXGI_FORMAT_EMULATED_D24)))
         PreBlit();
       else
@@ -3079,19 +3079,6 @@ public:
                                     src_box.front * src_depth_pitch;
         uint64_t upload_offset = src_offset;
         uint64_t row_pitch = pSrc->PlacedFootprint.Footprint.RowPitch, image_pitch = src_depth_pitch;
-        if (dst_desc.Format == DXGI_FORMAT_BC7_TYPELESS || dst_desc.Format == DXGI_FORMAT_BC7_UNORM ||
-            dst_desc.Format == DXGI_FORMAT_BC7_UNORM_SRGB) {
-          WMTSize blocks{align(src_box.right - src_box.left, block_width) / block_width,
-                         align(src_box.bottom - src_box.top, block_width) / block_width,
-                         src_box.back - src_box.front};
-          row_pitch = blocks.width * 16;
-          image_pitch = row_pitch * blocks.height;
-          std::tie(upload, upload_offset) = allocator_->AllocateTempBuffer(image_pitch * blocks.depth, 256);
-          if (!allocator_->NormalizeBC7(src->current()->buffer(), src_offset, upload, upload_offset,
-                                       {pSrc->PlacedFootprint.Footprint.RowPitch, src_depth_pitch,
-                                        row_pitch, image_pitch}, blocks))
-            return;
-        }
         if (dst_format.Flag & MTL_DXGI_FORMAT_EMULATED_RGB32) {
           WMTSize size{src_box.right - src_box.left, src_box.bottom - src_box.top, src_box.back - src_box.front};
           row_pitch = size.width * MTLGetTexelSize(dst->pixelFormat());
@@ -3131,7 +3118,7 @@ public:
         cmd_cp.options = PlaneOption(dst_planar_count, dst_planar);
         cmd_cp.origin = {DstX, DstY, DstZ};
         if (upload == source && dst_planar_count == 1 && dst->textureType() == WMTTextureType2D &&
-            !dst->isSparse() && JoinUpload(cmd_cp, dst_block_width == 1 ? dst_format.BytesPerTexel : 0))
+            !dst->accurateBC && !dst->isSparse() && JoinUpload(cmd_cp, dst_block_width == 1 ? dst_format.BytesPerTexel : 0))
           return;
         RecordCommand<wmtcmd_blit_copy_from_buffer_to_texture>(*allocator_.ptr(), cmd_cp.type) = cmd_cp;
       } else {

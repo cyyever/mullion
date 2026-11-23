@@ -847,30 +847,58 @@ MTLD3D12CommandAllocatorImpl::RefreshSignedBC(Texture *texture, UINT level, UINT
   if (!texture->current()->signedBC)
     return;
   PassRecorder<MTLD3D12CommandAllocatorImpl> ctx{*this};
+  UINT width = std::max(texture->width() >> level, 1u), height = std::max(texture->height() >> level, 1u);
+  UINT depth = std::max(texture->depth() >> level, 1u);
+  if (texture->pixelFormat() == WMTPixelFormatBC7_RGBAUnorm ||
+      texture->pixelFormat() == WMTPixelFormatBC7_RGBAUnorm_sRGB) {
+    WMTSize blocks{.width=(width + 3) / 4, .height=(height + 3) / 4, .depth=depth};
+    uint64_t row = align(blocks.width * 16, 256), image = row * blocks.height;
+    auto [raw, raw_offset] = AllocateTempBuffer(image * depth, 256);
+    auto [normalized, norm_offset] = AllocateTempBuffer(image * depth, 256);
+    if (!raw || !normalized) { exhausted_ = true; return; }
+    ctx.endPass(); ctx.startBlitPass();
+    RecordCopy(*this, TexturePlace{texture->current()->texture(), level, slice},
+               BufferTexels{raw, raw_offset, row, depth > 1 ? image : 0}, {width, height, depth},
+               WMTBlitCommandCopyFromTextureToScratch);
+    if (!NormalizeBC7(raw, raw_offset, normalized, norm_offset, {row, image, row, image}, blocks))
+      return;
+    RecordCopy(*this, BufferTexels{normalized, norm_offset, row, depth > 1 ? image : 0},
+               TexturePlace{texture->current()->signedBC, level, slice}, {width, height, depth},
+               WMTBlitCommandCopyFromScratchToTexture);
+    return;
+  }
   if (!bc_snorm_pso_)
     bc_snorm_pso_ = ctx.getComputePipeline("cs_decode_bc_snorm");
   if (!bc_snorm_pso_) { exhausted_ = true; return; }
   UINT channels = texture->pixelFormat() == WMTPixelFormatBC5_RGUnorm ||
                   texture->pixelFormat() == WMTPixelFormatBC5_RGSnorm ? 2 : 1;
-  UINT width = std::max(texture->width() >> level, 1u), height = std::max(texture->height() >> level, 1u);
   uint64_t compressed_row = align((width + 3) / 4 * channels * 8, 256);
   uint64_t decoded_row = align(width * channels * 4, 256);
-  auto [raw, raw_offset] = AllocateTempBuffer(compressed_row * ((height + 3) / 4), 256);
-  auto [decoded, decoded_offset] = AllocateTempBuffer(decoded_row * height, 256);
-  if (!raw || !decoded) { exhausted_ = true; return; }
-  ctx.endPass(); ctx.startBlitPass();
+  uint64_t compressed_image = compressed_row * ((height + 3) / 4), decoded_image = decoded_row * height;
+  auto [raw, raw_offset] = AllocateTempBuffer(compressed_image * depth, 256);
+  auto [decoded, decoded_offset] = AllocateTempBuffer(decoded_image * depth, 256);
+  if (!raw || !decoded) {
+    exhausted_ = true;
+    return;
+  }
+  ctx.endPass();
+  ctx.startBlitPass();
   RecordCopy(*this, TexturePlace{texture->current()->texture(), level, slice},
-             BufferTexels{raw, raw_offset, compressed_row, 0}, {width, height, 1});
-  ctx.endPass(); ctx.startComputePass();
+             BufferTexels{raw, raw_offset, compressed_row, depth > 1 ? compressed_image : 0}, {width, height, depth},
+             WMTBlitCommandCopyFromTextureToScratch);
+  ctx.endPass();
+  ctx.startComputePass();
   ctx.setComputePSO(bc_snorm_pso_, {bc_snorm_pso_.threadExecutionWidth(), 1, 1});
-  ctx.setComputeBuffer(0, raw, raw_offset); ctx.setComputeBuffer(1, decoded, decoded_offset);
-  RGB32CopyLayout layout{compressed_row, 0, decoded_row, 0};
-  memcpy(ctx.setComputeBytes(2, sizeof(layout)), &layout, sizeof(layout));
-  memcpy(ctx.setComputeBytes(3, sizeof(channels)), &channels, sizeof(channels));
-  ctx.dispatch({width, height, 1});
-  ctx.endPass(); ctx.startBlitPass();
-  RecordCopy(*this, BufferTexels{decoded, decoded_offset, decoded_row, 0},
-             TexturePlace{texture->current()->signedBC, level, slice}, {width, height, 1});
+  ctx.setComputeBuffer(0, raw, raw_offset, WMTComputeCommandSetScratch);
+  ctx.setComputeBuffer(1, decoded, decoded_offset, WMTComputeCommandSetScratch);
+  ctx.setComputeConstants(2, RGB32CopyLayout{compressed_row, compressed_image, decoded_row, decoded_image});
+  ctx.setComputeConstants(3, channels);
+  ctx.dispatch({width, height, depth});
+  ctx.endPass();
+  ctx.startBlitPass();
+  RecordCopy(*this, BufferTexels{decoded, decoded_offset, decoded_row, depth > 1 ? decoded_image : 0},
+             TexturePlace{texture->current()->signedBC, level, slice}, {width, height, depth},
+             WMTBlitCommandCopyFromScratchToTexture);
 }
 
 bool
@@ -888,8 +916,8 @@ MTLD3D12CommandAllocatorImpl::NormalizeBC7(
   ctx.endPass();
   ctx.startComputePass();
   ctx.setComputePSO(bc7_copy_pso_, {bc7_copy_pso_.threadExecutionWidth(), 1, 1});
-  ctx.setComputeBuffer(0, src, src_offset);
-  ctx.setComputeBuffer(1, dst, dst_offset);
+  ctx.setComputeBuffer(0, src, src_offset, WMTComputeCommandSetScratch);
+  ctx.setComputeBuffer(1, dst, dst_offset, WMTComputeCommandSetScratch);
   memcpy(ctx.setComputeBytes(2, sizeof(layout)), &layout, sizeof(layout));
   ctx.dispatch(blocks);
   ctx.endPass();
