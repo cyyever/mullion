@@ -52,7 +52,7 @@ convert(const std::vector<uint8_t> &bytecode, SM50_SHADER_METAL_VERSION version,
 
 // what Apple's verifier says of the module: empty when it takes it
 inline std::string
-verify(const std::string &module) {
+verify(const std::string &module, const char *expected_triple = nullptr) {
   char path[] = "/tmp/converted.XXXXXX";
   int fd = mkstemp(path);
   if (fd < 0)
@@ -91,8 +91,8 @@ verify(const std::string &module) {
   int status = out ? pclose(out) : -1;
   unlink(path);
   if (!status) {
-    if (auto *expected = getenv("MULLION_EXPECTED_AIR_TRIPLE"); expected &&
-        said.find(std::string("target triple = \"") + expected + "\"") == std::string::npos)
+    const char *expected = expected_triple ? expected_triple : getenv("MULLION_EXPECTED_AIR_TRIPLE");
+    if (expected && said.find(std::string("target triple = \"") + expected + "\"") == std::string::npos)
       return std::string("AIR target differs from Apple compiler: expected ") + expected;
     return "";
   }

@@ -160,6 +160,7 @@ main() {
     std::string name;
     std::vector<uint32_t> program;
     const char *access; // the AIR function the case must call
+    const char *expected_triple = nullptr;
   };
   std::vector<Case> cases;
   const struct {
@@ -240,6 +241,7 @@ main() {
     );
   }
   // dcl_uav_typed_texture2d (uint, uint, uint, uint), globallycoherent u0; ld_uav_typed r0.xyzw, l(0, 0, 0, 0), u0.xyzw
+  // Compute shaders with globallycoherent textures intentionally emit Metal 3.2 AIR to avoid an AGXMetal Metal 4 crash.
   cases.push_back(
       {"ld_uav_typed of a globally coherent 2D UAV",
        kernel(
@@ -247,7 +249,8 @@ main() {
            {instruction(ENCODE_D3D10_SB_OPCODE_TYPE(D3D11_SB_OPCODE_LD_UAV_TYPED), {temp(0, all), origin, uav(xyzw)}),
             keep(0)}
        ),
-       "air.read_texture_2d.device_coherent"}
+       "air.read_texture_2d.device_coherent",
+       "air64-apple-macosx15.0.0"}
   );
   // imm_atomic_cmp_exch r0.x, u0.x, l(0, 0, 0, 0), l(0), l(1)
   cases.push_back(
@@ -273,7 +276,7 @@ main() {
       } else if (module.find(c.access) == std::string::npos) {
         printf("wrong: %s for %s converts to no %s call\n", c.name.c_str(), named, c.access);
         wrong++;
-      } else if (auto said = verify(module); !said.empty()) {
+      } else if (auto said = verify(module, c.expected_triple); !said.empty()) {
         printf("wrong: %s for %s: %s\n", c.name.c_str(), named, said.c_str());
         wrong++;
       }
