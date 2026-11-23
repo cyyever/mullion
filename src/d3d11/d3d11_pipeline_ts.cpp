@@ -64,6 +64,7 @@ public:
               .sample_mask = pDesc->SampleMask,
               .dual_source_blending = pDesc->BlendState->IsDualSourceBlending(),
               .disable_depth_output = depth_stencil_format == WMTPixelFormatInvalid,
+              .quantize_d24 = pDesc->QuantizeD24,
               .unorm_output_reg_mask = unorm_output_reg_mask,
               .pipeline_statistics = pDesc->PipelineStatistics,
               .alpha_to_coverage = pDesc->BlendState->IsAlphaToCoverage(),
