@@ -2109,4 +2109,52 @@ ArgumentEncodingContext::countComputePipelineStatistics(
   ctx.setComputePSO(encoder->last_pso, size);
 }
 
+void
+ArgumentEncodingContext::refreshAccurateBC(const Rc<Texture> &texture, uint32_t level, uint32_t slice) {
+  if (!texture || !texture->current() || !texture->current()->signedBC)
+    return;
+  auto allocation = texture->current();
+  PassRecorder<ArgumentEncodingContext> ctx{*this};
+  uint32_t width = std::max(texture->width() >> level, 1u);
+  uint32_t height = std::max(texture->height() >> level, 1u);
+  uint32_t depth = std::max(texture->depth() >> level, 1u);
+  const auto format = texture->pixelFormat();
+  const bool bc7 = format == WMTPixelFormatBC7_RGBAUnorm || format == WMTPixelFormatBC7_RGBAUnorm_sRGB;
+  auto &pipeline = bc7 ? bc7_copy_pso_ : bc_snorm_pso_;
+  if (!pipeline)
+    pipeline = ctx.getComputePipeline(bc7 ? "cs_normalize_bc7" : "cs_decode_bc_snorm");
+  if (!pipeline)
+    return;
+
+  const uint32_t channels = format == WMTPixelFormatBC5_RGUnorm || format == WMTPixelFormatBC5_RGSnorm ? 2 : 1;
+  const WMTSize size{width, height, depth};
+  const WMTSize blocks{(width + 3) / 4, (height + 3) / 4, depth};
+  const uint64_t src_row = align(blocks.width * (bc7 ? 16 : channels * 8), 256);
+  const uint64_t src_image = src_row * blocks.height;
+  const uint64_t dst_row = bc7 ? src_row : align(width * channels * 4, 256);
+  const uint64_t dst_image = bc7 ? src_image : dst_row * height;
+  auto [raw, raw_offset] = allocateTempBuffer(src_image * depth, 256);
+  auto [decoded, decoded_offset] = allocateTempBuffer(dst_image * depth, 256);
+
+  ctx.endPass();
+  ctx.startBlitPass();
+  auto src = access(texture, level, slice, ResourceAccess::Read);
+  RecordCopy(*this, TexturePlace{src, level, slice},
+             BufferTexels{raw, raw_offset, src_row, depth > 1 ? src_image : 0}, size);
+  ctx.endPass();
+  ctx.startComputePass();
+  ctx.setComputePSO(pipeline, {pipeline.threadExecutionWidth(), 1, 1});
+  ctx.setComputeBuffer(0, raw, raw_offset);
+  ctx.setComputeBuffer(1, decoded, decoded_offset);
+  ctx.setComputeConstants(2, RGB32CopyLayout{src_row, src_image, dst_row, dst_image});
+  if (!bc7)
+    ctx.setComputeConstants(3, channels);
+  ctx.dispatch(bc7 ? blocks : size);
+  ctx.endPass();
+  ctx.startBlitPass();
+  access(texture, level, slice, ResourceAccess::Write);
+  RecordCopy(*this, BufferTexels{decoded, decoded_offset, dst_row, depth > 1 ? dst_image : 0},
+             TexturePlace{allocation->signedBC, level, slice}, size);
+}
+
 } // namespace mullion

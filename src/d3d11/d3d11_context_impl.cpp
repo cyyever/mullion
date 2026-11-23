@@ -4303,7 +4303,7 @@ public:
         }
         // copy from staging to default: before the open render pass when no draw of it has used the destination and
         // the staging texture was not mapped for writing since it began (HoistedCopy)
-        auto hoisted = cmd.DstFormat.Flag & MTL_DXGI_FORMAT_EMULATED_RGB32
+        auto hoisted = dst->accurateBC || (cmd.DstFormat.Flag & MTL_DXGI_FORMAT_EMULATED_RGB32)
                            ? nullptr
                            : HoistedCopy(GetResourceCommon(cmd.pDst), GetResourceCommon(cmd.pSrc));
         if (!hoisted)
@@ -4328,11 +4328,13 @@ public:
             dst = enc.access(dst_, cmd.Dst.MipLevel, cmd.Dst.ArraySlice, ResourceAccess::Write);
           }
           RecordCopy(enc, BufferTexels{buffer, buffer_offset, row_pitch, image_pitch}, cmd.destination(dst), cmd.DstSize);
+          enc.refreshAccurateBC(dst_, cmd.Dst.MipLevel, cmd.Dst.ArraySlice);
         };
         EmitCopy(hoisted, std::move(copy_op));
       } else if (auto src = GetTexture(cmd.pSrc, cmd.Plane)) {
         // on-device copy: before the open render pass where it can (HoistedCopy)
-        auto hoisted = HoistedCopy(GetResourceCommon(cmd.pDst), GetResourceCommon(cmd.pSrc));
+        // Refreshing a decoded BC view switches encoders and cannot be folded into a blit prelude.
+        auto hoisted = dst->accurateBC ? nullptr : HoistedCopy(GetResourceCommon(cmd.pDst), GetResourceCommon(cmd.pSrc));
         if (!hoisted)
           SwitchToBlitEncoder(CommandBufferState::BlitEncoderActive);
         UseWrappedSubresource(cmd.pSrc, cmd.SrcSubresource, false);
@@ -4357,12 +4359,14 @@ public:
               bytes_per_image = bytes_per_row * cmd.SrcSize.height;
             }
             CopyThroughBuffer(enc, cmd, src, dst, bytes_per_row, bytes_per_image);
+            enc.refreshAccurateBC(dst_, cmd.Dst.MipLevel, cmd.Dst.ArraySlice);
             return;
           }
           // Metal copies within one format: an sRGB twin copies from a view of the source in the destination's
           if (dst_format != src_format)
             src = src_->view(src_->checkViewUseFormat(src_->fullView, dst_format), src_->current()).texture;
           RecordCopy(enc, cmd.source(src), cmd.destination(dst), cmd.SrcSize);
+          enc.refreshAccurateBC(dst_, cmd.Dst.MipLevel, cmd.Dst.ArraySlice);
         };
         EmitCopy(hoisted, std::move(copy_op));
       } else {
@@ -4410,6 +4414,7 @@ public:
         enc, BufferTexels{src, src_offset, row_pitch, image_pitch},
         TexturePlace{texture, cmd.Dst.MipLevel, cmd.Dst.ArraySlice, cmd.DstOrigin}, cmd.DstSize
     );
+    enc.refreshAccurateBC(dst, cmd.Dst.MipLevel, cmd.Dst.ArraySlice);
   }
 
   static void
@@ -4722,7 +4727,7 @@ public:
       return UploadRectangle(std::move(dst), cmd, pSrcData, SrcRowPitch);
     auto staging_dst = GetStagingResource(cmd.pDst, cmd.DstSubresource);
     if (dst || staging_dst) {
-      auto hoisted = staging_dst || (cmd.DstFormat.Flag & MTL_DXGI_FORMAT_EMULATED_RGB32)
+      auto hoisted = staging_dst || dst->accurateBC || (cmd.DstFormat.Flag & MTL_DXGI_FORMAT_EMULATED_RGB32)
                          ? nullptr
                          : HoistedUpdate(GetResourceCommon(cmd.pDst));
       // a snapshot costs less than reloading a render pass's targets, which a compute pass has none of
@@ -4786,8 +4791,9 @@ public:
     if (auto dst = GetTexture(cmd.pDst, cmd.Plane)) {
       // a staging texture's rows, which no draw of the pass can have used, into a texture none has either: before
       // the pass (pass_prelude_), as an upload from the application's memory goes
-      auto hoisted = cmd.DstFormat.Flag & MTL_DXGI_FORMAT_EMULATED_RGB32 ? nullptr
-                                                                          : HoistedUpdate(GetResourceCommon(cmd.pDst));
+      auto hoisted = dst->accurateBC || (cmd.DstFormat.Flag & MTL_DXGI_FORMAT_EMULATED_RGB32)
+                         ? nullptr
+                         : HoistedUpdate(GetResourceCommon(cmd.pDst));
       if (!hoisted)
         SwitchToBlitEncoder(CommandBufferState::UpdateBlitEncoderActive);
       UseWrappedSubresource(cmd.pDst, cmd.DstSubresource, true);

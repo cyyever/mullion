@@ -18,6 +18,7 @@
 
 #include "Metal.hpp"
 #include "mullion_resource_initializer.hpp"
+#include "mullion_bc_snorm.hpp"
 #include <cstring>
 #include "mullion_format.hpp"
 #include "util_math.hpp"
@@ -132,8 +133,16 @@ ResourceInitializer::initWithZero(
       return true;
     });
 
+  const auto format = texture->pixelFormat();
+  const bool bc7 = format == WMTPixelFormatBC7_RGBAUnorm || format == WMTPixelFormatBC7_RGBAUnorm_sRGB;
+  const bool two_channels = format == WMTPixelFormatBC5_RGUnorm || format == WMTPixelFormatBC5_RGSnorm;
+  const size_t decoded_row = packed.size.width * (two_channels ? 2 : 1) * sizeof(float);
+  const size_t decoded_image = decoded_row * packed.size.height;
+  // A queued blit prevents the zero buffer from growing. Reserve both views before recording either copy.
+  const size_t bytes = allocation->signedBC && !bc7 ? std::max<size_t>(packed.bytes, decoded_image * packed.size.depth)
+                                                   : packed.bytes;
   return retryWithFlush([&] {
-    WMT::Buffer zero = allocateZeroBuffer(packed.bytes);
+    WMT::Buffer zero = allocateZeroBuffer(bytes);
     if (!zero)
       return false;
     CommandTransaction tx(*this);
@@ -147,6 +156,22 @@ ResourceInitializer::initWithZero(
     CopyToLevel(
         *copy, allocation, slice, level, packed.size, packed.bytes_per_row, is_3d ? packed.bytes_per_image : 0
     );
+    if (allocation->signedBC) {
+      if (!allocateBlit(&copy))
+        return false;
+      if (bc7) {
+        auto *blocks = static_cast<uint8_t *>(allocateUpload(*copy, packed.bytes));
+        memset(blocks, 0, packed.bytes);
+        for (size_t off = 0; off < packed.bytes; off += 16)
+          blocks[off] = 0x40;
+        CopyToLevel(*copy, allocation, slice, level, packed.size, packed.bytes_per_row, is_3d ? packed.bytes_per_image : 0);
+      } else {
+        copy->src = zero;
+        copy->src_offset = 0;
+        CopyToLevel(*copy, allocation, slice, level, packed.size, decoded_row, is_3d ? decoded_image : 0);
+      }
+      copy->dst = allocation->signedBC;
+    }
     tx.commit();
     return true;
   });
@@ -169,7 +194,7 @@ ResourceInitializer::initWithData(
   const size_t src_row = is_1d ? packed.bytes_per_row : row_pitch;
   const size_t src_image = is_3d ? depth_pitch : packed.bytes_per_image;
 
-  return retryWithFlush([&] {
+  uint64_t seq = retryWithFlush([&] {
     CommandTransaction tx(*this);
     wmtcmd_blit_copy_from_buffer_to_texture *copy = nullptr;
     if (!allocateBlit(&copy))
@@ -194,6 +219,75 @@ ResourceInitializer::initWithData(
     tx.commit();
     return true;
   });
+
+  if (seq && allocation->signedBC) {
+    bool is_bc7 = texture->pixelFormat() == WMTPixelFormatBC7_RGBAUnorm ||
+                  texture->pixelFormat() == WMTPixelFormatBC7_RGBAUnorm_sRGB;
+    auto src_bytes = static_cast<const uint8_t *>(data);
+    std::vector<uint8_t> normalized;
+    std::vector<float> decoded;
+    uint32_t channels = texture->pixelFormat() == WMTPixelFormatBC5_RGUnorm ||
+                        texture->pixelFormat() == WMTPixelFormatBC5_RGSnorm ? 2 : 1;
+    size_t decoded_row = size_t(packed.size.width) * channels * sizeof(float);
+    size_t decoded_image = decoded_row * packed.size.height;
+    if (is_bc7) {
+      normalized.assign(packed.bytes, 0);
+      uint32_t bw = align(packed.size.width, 4u) / 4u, bh = align(packed.size.height, 4u) / 4u;
+      for (uint32_t z = 0; z < packed.size.depth; z++)
+        for (uint32_t y = 0; y < bh; y++)
+          for (uint32_t x = 0; x < bw; x++) {
+            auto *dst_block = normalized.data() + z * packed.bytes_per_image + y * packed.bytes_per_row + x * 16;
+            const auto *src_block = src_bytes + z * src_image + y * src_row + x * 16;
+            if (src_block[0] == 0)
+              dst_block[0] = 0x40;
+            else
+              memcpy(dst_block, src_block, 16);
+          }
+    } else {
+      decoded.resize(size_t(packed.size.width) * packed.size.height * channels * packed.size.depth);
+      for (uint32_t z = 0; z < packed.size.depth; z++)
+        for (uint32_t y = 0; y < packed.size.height; y++)
+          for (uint32_t x = 0; x < packed.size.width; x++)
+            for (uint32_t channel = 0; channel < channels; channel++) {
+              uint32_t words[2];
+              memcpy(words,
+                     src_bytes + z * src_image + size_t(y / 4) * src_row +
+                         size_t(x / 4) * channels * 8 + channel * 8,
+                     8);
+              auto value = decodeBCSnorm(words[0], words[1], (y % 4) * 4 + x % 4);
+              decoded[((size_t(z) * packed.size.height + y) * packed.size.width + x) * channels + channel] =
+                  float(value.numerator) / value.denominator;
+            }
+    }
+    seq = retryWithFlush([&] {
+      CommandTransaction tx(*this);
+      if (!retainAllocation(allocation))
+        return false;
+      wmtcmd_blit_copy_from_buffer_to_texture *bc_copy = nullptr;
+      if (!allocateBlit(&bc_copy))
+        return false;
+      if (is_bc7) {
+        memcpy(allocateUpload(*bc_copy, packed.bytes), normalized.data(), packed.bytes);
+        bc_copy->type = WMTBlitCommandCopyFromBufferToTexture;
+        bc_copy->bytes_per_row = packed.bytes_per_row;
+        bc_copy->bytes_per_image = is_3d ? packed.bytes_per_image : 0;
+      } else {
+        memcpy(allocateUpload(*bc_copy, decoded_image * packed.size.depth), decoded.data(), decoded_image * packed.size.depth);
+        bc_copy->type = WMTBlitCommandCopyFromBufferToTexture;
+        bc_copy->bytes_per_row = decoded_row;
+        bc_copy->bytes_per_image = is_3d ? decoded_image : 0;
+      }
+      bc_copy->size = {packed.size.width, packed.size.height, packed.size.depth};
+      bc_copy->dst = allocation->signedBC;
+      bc_copy->slice = slice;
+      bc_copy->level = level;
+      bc_copy->origin = {0, 0, 0};
+      tx.commit();
+      return true;
+    });
+  }
+
+  return seq;
 }
 
 uint64_t
