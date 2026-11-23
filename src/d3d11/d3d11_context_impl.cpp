@@ -1444,8 +1444,12 @@ public:
         cmd.patch_per_mesh_instance = groups;
         cmd.parts = enc.tess_parts;
         if constexpr (Indexed) {
+          cmd.index_count = draw.count;
           cmd.index_buffer = ib;
           cmd.index_buffer_offset = ib_offset;
+        } else {
+          cmd.vertex_count = draw.count;
+          cmd.index_count = 0;
         }
       };
       TessellationStreamOutput(enc, groups, draw.instances, encode);
