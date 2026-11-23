@@ -51,6 +51,7 @@ struct MTL_GRAPHICS_PIPELINE_DESC {
   uint32_t ForcedSamples;
   bool PipelineStatistics = false;
   bool PixelMinMaxFiltering = true;
+  bool QuantizeD24 = false;
 };
 
 struct MTL_COMPUTE_PIPELINE_DESC {
@@ -118,6 +119,7 @@ template <> struct hash<MTL_GRAPHICS_PIPELINE_DESC> {
     state.add(v.ForcedSamples);
     state.add(v.PipelineStatistics);
     state.add(v.PixelMinMaxFiltering);
+    state.add(v.QuantizeD24);
     state.add((size_t)v.SampleCount);
     state.add((size_t)v.NumColorAttachments);
     for (unsigned i = 0; i < v.NumColorAttachments; i++) {
@@ -155,7 +157,8 @@ template <> struct equal_to<MTL_GRAPHICS_PIPELINE_DESC> {
            (x.GSPassthrough == y.GSPassthrough) && (x.SOLayout == y.SOLayout) &&
            (x.InputPrimitive == y.InputPrimitive) && (x.PassThrough == y.PassThrough) && (x.QuadLines == y.QuadLines) &&
            (x.DiamondLines == y.DiamondLines) && (x.DepthBias == y.DepthBias) && (x.ForcedSamples == y.ForcedSamples) &&
-           (x.PipelineStatistics == y.PipelineStatistics) && (x.PixelMinMaxFiltering == y.PixelMinMaxFiltering);
+           (x.PipelineStatistics == y.PipelineStatistics) && (x.PixelMinMaxFiltering == y.PixelMinMaxFiltering) &&
+           (x.QuantizeD24 == y.QuantizeD24);
   }
 };
 } // namespace std
@@ -220,6 +223,7 @@ struct PipelineTargets {
         .sample_mask = pDesc->SampleMask,
         .dual_source_blending = pDesc->BlendState->IsDualSourceBlending(),
         .disable_depth_output = depth_stencil_format == WMTPixelFormatInvalid,
+        .quantize_d24 = pDesc->QuantizeD24,
         .unorm_output_reg_mask = unorm_output_reg_mask,
         .pipeline_statistics = pDesc->PipelineStatistics,
         .alpha_to_coverage = pDesc->BlendState->IsAlphaToCoverage(),
