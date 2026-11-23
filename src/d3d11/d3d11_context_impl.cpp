@@ -4177,6 +4177,7 @@ public:
           cmd_cptex.slice = cmd.Dst.ArraySlice;
           cmd_cptex.level = cmd.Dst.MipLevel;
           cmd_cptex.origin = cmd.DstOrigin;
+          enc.refreshAccurateBC(dst_, cmd.Dst.MipLevel, cmd.Dst.ArraySlice);
         };
         EmitCopy(hoisted, std::move(copy_op));
       } else if (auto src = GetTexture(cmd.pSrc, cmd.Plane)) {
@@ -4204,6 +4205,7 @@ public:
               bytes_per_image = bytes_per_row * cmd.SrcSize.height;
             }
             CopyThroughBuffer(enc, cmd, src, dst, bytes_per_row, bytes_per_image, cmd.SrcSize);
+            enc.refreshAccurateBC(dst_, cmd.Dst.MipLevel, cmd.Dst.ArraySlice);
             return;
           }
           auto &cmd_cptex = enc.encodeBlitCommand<wmtcmd_blit_copy_from_texture_to_texture>();
@@ -4220,6 +4222,7 @@ public:
           cmd_cptex.dst_slice = cmd.Dst.ArraySlice;
           cmd_cptex.dst_level = cmd.Dst.MipLevel;
           cmd_cptex.dst_origin = cmd.DstOrigin;
+          enc.refreshAccurateBC(dst_, cmd.Dst.MipLevel, cmd.Dst.ArraySlice);
         };
         EmitCopy(hoisted, std::move(copy_op));
       } else {
@@ -4286,6 +4289,7 @@ public:
                                        };
       uint32_t bytes_per_row = units_wide * cmd.SrcFormat.BytesPerTexel;
       CopyThroughBuffer(enc, cmd, src, dst, bytes_per_row, bytes_per_row * units_high, size);
+      enc.refreshAccurateBC(dst_, cmd.Dst.MipLevel, cmd.Dst.ArraySlice);
     });
   }
 
@@ -4320,6 +4324,7 @@ public:
     copy.slice = cmd.Dst.ArraySlice;
     copy.level = cmd.Dst.MipLevel;
     copy.origin = cmd.DstOrigin;
+    enc.refreshAccurateBC(dst, cmd.Dst.MipLevel, cmd.Dst.ArraySlice);
   }
 
   void
