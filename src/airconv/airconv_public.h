@@ -488,6 +488,7 @@ SM50StreamOutputTessellationScratch(uint64_t groups, uint32_t workloads, uint32_
 }
 
 enum SM50_SHADER_METAL_VERSION {
+  SM50_SHADER_METAL_320 = 320,
   SM50_SHADER_METAL_400 = 400,
   SM50_SHADER_METAL_MAX = 0xffffffff,
 };
