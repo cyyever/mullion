@@ -61,7 +61,6 @@ MaximizeConcurrentCompilation(WMT::Device device) {
       !(macos_major_version >= 16 && macos_major_version <= 26 && macos_minor_version < 2))
     device.setShouldMaximizeConcurrentCompilation(true);
 }
-
 SM50_SHADER_FLAG
 GPUShaderFlags(WMT::Device device) {
   auto given = env::getEnvVar("MULLION_SHADER_FLAGS");
