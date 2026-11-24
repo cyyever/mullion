@@ -2715,6 +2715,7 @@ public:
         (next->ForcedSampleCount() > 1 && current->Wireframe() != next->Wireframe()))
       InvalidateRenderPipeline();
     state_.Rasterizer.RasterizerState = expected.ptr();
+    InvalidateRenderPipeline();
     dirty_state.set(DirtyState::RasterizerState);
   }
 
@@ -5185,18 +5186,30 @@ public:
     // a pass with no targets rasterizes the forced count, and its pipeline with it
     Desc.SampleCount = pass_samples;
     Desc.QuantizeD24 = false;
-    if (state_.OutputMerger.DSV && Desc.PixelShader) {
+    Desc.FragmentDepthBias = false;
+    if (state_.OutputMerger.DSV) {
       D3D11_DEPTH_STENCIL_VIEW_DESC dsv_desc{};
       state_.OutputMerger.DSV->GetDesc(&dsv_desc);
       D3D11_DEPTH_STENCIL_DESC ds_desc{};
       (state_.OutputMerger.DepthStencilState ? state_.OutputMerger.DepthStencilState : default_depth_stencil_state)
           ->GetDesc(&ds_desc);
-      if (dsv_desc.Format == DXGI_FORMAT_D24_UNORM_S8_UINT && ds_desc.DepthEnable) {
+      if (ds_desc.DepthEnable) {
         D3D11_RASTERIZER_DESC2 rs_desc{};
         rs->GetDesc2(&rs_desc);
-        Desc.QuantizeD24 = Desc.PixelShader->reflection().PixelShader.DepthOutput ||
-                           (Desc.SampleCount == 1 && !rs_desc.ForcedSampleCount && rs_desc.DepthClipEnable &&
-                            !rs_desc.DepthBias && !rs_desc.SlopeScaledDepthBias);
+        if (Desc.PixelShader && dsv_desc.Format == DXGI_FORMAT_D24_UNORM_S8_UINT) {
+          Desc.QuantizeD24 = Desc.PixelShader->reflection().PixelShader.DepthOutput ||
+                             (Desc.SampleCount == 1 && !rs_desc.ForcedSampleCount && rs_desc.DepthClipEnable &&
+                              !rs_desc.DepthBias && !rs_desc.SlopeScaledDepthBias);
+        } else if (!Desc.PixelShader && !Desc.GeometryShader && !Desc.HullShader && Desc.SampleCount == 1 &&
+                   Desc.SampleMask == ~0u && Desc.TopologyClass == WMTPrimitiveTopologyClassTriangle &&
+                   (rs_desc.DepthBias || rs_desc.SlopeScaledDepthBias)) {
+          bool unorm = dsv_desc.Format == DXGI_FORMAT_D24_UNORM_S8_UINT || dsv_desc.Format == DXGI_FORMAT_D16_UNORM;
+          bool float_depth = dsv_desc.Format == DXGI_FORMAT_D32_FLOAT ||
+                             dsv_desc.Format == DXGI_FORMAT_D32_FLOAT_S8X24_UINT;
+          bool clamp_hw = float_depth && rs_desc.DepthBias && std::isfinite(rs_desc.SlopeScaledDepthBias);
+          Desc.FragmentDepthBias = unorm || clamp_hw ||
+                                   (float_depth && !rs_desc.DepthBias && !std::isfinite(rs_desc.SlopeScaledDepthBias));
+        }
       }
     }
   }
@@ -5492,19 +5505,50 @@ public:
         cmd.stencil_ref = cmd.back_stencil_ref = stencil_ref;
       });
     }
-    if (dirty_state.any(DirtyState::RasterizerState)) {
+    bool fragment_depth_bias = false, clamp_hw_bias = false;
+    float depth_bias_unorm_max = 0.0f;
+    D3D11_RASTERIZER_DESC2 fdb_rs_desc{};
+    if (!state_.ShaderStages[PipelineStage::Pixel].Shader && !state_.ShaderStages[PipelineStage::Geometry].Shader &&
+        !state_.ShaderStages[PipelineStage::Hull].Shader && state_.OutputMerger.DSV &&
+        state_.OutputMerger.SampleCount == 1 && state_.OutputMerger.SampleMask == ~0u &&
+        (state_.InputAssembler.Topology == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST ||
+         state_.InputAssembler.Topology == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP)) {
+      D3D11_DEPTH_STENCIL_VIEW_DESC dsv_desc{};
+      state_.OutputMerger.DSV->GetDesc(&dsv_desc);
+      D3D11_DEPTH_STENCIL_DESC ds_desc{};
+      (state_.OutputMerger.DepthStencilState ? state_.OutputMerger.DepthStencilState : default_depth_stencil_state)
+          ->GetDesc(&ds_desc);
+      RasterizerState()->GetDesc2(&fdb_rs_desc);
+      if (ds_desc.DepthEnable && (fdb_rs_desc.DepthBias || fdb_rs_desc.SlopeScaledDepthBias)) {
+        if (dsv_desc.Format == DXGI_FORMAT_D24_UNORM_S8_UINT)
+          depth_bias_unorm_max = float((1u << 24) - 1);
+        else if (dsv_desc.Format == DXGI_FORMAT_D16_UNORM)
+          depth_bias_unorm_max = float(UINT16_MAX);
+        bool float_depth = dsv_desc.Format == DXGI_FORMAT_D32_FLOAT ||
+                           dsv_desc.Format == DXGI_FORMAT_D32_FLOAT_S8X24_UINT;
+        clamp_hw_bias = float_depth && fdb_rs_desc.DepthBias && std::isfinite(fdb_rs_desc.SlopeScaledDepthBias);
+        fragment_depth_bias = (depth_bias_unorm_max != 0.0f) || clamp_hw_bias ||
+                              (float_depth && !fdb_rs_desc.DepthBias && !std::isfinite(fdb_rs_desc.SlopeScaledDepthBias));
+      }
+    }
+    if (dirty_state.any(DirtyState::RasterizerState) || fragment_depth_bias) {
       IMTLD3D11RasterizerState *state = RasterizerState();
       // where the mesh stage biases (diamond lines, biased triangles), Metal is given none: its bias reaches the pixel
       // shader's z without a depth attachment too
       EmitST([state, lines = quad_lines_ || diamond_lines_, clamped = diamond_lines_ || forced_,
-              bias =
-                  diamond_lines_ || biased_triangles_ ? MetalDepthBias{} : depth_bias_](ArgumentEncodingContext &enc) {
+              bias = diamond_lines_ || biased_triangles_ ? MetalDepthBias{} : depth_bias_,
+              zero_bias = fragment_depth_bias && !clamp_hw_bias](ArgumentEncodingContext &enc) {
         auto &cmd = enc.encodeRenderCommand<wmtcmd_render_setrasterizerstate>();
         cmd.type = WMTRenderCommandSetRasterizerState;
         state->SetupRasterizerState(cmd);
         cmd.depth_bias = bias.bias;
         cmd.scole_scale = bias.slope;
         cmd.depth_bias_clamp = bias.clamp;
+        if (zero_bias) {
+          cmd.depth_bias = 0;
+          cmd.scole_scale = 0;
+          cmd.depth_bias_clamp = 0;
+        }
         if (lines)
           RasterizeAsLines(cmd);
         // a diamond line's or a conservative rasterizer's mesh stage clips depth itself, and its quadrilateral's or
@@ -5559,16 +5603,26 @@ public:
     }
     static_assert(SM50_VIEWPORTS == D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE);
     // a pixel shader that blends itself reads the blend factor after all the viewports' ranges (SM50_SHADER_BLEND)
-    if (viewports_dirty || (shader_blend_ && dirty_state.any(DirtyState::BlendFactorAndStencilRef))) {
+    if (viewports_dirty || (shader_blend_ && dirty_state.any(DirtyState::BlendFactorAndStencilRef)) ||
+        fragment_depth_bias) {
       auto &factor = state_.OutputMerger.BlendFactor;
-      auto ranges = AllocateCommandData<float>(shader_blend_ ? 2 * SM50_VIEWPORTS + std::size(factor) : 2 * viewport_count);
-      for (unsigned i = 0; i < viewport_count; i++) {
+      auto ranges = AllocateCommandData<float>(fragment_depth_bias ? 2 * SM50_VIEWPORTS + 8
+                                               : shader_blend_     ? 2 * SM50_VIEWPORTS + std::size(factor)
+                                                                   : 2 * viewport_count);
+      for (unsigned i = 0; i < (fragment_depth_bias ? SM50_VIEWPORTS : viewport_count); i++) {
         auto v = viewport(i);
-        ranges[2 * i] = v.MinDepth;
-        ranges[2 * i + 1] = v.MaxDepth;
+        ranges[2 * i] = fragment_depth_bias ? std::min(v.MinDepth, v.MaxDepth) : v.MinDepth;
+        ranges[2 * i + 1] = fragment_depth_bias ? std::max(v.MinDepth, v.MaxDepth) : v.MaxDepth;
       }
       if (shader_blend_)
         std::copy_n(factor, std::size(factor), ranges.data() + 2 * SM50_VIEWPORTS);
+      if (fragment_depth_bias) {
+        float *bias = ranges.data() + 2 * SM50_VIEWPORTS + 4;
+        bias[0] = float(fdb_rs_desc.DepthBias);
+        bias[1] = clamp_hw_bias ? 0.0f : fdb_rs_desc.SlopeScaledDepthBias;
+        bias[2] = clamp_hw_bias ? 0.0f : fdb_rs_desc.DepthBiasClamp;
+        bias[3] = depth_bias_unorm_max;
+      }
       EmitST([ranges = std::move(ranges)](ArgumentEncodingContext &enc) {
         auto &cmd = enc.encodeRenderCommand<wmtcmd_render_setbytes>();
         cmd.type = WMTRenderCommandSetFragmentBytes;
