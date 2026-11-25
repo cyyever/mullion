@@ -10,105 +10,38 @@
 
 #pragma once
 
-#if (defined(__x86_64__) && !defined(__arm64ec__)) || (defined(_M_X64) && !defined(_M_ARM64EC)) \
-    || defined(__i386__) ||  defined(_M_IX86)
-#define MULLION_ARCH_X86
-#if defined(__x86_64__) || defined(_M_X64)
-#define MULLION_ARCH_X86_64
-#endif
-#elif defined(__aarch64__) || defined(_M_ARM64) || defined(_M_ARM64EC)
-#define MULLION_ARCH_ARM64
-#else
-#error "Unknown CPU Architecture"
-#endif
-
-#ifdef MULLION_ARCH_X86
-#ifndef _MSC_VER
-#if defined(__WINE__) && defined(__clang__)
-#pragma push_macro("_WIN32")
-#undef _WIN32
-#endif
-#include <x86intrin.h>
-#if defined(__WINE__) && defined(__clang__)
-#pragma pop_macro("_WIN32")
-#endif
-#else
-#include <intrin.h>
-#endif
-#endif
-
-#include "util_likely.hpp"
 #include "util_math.hpp"
 
-#include <bit>
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
-#include <cstring>
-#include <iterator>
-#include <type_traits>
-#include <vector>
+#include <limits>
 
 namespace mullion::bit {
-
-template <typename T, typename J> constexpr T cast(const J &src) noexcept {
-  return std::bit_cast<T>(src);
-}
-
-template <typename T> T extract(T value, uint32_t fst, uint32_t lst) {
-  return (value >> fst) & ~(~T(0) << (lst - fst + 1));
-}
-
-template <typename T>
-uint32_t pack(T &dst, uint32_t &shift, T src, uint32_t count) {
-  constexpr uint32_t Bits = 8 * sizeof(T);
-  if (likely(shift < Bits))
-    dst |= src << shift;
-  shift += count;
-  return shift > Bits ? shift - Bits : 0;
-}
-
-template <typename T>
-uint32_t unpack(T &dst, T src, uint32_t &shift, uint32_t count) {
-  constexpr uint32_t Bits = 8 * sizeof(T);
-  if (likely(shift < Bits))
-    dst = (src >> shift) & ((T(1) << count) - 1);
-  shift += count;
-  return shift > Bits ? shift - Bits : 0;
-}
-
-/** Extracts bit range from bit field */
-template<typename T>
-T bextract(T op, uint32_t first, uint32_t count) {
-  if (!count)
-    return 0;
-
-  T mask = (T(2) << (count - 1)) - T(1);
-  return (op >> first) & mask;
-}
 
 template <size_t Bits> class bitset {
   static constexpr size_t Qwords = align(Bits, 64) / 64;
 
 public:
-  constexpr bitset() : m_qwords() {}
+  constexpr bitset() = default;
 
   constexpr bool get(uint64_t idx) const {
     uint64_t qword = 0;
     uint64_t bit = idx;
 
-    // Compiler doesn't remove this otherwise.
     if constexpr (Qwords > 1) {
       qword = idx / 64;
       bit = idx % 64;
     }
 
-    return m_qwords[qword] & (1uLL << bit);
+    return (m_qwords[qword] & (1uLL << bit)) != 0;
   }
 
   constexpr void set(uint64_t idx, bool value) {
     uint64_t qword = 0;
     uint64_t bit = idx;
 
-    // Compiler doesn't remove this otherwise.
     if constexpr (Qwords > 1) {
       qword = idx / 64;
       bit = idx % 64;
@@ -127,58 +60,43 @@ public:
   }
 
   constexpr void flip(uint64_t idx) {
-    uint64_t dword = 0;
+    uint64_t qword = 0;
     uint64_t bit = idx;
 
-    // Compiler doesn't remove this otherwise.
     if constexpr (Qwords > 1) {
-      dword = idx / 64;
+      qword = idx / 64;
       bit = idx % 64;
     }
 
-    m_qwords[dword] ^= 1uLL << bit;
+    m_qwords[qword] ^= 1uLL << bit;
   }
 
   constexpr void setAll() {
-    if constexpr (Bits % 64 == 0) {
-      for (size_t i = 0; i < Qwords; i++)
-        m_qwords[i] = std::numeric_limits<uint64_t>::max();
-    } else {
-      for (size_t i = 0; i < Qwords - 1; i++)
-        m_qwords[i] = std::numeric_limits<uint64_t>::max();
-
+    m_qwords.fill(std::numeric_limits<uint64_t>::max());
+    if constexpr (Bits % 64 != 0)
       m_qwords[Qwords - 1] = (1uLL << (Bits % 64)) - 1;
-    }
   }
 
-  constexpr void clearAll() {
-    for (size_t i = 0; i < Qwords; i++)
-      m_qwords[i] = 0;
-  }
+  constexpr void clearAll() { m_qwords.fill(0); }
 
-  constexpr void clearMask(uint32_t mask) {
-    m_qwords[0] &= ~((uint64_t)mask);
-  }
+  constexpr void clearMask(uint32_t mask) { m_qwords[0] &= ~uint64_t(mask); }
 
   constexpr bool any() const {
-    for (size_t i = 0; i < Qwords; i++) {
-      if (m_qwords[i] != 0)
-        return true;
-    }
-
-    return false;
+    return std::ranges::any_of(m_qwords, [](uint64_t q) { return q != 0; });
   }
 
   constexpr uint64_t &qword(uint64_t idx) { return m_qwords[idx]; }
 
   constexpr uint64_t qword(uint64_t idx) const { return m_qwords[idx]; }
 
-  constexpr size_t bitCount() { return Bits; }
+  constexpr size_t bitCount() const { return Bits; }
+
+  constexpr size_t qwordCount() const { return Qwords; }
 
   constexpr bool operator[](uint64_t idx) const { return get(idx); }
 
 private:
-  uint64_t m_qwords[Qwords];
+  std::array<uint64_t, Qwords> m_qwords{};
 };
 
 } // namespace mullion::bit
