@@ -892,7 +892,7 @@ public:
   STDMETHODCALLTYPE
   GetDesc1(DXGI_SWAP_CHAIN_DESC1 *pDesc) final {
     if (pDesc == nullptr) {
-      return FAIL(E_POINTER);
+      return FAIL(E_INVALIDARG);
     }
     *pDesc = desc_;
     return S_OK;
@@ -902,7 +902,7 @@ public:
   STDMETHODCALLTYPE
   GetFullscreenDesc(DXGI_SWAP_CHAIN_FULLSCREEN_DESC *pDesc) final {
     if (pDesc == nullptr) {
-      return FAIL(E_POINTER);
+      return FAIL(E_INVALIDARG);
     }
     *pDesc = fullscreen_desc_;
     return S_OK;
@@ -1235,6 +1235,10 @@ CreateSwapChain(
         return hr;
       // fullscreen unavailable at creation returns a windowed swap chain (IDXGIFactory::CreateSwapChain, Remarks).
       hr = DXGI_STATUS_OCCLUDED;
+    } else if (!pDesc->Width || !pDesc->Height) {
+      HRESULT resize_hr = swapchain->ResizeBuffers(0, pDesc->Width, pDesc->Height, DXGI_FORMAT_UNKNOWN, pDesc->Flags);
+      if (FAILED(resize_hr))
+        return resize_hr;
     }
   }
   *ppSwapChain = swapchain.takeOwnership();
