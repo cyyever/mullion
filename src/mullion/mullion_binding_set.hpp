@@ -1,6 +1,7 @@
 #pragma once
 
 #include "util_bit.hpp"
+#include <bit>
 
 namespace mullion {
 

@@ -17,7 +17,7 @@
  */
 
 #include "d3d12_device.hpp"
-#include "util_bit.hpp"
+#include <bit>
 
 namespace mullion {
 
@@ -283,7 +283,7 @@ ValidateResourceStates(
   if (State & kExclusiveWrite) {
     if (State & ~kExclusiveWrite)
       return FAIL(E_INVALIDARG);
-    if (std::popcount(UINT(State)) != 1)
+    if (!std::has_single_bit(uint32_t(State)))
       return FAIL(E_INVALIDARG);
   }
 
@@ -473,7 +473,7 @@ DecomposeSubresource(
     ExtentOr |= Desc.Height | Desc.DepthOrArraySize;
     break;
   }
-  auto MaxMipLevels = 32 - std::countl_zero(ExtentOr);
+  auto MaxMipLevels = uint32_t(std::bit_width(uint32_t(ExtentOr)));
   auto MipLevels = Desc.MipLevels ? Desc.MipLevels : MaxMipLevels;
 
   if (pMipSlice)
