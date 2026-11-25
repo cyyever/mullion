@@ -1427,9 +1427,10 @@ public:
   FormatCapability
   GetMTLPixelFormatCapability(WMTPixelFormat Format) final {
     auto original = WMTPixelFormat(ORIGINAL_FORMAT(Format));
-    if (!format_inspector_.textureCapabilities.contains(original))
+    auto it = format_inspector_.textureCapabilities.find(original);
+    if (it == format_inspector_.textureCapabilities.end())
       return FormatCapability(0);
-    auto capability = format_inspector_.textureCapabilities.at(original);
+    auto capability = it->second;
     // blending takes the stored channels as they are: rotated ones would blend red with alpha's factors
     if (RenderTargetChannels(Format) != RenderTargetChannels(original))
       capability = capability & ~FormatCapability::Blend;
