@@ -41,6 +41,7 @@
 
 namespace mullion {
 
+constexpr uint32_t kCommandChunkCount = 32;
 constexpr size_t kCommandChunkCPUHeapSize = 0x400000;
 constexpr size_t kCommandChunkGPUHeapSize = 0x400000;
 constexpr size_t kEncodingContextCPUHeapSize = 0x100000;
