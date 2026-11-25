@@ -6479,15 +6479,21 @@ public:
     // has there. with no viewport set at all, Metal has its one, and takes one scissor
     const UINT viewport_count =
         state_.Rasterizer.NumViewports ? D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE : 1;
+    const bool integer_viewport = device->GetFeatureLevel() < D3D_FEATURE_LEVEL_11_0;
     float scale = 1;
     if (dirty_state.any(DirtyState::Viewport) && state_.Rasterizer.NumViewports) {
       double offset = diamond_lines_ || biased_triangles_ ? 0 : depth_bias_.offset;
       auto viewports = AllocateCommandData<WMTViewport>(viewport_count);
       for (unsigned i = 0; i < viewport_count; i++) {
         auto &d3dViewport = state_.Rasterizer.viewports[i < state_.Rasterizer.NumViewports ? i : 0];
-        viewports[i] = {d3dViewport.TopLeftX, d3dViewport.TopLeftY, d3dViewport.Width,
-                        d3dViewport.Height,   double(d3dViewport.MinDepth) + offset,
-                        double(d3dViewport.MaxDepth) + offset};
+        if (integer_viewport)
+          viewports[i] = {std::trunc(d3dViewport.TopLeftX), std::trunc(d3dViewport.TopLeftY),
+                          std::trunc(d3dViewport.Width), std::trunc(d3dViewport.Height),
+                          double(d3dViewport.MinDepth) + offset, double(d3dViewport.MaxDepth) + offset};
+        else
+          viewports[i] = {d3dViewport.TopLeftX, d3dViewport.TopLeftY, d3dViewport.Width,
+                          d3dViewport.Height,   double(d3dViewport.MinDepth) + offset,
+                          double(d3dViewport.MaxDepth) + offset};
       }
       scale = EnlargeViewports(viewports.span(), D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION);
       pass_viewports_ += viewport_count;
