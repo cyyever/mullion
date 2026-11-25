@@ -337,7 +337,10 @@ public:
       if (MapType < D3D11_MAP_WRITE_DISCARD ||
           (MapType == D3D11_MAP_WRITE_NO_OVERWRITE && tag::dimension != D3D11_RESOURCE_DIMENSION_BUFFER))
         return false;
-    } else if ((desc.Usage != D3D11_USAGE_STAGING && !this->wrapped_state) ||
+    } else if (((desc.Usage != D3D11_USAGE_STAGING &&
+                 !(desc.Usage == D3D11_USAGE_DEFAULT && tag::dimension == D3D11_RESOURCE_DIMENSION_BUFFER &&
+                   desc.CPUAccessFlags)) &&
+                !this->wrapped_state) ||
                MapType > D3D11_MAP_READ_WRITE) {
       return false;
     }

@@ -150,9 +150,7 @@
   "verdict": "passed"
  },
  "test_depth_bias": {
-  "verdict": "failed",
-  "failed": 14,
-  "first": "d3d11.c:28752: Test failed: Format 0x2d: z 0.125000, bias -10000, clamp -0.000010: Got 0x1fd8f0, expected 0x1fff58 at (0, 0, 0), sub-resource 0."
+  "verdict": "passed"
  },
  "test_depth_clip": {
   "verdict": "passed"
@@ -216,8 +214,8 @@
  },
  "test_format_support": {
   "verdict": "failed",
-  "failed": 66,
-  "first": "d3d11.c:21338: Test failed: Feature level 0x9300: Format 0x32 - vertex buffer supported, format support 0x27251f2."
+  "failed": 63,
+  "first": "d3d11.c:21338: Test failed: Feature level 0xa000: Format 0xd - blendable supported."
  },
  "test_fp_specials": {
   "verdict": "passed"
@@ -347,9 +345,7 @@
   "verdict": "passed"
  },
  "test_resource_access": {
-  "verdict": "failed",
-  "failed": 12,
-  "first": "d3d11.c:15654: Test failed: Feature level 0xb100: Test 3: Got hr 0x80070057, expected 0."
+  "verdict": "passed"
  },
  "test_resource_map": {
   "verdict": "passed"
