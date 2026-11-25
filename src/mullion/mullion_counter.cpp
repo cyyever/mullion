@@ -18,7 +18,7 @@
 
 #include "mullion_counter.hpp"
 #include "mullion_buffer.hpp"
-#include "util_bit.hpp"
+#include <bit>
 
 namespace mullion {
 
