@@ -30,7 +30,9 @@
 #include "mullion_counter.hpp"
 #include "mullion_query.hpp"
 #include "mullion_resource_initializer.hpp"
-#include "mullion_ring_bump_allocator.hpp"
+#include "mullion_frame_pacer.hpp"
+#include "mullion_queue_allocators.hpp"
+#include "mullion_queue_profiler.hpp"
 #include "mullion_statistics.hpp"
 #include "log/log.hpp"
 #include "thread.hpp"
@@ -91,8 +93,6 @@ private:
   T *storage;
   size_t size_;
 };
-
-constexpr uint32_t kCommandChunkCount = 32;
 
 class CommandQueue;
 
@@ -169,7 +169,7 @@ public:
   }
 };
 
-class CommandQueue {
+class CommandQueue : public FramePacer, private CommandQueueAllocators {
 
 private:
   template <typename Backend>
@@ -184,24 +184,12 @@ private:
   uint64_t observed_event_ = 0;
   // the GPU has finished a chunk, and its results are published
   CpuFence cpu_coherent;
-  CpuFence frame_latency_fence_;
   std::atomic_bool stopped;
   std::atomic_bool draining_ = false;
   uint64_t drain_last_seq_ = 0;
   bool encoding_cancelled_ = false;
 
   SubmissionRing<CommandChunk, kCommandChunkCount> chunks;
-  uint64_t frame_count = 0;
-  uint64_t awaited_until_frame_ = 0;
-  // DXGI's default (IDXGIDevice1::SetMaximumFrameLatency)
-  static constexpr uint32_t kDefaultLatency = 3;
-  std::atomic_uint32_t max_latency_{kDefaultLatency};
-
-  struct ProfileQueue {
-    static inline std::atomic_uint64_t queues{0};
-    std::string id = str::format("d3d11:", ++queues);
-    std::array<diag::ProfileBuffer, kCommandChunkCount> buffers;
-  };
   std::unique_ptr<ProfileQueue> profile_ = diag::profile ? std::make_unique<ProfileQueue>() : nullptr;
 
   mullion::thread encodeThread;
@@ -223,11 +211,6 @@ private:
 
   friend class CommandChunk;
 
-  RingBumpState<StagingBufferBlockAllocator, kCommandChunkGPUHeapSize> staging_allocator;
-  RingBumpState<GpuPrivateBufferBlockAllocator> copy_temp_allocator;
-  RingBumpState<StagingBufferBlockAllocator, kCommandChunkGPUHeapSize> argbuf_allocator;
-  HostCommandHeap<kCommandChunkCPUHeapSize> cpu_command_allocator;
-  RingBumpState<HostBufferBlockAllocator, 0x1000 /* 4kB */, mullion::null_mutex> reftracker_storage_allocator;
   CaptureState capture_state;
 
 public:
@@ -269,7 +252,9 @@ public:
   void Shutdown();
   void StopEncoding();
 
-  obj_handle_t mtlCommandQueueHandle() const { return usesMetal4() ? device.handle : std::get<Metal3>(backend_).queue.handle; }
+  obj_handle_t mtlCommandQueueHandle() const {
+    return usesMetal4() ? device.handle : std::get<Metal3>(backend_).queue.handle;
+  }
 
   void WaitSharedEvent(WMT::SharedEvent event, uint64_t value) {
     while (event.signaledValue() < value) {
@@ -340,46 +325,6 @@ public:
   void CommitCurrentChunk();
 
   WMTSampleBufferAttachmentInfo ProfilePass(EncoderData *pass, diag::ProfileBuffer *&buffer);
-
-  uint64_t CurrentFrameSeq() {
-    return frame_count + 1;
-  }
-
-  // the frame that has to be done before the Present of the one being recorded returns. taken under the recording lock,
-  // as a later Present must not move this thread's wait.
-  uint64_t PresentBoundary() const {
-    const auto frame = frame_count + 1, limit = uint64_t(GetMaxLatency());
-    return frame > limit ? frame - limit : 0;
-  }
-
-  void EndFrame() {
-    ++frame_count;
-  }
-
-  bool FrameDone(uint64_t target) const {
-    return frame_latency_fence_.signaledValue() >= target;
-  }
-
-  void WaitForFrame(uint64_t target) {
-    if (FrameDone(target))
-      return;
-    auto began = diag::profile ? diag::Now() : 0;
-    frame_latency_fence_.wait(target);
-    if (began)
-      diag::Waited("latency", began);
-  }
-
-  uint32_t GetMaxLatency() const { return max_latency_.load(std::memory_order_relaxed); }
-
-  void SetMaxLatency(uint32_t value) {
-    max_latency_.store(value ? value : kDefaultLatency, std::memory_order_relaxed);
-  }
-
-  // the application waited for results of the GPU. called, as Starved, by the thread that records
-  void
-  GPUAwaited() {
-    awaited_until_frame_ = CurrentFrameSeq() + 1;
-  }
 
   // whether the GPU has finished all it was given while an application that waits for it, in this frame or the one
   // before, still records: what is recorded by now would shorten the next wait
