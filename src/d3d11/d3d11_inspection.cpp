@@ -98,6 +98,7 @@ MTLD3D11Inspection::MTLD3D11Inspection(WMT::Device pDevice)
   // (SM50_SAMPLER_REDUCTION)
   m_d3d11Options1.MinMaxFiltering = TRUE;
   m_d3d11Options1.TiledResourcesTier = D3D11_TILED_RESOURCES_NOT_SUPPORTED;
+  m_d3d9SimpleInstancing.SimpleInstancingSupported = TRUE;
 
   m_d3d11Options2.TiledResourcesTier = D3D11_TILED_RESOURCES_NOT_SUPPORTED;
   m_d3d11Options2.ConservativeRasterizationTier =
