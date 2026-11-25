@@ -1784,7 +1784,7 @@ MTLD3D11Device::PrepareFormatView(Texture *texture, WMTPixelFormat format) {
   if (!texture->castsWithoutFormatView(format))
     return true;
   // a second view of the texture returns only once the first view's move can be taken
-  std::lock_guard<mullion::mutex> lock(format_view_mutex_);
+  std::scoped_lock lock(format_view_mutex_);
   auto moved = texture->formatViewMove();
   if (!moved)
     return true;
@@ -1797,7 +1797,7 @@ MTLD3D11Device::PrepareFormatView(Texture *texture, WMTPixelFormat format) {
 
 std::vector<std::pair<Rc<Texture>, Rc<TextureAllocation>>>
 MTLD3D11Device::TakeFormatViewMoves() {
-  std::lock_guard<mullion::mutex> lock(format_view_mutex_);
+  std::scoped_lock lock(format_view_mutex_);
   format_view_pending_.store(false, std::memory_order_relaxed);
   return std::exchange(format_view_moves_, {});
 }
