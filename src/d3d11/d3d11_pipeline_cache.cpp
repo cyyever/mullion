@@ -388,7 +388,7 @@ class PipelineCache : public MTLD3D11PipelineCacheBase {
     if (it == input_layouts.end()) {
       uint32_t input_slot_mask = 0;
       for (auto &element : buffer) {
-        input_slot_mask |= (1 << element.Slot);
+        input_slot_mask |= (1u << element.Slot);
       }
       auto layout = std::make_unique<CachedInputLayout>(std::vector(buffer), input_slot_mask);
       it = input_layouts.emplace(std::move(buffer), std::move(layout)).first;
