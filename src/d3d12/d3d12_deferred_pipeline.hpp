@@ -94,7 +94,7 @@ public:
     auto &pool = Pool::Get();
     {
       std::lock_guard lock(pool.mutex);
-      (priority == Priority::Background ? pool.background : pool.queue).push_back(std::move(pipeline));
+      (priority == Priority::Background ? pool.background : pool.queue).emplace_back(std::move(pipeline));
     }
     pool.queued.notify_one();
   }
