@@ -73,7 +73,7 @@ public:
     {
       std::lock_guard lock(pool.mutex);
       pipeline->state_.store(State::Queued, std::memory_order_relaxed);
-      (priority == Priority::Background ? pool.background : pool.queue).push_back(std::move(pipeline));
+      (priority == Priority::Background ? pool.background : pool.queue).emplace_back(std::move(pipeline));
     }
     pool.queued.notify_one();
   }
