@@ -245,7 +245,7 @@ NvAPI_DISP_GetDisplayIdByDisplayName(const char *displayName, NvU32 *displayId) 
   ::EnumDisplayMonitors(
       nullptr, nullptr,
       [](HMONITOR hmon, HDC hdc, LPRECT rect, LPARAM lp) -> BOOL {
-        auto data = reinterpret_cast<MonitorEnumInfo *>(lp);
+        auto data = reinterpret_cast<MonitorEnumInfo *>(lp); // NOLINT(performance-no-int-to-ptr)
 
         ::MONITORINFOEXW monitor_info;
         monitor_info.cbSize = sizeof(monitor_info);
@@ -343,7 +343,7 @@ NvAPI_GetPhysicalGPUsFromDisplay(NvDisplayHandle hNvDisp, NvPhysicalGpuHandle nv
   if (!hNvDisp || !nvGPUHandle || !pGpuCount)
     return NVAPI_INVALID_ARGUMENT;
 
-  HMONITOR monitor = (HMONITOR)hNvDisp;
+  auto monitor = (HMONITOR)hNvDisp;
   if (!monitor)
     return NVAPI_NVIDIA_DEVICE_NOT_FOUND;
 
@@ -355,7 +355,7 @@ NvAPI_GetPhysicalGPUsFromDisplay(NvDisplayHandle hNvDisp, NvPhysicalGpuHandle nv
   unsigned count_devices = 0;
   for (unsigned i = 0; i < adapter_count; i++) {
     // TODO: Currently assuming all GPU instances are connected to specific monitor
-    nvGPUHandle[count_devices++] = (NvPhysicalGpuHandle)devices.object(i).registryID();
+    nvGPUHandle[count_devices++] = (NvPhysicalGpuHandle)devices.object(i).registryID(); // NOLINT(performance-no-int-to-ptr)
   }
   *pGpuCount = count_devices;
 
@@ -1190,9 +1190,9 @@ static void *QueryInterfaceImpl(NvU32 id) {
 
 }; // namespace mullion
 
-// NVAPI answers only programs Mullion shows an NVIDIA GPU to: those DXGI turns NVEXT on for (NvidiaExtensionRequested
-// in dxgi.cpp: MULLION_ENABLE_NVEXT=1, or dxgi.customVendorId = 10de unless MULLION_ENABLE_NVEXT=0). Avoid calling
-// Config::getInstance() under the PE loader lock; NvAPI_Initialize() checks DXGI's NVEXT state for config gating.
+// NVAPI answers programs Mullion shows an NVIDIA GPU to (NvidiaExtensionRequested in dxgi.cpp: enabled by default
+// unless MULLION_ENABLE_NVEXT=0 or dxgi.customVendorId explicitly selects a non-NVIDIA vendor).
+// Avoid Config::getInstance() under the PE loader lock; NvAPI_Initialize() checks DXGI's NVEXT state for config gating.
 extern "C" BOOL WINAPI
 DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved) {
   if (reason != DLL_PROCESS_ATTACH)
