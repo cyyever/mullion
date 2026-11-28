@@ -58,6 +58,12 @@ def commands(build, clang):
             args[0] = str(clang)
             args[1:1] = ['--target=x86_64-w64-windows-gnu', '-nostdinc++',
                          *[arg for path in includes for arg in ('-isystem', path)]]
+        else:
+            args[0] = str(clang)
+            if '-isysroot' not in args:
+                sdk = subprocess.run(['xcrun', '--show-sdk-path'], capture_output=True, text=True)
+                if sdk.returncode == 0 and sdk.stdout.strip():
+                    args[1:1] = ['-isysroot', sdk.stdout.strip()]
         entries[source] = dict(file=str(source), directory=entry['directory'], arguments=args,
                                native=native, output=str((Path(entry['directory']) / output).resolve()))
     return entries

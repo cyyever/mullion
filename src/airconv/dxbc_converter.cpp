@@ -81,6 +81,7 @@ to_shader_resource_type(microsoft::D3D10_SB_RESOURCE_DIMENSION dim) {
     return shader::common::ResourceType::TextureCubeArray;
   }
   assert(0 && "invalid D3D10_SB_RESOURCE_DIMENSION");
+  std::unreachable();
 };
 
 inline mullion::shader::common::ScalerDataType

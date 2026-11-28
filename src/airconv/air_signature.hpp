@@ -24,6 +24,7 @@
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/LLVMContext.h"
+#include <utility>
 #include "llvm/IR/Metadata.h"
 #include "llvm/IR/Module.h"
 #include <cstdint>

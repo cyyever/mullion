@@ -472,14 +472,20 @@ edge_number(Patch patch, int k, int s, tess_edge edge, int i) {
 // the buffer is words: the version, the count of templates, then for each kind (whole, interior), domain (triangle,
 // quad) and n the first meshlet and the meshlets, then each meshlet's first vertex, its vertices | its triangles << 16,
 // its first triangle and a word unused, then the vertices and triangles they name
+#ifndef __METAL_VERSION__
 constant constexpr int template_version = 2;
+#endif
 constant constexpr int template_most_points = 65;
 constant constexpr int template_count = 4 * (template_most_points + 1);
+#ifndef __METAL_VERSION__
 // the fewest points a side of an inside an interior template draws
 constant constexpr int template_least_interior = 7;
+#endif
 constant constexpr int template_meshlets = 2 + 2 * template_count;
+#ifndef __METAL_VERSION__
 constant constexpr int template_vertices = 128;
 constant constexpr int template_primitives = 256;
+#endif
 
 struct tess_template {
   int first, count;
