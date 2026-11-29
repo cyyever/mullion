@@ -3681,7 +3681,7 @@ convert_dxil(
             loaded_units[off] = piece;
           } else {
             auto vty = FixedVectorType::get(unit, chunk);
-            auto vec = ir.CreateAlignedLoad(vty, ir.CreatePointerCast(ptr, vty->getPointerTo(space)), Align(unit_bytes));
+            auto vec = ir.CreateAlignedLoad(vty, ir.CreatePointerCast(ptr, PointerType::get(ctx.llvm, space)), Align(unit_bytes));
             for (unsigned c = 0; c < chunk; c++) {
               Value *piece = ir.CreateExtractElement(vec, c);
               if (within)
@@ -3729,7 +3729,7 @@ convert_dxil(
             Value *vec = UndefValue::get(vty);
             for (unsigned c = 0; c < chunk; c++)
               vec = ir.CreateInsertElement(vec, store_units[off + c], c);
-            ir.CreateAlignedStore(vec, ir.CreatePointerCast(ptr, vty->getPointerTo(space)), Align(unit_bytes));
+            ir.CreateAlignedStore(vec, ir.CreatePointerCast(ptr, PointerType::get(ctx.llvm, space)), Align(unit_bytes));
           }
           off += chunk;
         }
