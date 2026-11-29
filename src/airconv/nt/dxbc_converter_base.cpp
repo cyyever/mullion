@@ -4463,7 +4463,7 @@ Converter::HullGenerateWorkload(
       ir.getInt32((uint32_t)Partitioning)
   };
   Ops.append(TessFactors.begin(), TessFactors.end());
-  Ops.push_back(Templates ? Templates : llvm::Constant::getNullValue(ir.getInt32Ty()->getPointerTo(1)));
+  Ops.push_back(Templates ? Templates : llvm::Constant::getNullValue(llvm::PointerType::get(Context, 1)));
   SmallVector<Type *> Tys;
   for (auto Op : Ops)
     Tys.push_back(Op->getType());
@@ -4552,7 +4552,7 @@ Converter::DomainGetGroupLayout(
                 {~0U, Attribute::getWithMemoryEffects(Context, MemoryEffects::readOnly())}}
   );
   SmallVector<Value *> Ops{
-      First, End, Lane, DataPtr, Templates ? Templates : llvm::Constant::getNullValue(ir.getInt32Ty()->getPointerTo(1))
+      First, End, Lane, DataPtr, Templates ? Templates : llvm::Constant::getNullValue(llvm::PointerType::get(Context, 1))
   };
   SmallVector<Type *> Tys;
   for (auto Op : Ops)
@@ -4580,7 +4580,7 @@ Converter::DomainGetGroupLocation(
   );
   SmallVector<Value *> Ops{
       First, End, ThreadIndex, Layout, DataPtr,
-      Templates ? Templates : llvm::Constant::getNullValue(ir.getInt32Ty()->getPointerTo(1))
+      Templates ? Templates : llvm::Constant::getNullValue(llvm::PointerType::get(Context, 1))
   };
   SmallVector<Type *> Tys;
   for (auto Op : Ops)
@@ -4617,7 +4617,7 @@ Converter::DomainGenerateGroup(
   auto TyBehind = llvm::PointerType::get(ir.getInt32Ty()->getContext(), 3);
   SmallVector<Value *> Ops{
       First, End, DataPtr, air.getMeshHandle(), Behind ? Behind : llvm::Constant::getNullValue(TyBehind), Lane,
-      Templates ? Templates : llvm::Constant::getNullValue(ir.getInt32Ty()->getPointerTo(1))
+      Templates ? Templates : llvm::Constant::getNullValue(llvm::PointerType::get(Context, 1))
   };
   SmallVector<Type *> Tys;
   for (auto Op : Ops)

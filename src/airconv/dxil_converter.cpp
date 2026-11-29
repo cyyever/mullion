@@ -1445,17 +1445,17 @@ read_dxil(
             }
   }
   for (auto [op, type] : attribute_inputs)
-    if (used_ops.count(op) && !mesh_stage)
+    if (used_ops.contains(op) && !mesh_stage)
       declare(D3D10_SB_OPCODE_DCL_INPUT, type, 0, 0, D3D10_SB_NAME_UNDEFINED, 0, ~0u);
-  info.discards = used_ops.count(Discard) != 0;
-  if (used_ops.count(SampleIndex))
+  info.discards = used_ops.contains(Discard);
+  if (used_ops.contains(SampleIndex))
     shader->func_signature.DefineInput(air::InputSampleIndex{});
   for (auto op : {BufferStore, RawBufferStore, TextureStore, AtomicBinOp, AtomicCompareExchange, BufferUpdateCounter,
                   WriteSamplerFeedback, WriteSamplerFeedbackBias, WriteSamplerFeedbackLevel, WriteSamplerFeedbackGrad})
-    shader->writes_resources |= used_ops.count(op) != 0;
+    shader->writes_resources |= used_ops.contains(op);
   // a SIMD group's lane and width are inputs of every Metal stage but vertex, for the operations that read them
   auto used = [&](std::initializer_list<uint32_t> ops) {
-    return std::ranges::any_of(ops, [&](auto op) { return used_ops.count(op); });
+    return std::ranges::any_of(ops, [&](auto op) { return used_ops.contains(op); });
   };
   bool compute = shader->shader_type == D3D11_SB_COMPUTE_SHADER;
   if (shader->shader_type != D3D10_SB_VERTEX_SHADER &&
@@ -1467,7 +1467,7 @@ read_dxil(
     shader->func_signature.DefineInput(air::InputThreadIndexInSIMDGroup{});
     shader->func_signature.DefineInput(air::InputThreadsPerSIMDGroup{});
   }
-  info.use_msad = used_ops.count(Msad);
+  info.use_msad = used_ops.contains(Msad);
 
   // kDxilShaderFlagsTag, whose bit 3 is ForceEarlyDepthStencil
   if (auto flags = tag(entry.properties, 0); flags && (md_uint(*flags) & (1u << 3)))
@@ -1573,7 +1573,7 @@ read_dxil(
     shader->hull_maximum_threads_per_patch =
         std::max({shader->input_control_point_count, shader->output_control_point_count, 1u});
     info.no_control_point_phase_passthrough = true;
-    info.output_control_point_read = used_ops.count(LoadOutputControlPoint);
+    info.output_control_point_read = used_ops.contains(LoadOutputControlPoint);
   }
 
   // the stage runs its entry function where the DXBC path runs its instructions. a hull shader runs it as DXBC's
@@ -4389,7 +4389,7 @@ convert_dxil(
           air.CreateAtomicRMW(increment ? AtomicRMWInst::Add : AtomicRMWInst::Sub, ptr, ir.getInt32(1));
       auto *updated = increment ? old : ir.CreateSub(old, ir.getInt32(1));
       ir.CreateBr(merge_bb);
-      auto *phi = PHINode::Create(ir.getInt32Ty(), 2, "", &merge_bb->front());
+      auto *phi = PHINode::Create(ir.getInt32Ty(), 2, "", merge_bb->begin());
       phi->addIncoming(ir.getInt32(0), orig_bb);
       phi->addIncoming(updated, then_bb);
       ret = phi;
