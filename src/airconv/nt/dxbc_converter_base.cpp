@@ -4193,7 +4193,7 @@ Converter::HullGenerateWorkload(
       ir.getInt32((uint32_t)Partitioning)
   };
   Ops.append(TessFactors.begin(), TessFactors.end());
-  Ops.push_back(Templates ? Templates : llvm::Constant::getNullValue(ir.getInt32Ty()->getPointerTo(1)));
+  Ops.push_back(Templates ? Templates : llvm::Constant::getNullValue(llvm::PointerType::get(ir.getContext(), 1)));
 
   air.AirCall(std::string("mullion.generate_workload.") + Domain, air.getVoidTy(), Ops, Attrs);
 }
@@ -4253,7 +4253,7 @@ Converter::DomainGetGroupLayout(
 
   auto Attrs = air.AirAttributes({{4, AirAttribute::ReadOnly}, {4, AirAttribute::NoCapture}, {~0U, AirAttribute::ReadOnly}});
   SmallVector<Value *> Ops{
-      First, End, Lane, DataPtr, Templates ? Templates : llvm::Constant::getNullValue(ir.getInt32Ty()->getPointerTo(1))
+      First, End, Lane, DataPtr, Templates ? Templates : llvm::Constant::getNullValue(llvm::PointerType::get(ir.getContext(), 1))
   };
   return air.AirCall("mullion.get_group_layout", air.getIntTy(4), Ops, Attrs);
 }
@@ -4268,7 +4268,7 @@ Converter::DomainGetGroupLocation(
   auto Attrs = air.AirAttributes({{5, AirAttribute::ReadOnly}, {5, AirAttribute::NoCapture}, {~0U, AirAttribute::ReadOnly}});
   SmallVector<Value *> Ops{
       First, End, ThreadIndex, Layout, DataPtr,
-      Templates ? Templates : llvm::Constant::getNullValue(ir.getInt32Ty()->getPointerTo(1))
+      Templates ? Templates : llvm::Constant::getNullValue(llvm::PointerType::get(ir.getContext(), 1))
   };
   auto Return = air.AirCall(
       "mullion.get_group_location",
@@ -4291,7 +4291,7 @@ Converter::DomainGenerateGroup(
   auto TyBehind = llvm::PointerType::get(ir.getInt32Ty()->getContext(), 3);
   SmallVector<Value *> Ops{
       First, End, DataPtr, air.getMeshHandle(), Behind ? Behind : llvm::Constant::getNullValue(TyBehind), Lane,
-      Templates ? Templates : llvm::Constant::getNullValue(ir.getInt32Ty()->getPointerTo(1))
+      Templates ? Templates : llvm::Constant::getNullValue(llvm::PointerType::get(ir.getContext(), 1))
   };
   const char *Suffix = Primitive == TessellatorOutputPrimitive::point          ? ".point"
                        : Primitive == TessellatorOutputPrimitive::line         ? ".line"
