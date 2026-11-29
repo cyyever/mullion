@@ -1677,7 +1677,7 @@ Converter::ReadSparseTexelBuffer(const TextureResourceHandle &Tex, llvm::Value *
     auto PtrAt = [&](llvm::IRBuilder<> &C, llvm::Type *ElemTy, uint64_t StrideBytes, uint64_t ElemOff = 0) {
       auto ByteOff = C.CreateAdd(C.CreateMul(Idx64, C.getInt64(StrideBytes)), C.getInt64(ElemOff));
       auto Addr = C.CreateAdd(BaseAddr, ByteOff);
-      return C.CreateIntToPtr(Addr, llvm::PointerType::get(ElemTy, 1));
+      return C.CreateIntToPtr(Addr, llvm::PointerType::get(ElemTy->getContext(), 1));
     };
     auto MakeVec = [&](llvm::IRBuilder<> &C, llvm::Value *r, llvm::Value *g, llvm::Value *b, llvm::Value *a) {
       llvm::Value *v = llvm::UndefValue::get(TexelTy);
@@ -1852,7 +1852,7 @@ Converter::WriteSparseTexelBuffer(const TextureResourceHandle &Tex, llvm::Value 
     auto PtrAt = [&](llvm::IRBuilder<> &C, llvm::Type *ElemTy, uint64_t StrideBytes, uint64_t ElemOff = 0) {
       auto ByteOff = C.CreateAdd(C.CreateMul(Idx64, C.getInt64(StrideBytes)), C.getInt64(ElemOff));
       auto Addr = C.CreateAdd(BaseAddr, ByteOff);
-      return C.CreateIntToPtr(Addr, llvm::PointerType::get(ElemTy, 1));
+      return C.CreateIntToPtr(Addr, llvm::PointerType::get(ElemTy->getContext(), 1));
     };
 
     if (!IsFloat) {
@@ -3700,7 +3700,7 @@ Converter::LoadBufferWords(
   auto LoadVecWords = [&](llvm::Value *Idx) {
     auto VecTy = llvm::FixedVectorType::get(ir.getInt32Ty(), SpanWords);
     auto Ptr0 = CreateGEPInt32WithBoundCheck(Buf, At(FirstWord, Idx), true);
-    auto Loaded = ir.CreateAlignedLoad(VecTy, ir.CreatePointerCast(Ptr0, VecTy->getPointerTo(Space)), llvm::Align(4));
+    auto Loaded = ir.CreateAlignedLoad(VecTy, ir.CreatePointerCast(Ptr0, llvm::PointerType::get(air.getContext(), Space)), llvm::Align(4));
     llvm::Value *ValueVec = llvm::PoisonValue::get(air.getIntTy(4));
     for (unsigned c = 0; c < SpanWords; c++)
       ValueVec = ir.CreateInsertElement(ValueVec, ir.CreateExtractElement(Loaded, c), FirstWord + c);
@@ -3837,8 +3837,9 @@ Converter::operator()(const InstStoreRaw &store) {
       llvm::Value *Vec = llvm::UndefValue::get(VecTy);
       for (unsigned i = 0; i < Span; i++)
         Vec = ir.CreateInsertElement(Vec, ExtractElement(Value, i), i);
-      auto Ptr0 = ir.CreateGEP(ir.getInt32Ty(), ir.CreatePointerCast(Buf->Pointer, ir.getInt32Ty()->getPointerTo(Space)), {BaseIdx});
-      ir.CreateAlignedStore(Vec, ir.CreatePointerCast(Ptr0, VecTy->getPointerTo(Space)), llvm::Align(4));
+      auto PtrTy = llvm::PointerType::get(air.getContext(), Space);
+      auto Ptr0 = ir.CreateGEP(ir.getInt32Ty(), ir.CreatePointerCast(Buf->Pointer, PtrTy), {BaseIdx});
+      ir.CreateAlignedStore(Vec, ir.CreatePointerCast(Ptr0, PtrTy), llvm::Align(4));
     };
     if (!Buf->Bounds()) {
       EmitVec(Index);
@@ -3908,8 +3909,9 @@ Converter::operator()(const InstStoreStructured &store) {
       llvm::Value *Vec = llvm::UndefValue::get(VecTy);
       for (unsigned i = 0; i < Span; i++)
         Vec = ir.CreateInsertElement(Vec, ExtractElement(Value, i), i);
-      auto Ptr0 = ir.CreateGEP(ir.getInt32Ty(), ir.CreatePointerCast(Buf->Pointer, ir.getInt32Ty()->getPointerTo(Space)), {BaseIdx});
-      ir.CreateAlignedStore(Vec, ir.CreatePointerCast(Ptr0, VecTy->getPointerTo(Space)), llvm::Align(4));
+      auto PtrTy = llvm::PointerType::get(air.getContext(), Space);
+      auto Ptr0 = ir.CreateGEP(ir.getInt32Ty(), ir.CreatePointerCast(Buf->Pointer, PtrTy), {BaseIdx});
+      ir.CreateAlignedStore(Vec, ir.CreatePointerCast(Ptr0, PtrTy), llvm::Align(4));
     };
     if (!Buf->Bounds()) {
       auto IndexStruct = ir.CreateMul(ir.getInt64(Buf->StructureStride >> 2), ir.CreateZExt(Element, ir.getInt64Ty()));
