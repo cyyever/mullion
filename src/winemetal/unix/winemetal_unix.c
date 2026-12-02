@@ -3038,6 +3038,16 @@ sm50_compilation_argument32_convert(
       data->static_samplers = src->static_samplers;
       break;
     }
+    case SM50_SHADER_LIBRARIES: {
+      const uint32_t *src = (const uint32_t *)args32;
+      struct SM50_SHADER_LIBRARIES_DATA *data = calloc(1, sizeof(*data));
+      data->type = args32->type;
+      data->libraries = UInt32ToPtr(src[2]);
+      data->count = src[3];
+      last_arg->next = data;
+      last_arg = (void *)data;
+      break;
+    }
     case SM50_SHADER_ARGUMENT_TYPE_MAX:
       break;
     }
