@@ -13,11 +13,12 @@
 #include <cstddef>
 #include <cstring>
 #include <map>
+#include <print>
 
 int main(int argc, char **argv) {
   Compiler compiler;
   if (!front_end(argc, argv, compiler)) {
-    printf("skipped: dxcompiler.dll not found\n");
+    std::println("skipped: dxcompiler.dll not found");
     return 77;
   }
   if (!raster::reference_contract() || !raster_bias::reference_contract())
@@ -39,7 +40,7 @@ int main(int argc, char **argv) {
   ComPtr<ID3D12Device2> device;
   CHECK(make_device(nullptr, D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device)));
   auto rs = root_signature(device.Get(),
-                           {0, nullptr, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT});
+                           {.NumParameters=0, .pParameters=nullptr, .NumStaticSamplers=0, .pStaticSamplers=nullptr, .Flags=D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT});
   if (!expect(!!rs, "root signature was not created"))
     return verdict();
   const auto all = raster_bias::cases();
@@ -57,46 +58,46 @@ int main(int argc, char **argv) {
     auto geometry = raster_bias::geometry(all[i]);
     memset(vertices + i * vertex_bytes, 0, vertex_bytes);
     memcpy(vertices + i * vertex_bytes, geometry.vertices.data(), geometry.vertices.size() * sizeof(raster::Vertex));
-    arguments[i] = {UINT(geometry.vertices.size()), 1, 0, 0};
+    arguments[i] = {.VertexCountPerInstance=UINT(geometry.vertices.size()), .InstanceCount=1, .StartVertexLocation=0, .StartInstanceLocation=0};
   }
   vb->Unmap(0, nullptr);
   args->Unmap(0, nullptr);
-  D3D12_INDIRECT_ARGUMENT_DESC draw{D3D12_INDIRECT_ARGUMENT_TYPE_DRAW};
-  D3D12_COMMAND_SIGNATURE_DESC sig{sizeof(D3D12_DRAW_ARGUMENTS), 1, &draw};
+  D3D12_INDIRECT_ARGUMENT_DESC draw{.Type=D3D12_INDIRECT_ARGUMENT_TYPE_DRAW};
+  D3D12_COMMAND_SIGNATURE_DESC sig{.ByteStride=sizeof(D3D12_DRAW_ARGUMENTS), .NumArgumentDescs=1, .pArgumentDescs=&draw};
   ComPtr<ID3D12CommandSignature> signature;
   CHECK(device->CreateCommandSignature(&sig, nullptr, IID_PPV_ARGS(&signature)));
-  D3D12_INPUT_ELEMENT_DESC input{"POSITION",
-                                 0,
-                                 DXGI_FORMAT_R32G32B32A32_FLOAT,
-                                 0,
-                                 offsetof(raster::Vertex, position),
-                                 D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,
-                                 0};
+  D3D12_INPUT_ELEMENT_DESC input{.SemanticName="POSITION",
+                                 .SemanticIndex=0,
+                                 .Format=DXGI_FORMAT_R32G32B32A32_FLOAT,
+                                 .InputSlot=0,
+                                 .AlignedByteOffset=offsetof(raster::Vertex, position),
+                                 .InputSlotClass=D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,
+                                 .InstanceDataStepRate=0};
   ComPtr<ID3D12CommandQueue> queue;
-  D3D12_COMMAND_QUEUE_DESC qd{D3D12_COMMAND_LIST_TYPE_DIRECT};
+  D3D12_COMMAND_QUEUE_DESC qd{.Type=D3D12_COMMAND_LIST_TYPE_DIRECT};
   CHECK(device->CreateCommandQueue(&qd, IID_PPV_ARGS(&queue)));
   for (const auto &format : raster_bias::formats()) {
-    D3D12_FEATURE_DATA_FORMAT_SUPPORT support{format.value};
+    D3D12_FEATURE_DATA_FORMAT_SUPPORT support{.Format=format.value};
     CHECK(device->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof(support)));
     if (!(support.Support1 & D3D12_FORMAT_SUPPORT1_DEPTH_STENCIL)) {
-      printf("unsupported: %s\n", format.name.c_str());
+      std::println("unsupported: {}", format.name);
       continue;
     }
-    D3D12_RESOURCE_DESC td{D3D12_RESOURCE_DIMENSION_TEXTURE2D,
-                           0,
-                           raster::width,
-                           raster::height,
-                           1,
-                           1,
-                           format.value,
-                           {1, 0},
-                           D3D12_TEXTURE_LAYOUT_UNKNOWN,
-                           D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL};
-    D3D12_HEAP_PROPERTIES heap{D3D12_HEAP_TYPE_DEFAULT};
+    D3D12_RESOURCE_DESC td{.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+                           .Alignment=0,
+                           .Width=raster::width,
+                           .Height=raster::height,
+                           .DepthOrArraySize=1,
+                           .MipLevels=1,
+                           .Format=format.value,
+                           .SampleDesc={.Count=1, .Quality=0},
+                           .Layout=D3D12_TEXTURE_LAYOUT_UNKNOWN,
+                           .Flags=D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL};
+    D3D12_HEAP_PROPERTIES heap{.Type=D3D12_HEAP_TYPE_DEFAULT};
     ComPtr<ID3D12Resource> depth;
     CHECK(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &td, D3D12_RESOURCE_STATE_DEPTH_WRITE, nullptr,
                                           IID_PPV_ARGS(&depth)));
-    D3D12_DESCRIPTOR_HEAP_DESC hd{D3D12_DESCRIPTOR_HEAP_TYPE_DSV, 1};
+    D3D12_DESCRIPTOR_HEAP_DESC hd{.Type=D3D12_DESCRIPTOR_HEAP_TYPE_DSV, .NumDescriptors=1};
     ComPtr<ID3D12DescriptorHeap> descriptors;
     CHECK(device->CreateDescriptorHeap(&hd, IID_PPV_ARGS(&descriptors)));
     auto dsv = descriptors->GetCPUDescriptorHandleForHeapStart();
@@ -118,14 +119,15 @@ int main(int argc, char **argv) {
       pd.VS = bytecode(code);
       if (c.shaded)
         pd.PS = bytecode(ps_code);
-      pd.InputLayout = {&input, 1};
-      pd.RasterizerState = {c.wire ? D3D12_FILL_MODE_WIREFRAME : D3D12_FILL_MODE_SOLID, D3D12_CULL_MODE_NONE};
+      pd.InputLayout = {.pInputElementDescs = &input, .NumElements = 1};
+      pd.RasterizerState = {.FillMode = c.wire ? D3D12_FILL_MODE_WIREFRAME : D3D12_FILL_MODE_SOLID,
+                            .CullMode = D3D12_CULL_MODE_NONE};
       pd.RasterizerState.DepthClipEnable = c.depth_clip;
       pd.RasterizerState.DepthBias = c.bias;
       pd.RasterizerState.DepthBiasClamp = c.clamp;
       pd.RasterizerState.SlopeScaledDepthBias = c.scale;
       pd.SampleMask = D3D12_DEFAULT_SAMPLE_MASK;
-      pd.SampleDesc = {1, 0};
+      pd.SampleDesc = {.Count=1, .Quality=0};
       pd.DSVFormat = format.value;
       pd.DepthStencilState.DepthEnable = TRUE;
       pd.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
@@ -159,13 +161,13 @@ int main(int argc, char **argv) {
             D3D12_PIPELINE_STATE_SUBOBJECT_TYPE type;
             D3D12_PRIMITIVE_TOPOLOGY_TYPE value;
           } topology;
-        } stream{{D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE, pd.pRootSignature},
-                 {D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_VS, pd.VS},
-                 {D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_INPUT_LAYOUT, pd.InputLayout},
-                 {D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL, pd.DepthStencilState},
-                 {D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT, pd.DSVFormat},
-                 {D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PRIMITIVE_TOPOLOGY, pd.PrimitiveTopologyType}};
-        D3D12_PIPELINE_STATE_STREAM_DESC description{sizeof(stream), &stream};
+        } stream{.root={.type=D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_ROOT_SIGNATURE, .value=pd.pRootSignature},
+                 .vertex={.type=D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_VS, .value=pd.VS},
+                 .input={.type=D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_INPUT_LAYOUT, .value=pd.InputLayout},
+                 .depth={.type=D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL, .value=pd.DepthStencilState},
+                 .format={.type=D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_DEPTH_STENCIL_FORMAT, .value=pd.DSVFormat},
+                 .topology={.type=D3D12_PIPELINE_STATE_SUBOBJECT_TYPE_PRIMITIVE_TOPOLOGY, .value=pd.PrimitiveTopologyType}};
+        D3D12_PIPELINE_STATE_STREAM_DESC description{.SizeInBytes=sizeof(stream), .pPipelineStateSubobjectStream=&stream};
         CHECK(device->CreatePipelineState(&description, IID_PPV_ARGS(&pipelines[i])));
       } else if (views) {
         D3D12_VIEW_INSTANCE_LOCATION location{1, 0};
@@ -202,7 +204,7 @@ int main(int argc, char **argv) {
       }
       // D3D12_RASTERIZER_DESC's defaults, which the stream pipeline takes
       if (c.default_state)
-        pd.RasterizerState = {D3D12_FILL_MODE_SOLID, D3D12_CULL_MODE_BACK, FALSE, 0, 0, 0, TRUE};
+        pd.RasterizerState = {.FillMode=D3D12_FILL_MODE_SOLID, .CullMode=D3D12_CULL_MODE_BACK, .FrontCounterClockwise=FALSE, .DepthBias=0, .DepthBiasClamp=0, .SlopeScaledDepthBias=0, .DepthClipEnable=TRUE};
       pd.GS = bytecode(gs[c.shape]);
       CHECK(device->CreateGraphicsPipelineState(&pd, IID_PPV_ARGS(&geometry[i])));
       pd.GS = {};
@@ -221,11 +223,11 @@ int main(int argc, char **argv) {
       for (size_t i = 0; i < all.size(); i++) {
         const auto &c = all[i];
         step("%s path %u bias case %zu", format.name.c_str(), path, i);
-        D3D12_VIEWPORT vp{0, 0, raster::width, raster::height, c.low, c.high};
-        D3D12_RECT rect{0, 0, raster::width, raster::height};
+        D3D12_VIEWPORT vp{.TopLeftX=0, .TopLeftY=0, .Width=raster::width, .Height=raster::height, .MinDepth=c.low, .MaxDepth=c.high};
+        D3D12_RECT rect{.left=0, .top=0, .right=raster::width, .bottom=raster::height};
         // with views, viewport 1 is the case's and viewport 0 has another depth range; the pipelines without views
         // (paths 3 and 4, and the default state's) draw through viewport 0
-        D3D12_VIEWPORT viewports[2] = {{0, 0, raster::width, raster::height, 0.9f, 1.0f}, vp};
+        D3D12_VIEWPORT viewports[2] = {{.TopLeftX=0, .TopLeftY=0, .Width=raster::width, .Height=raster::height, .MinDepth=0.9f, .MaxDepth=1.0f}, vp};
         D3D12_RECT rects[2] = {rect, rect};
         if (!views || path >= 3 || c.default_state)
           viewports[0] = vp;
@@ -240,8 +242,8 @@ int main(int argc, char **argv) {
         auto commands = path == 1 ? bundle.Get() : list.Get();
         commands->SetGraphicsRootSignature(rs.Get());
         commands->SetPipelineState((path == 3 ? geometry : path == 4 ? written : pipelines)[i].Get());
-        D3D12_VERTEX_BUFFER_VIEW view{vb->GetGPUVirtualAddress() + i * vertex_bytes, vertex_bytes,
-                                      sizeof(raster::Vertex)};
+        D3D12_VERTEX_BUFFER_VIEW view{.BufferLocation=vb->GetGPUVirtualAddress() + i * vertex_bytes, .SizeInBytes=vertex_bytes,
+                                      .StrideInBytes=sizeof(raster::Vertex)};
         commands->IASetVertexBuffers(0, 1, &view);
         commands->IASetPrimitiveTopology(c.shape == raster::Point  ? D3D_PRIMITIVE_TOPOLOGY_POINTLIST
                                          : c.shape == raster::Line ? D3D_PRIMITIVE_TOPOLOGY_LINELIST
@@ -256,7 +258,7 @@ int main(int argc, char **argv) {
           bundles.push_back(bundle);
         }
         transition(list.Get(), depth.Get(), D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COPY_SOURCE);
-        D3D12_TEXTURE_COPY_LOCATION from{depth.Get(), D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX},
+        D3D12_TEXTURE_COPY_LOCATION from{.pResource=depth.Get(), .Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX},
             into{readback.Get(), D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT, {.PlacedFootprint = footprint}};
         into.PlacedFootprint.Offset = i * slot;
         list->CopyTextureRegion(&into, 0, 0, 0, &from, nullptr);

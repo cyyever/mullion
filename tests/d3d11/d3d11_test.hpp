@@ -8,7 +8,7 @@
 #include <wrl/client.h>
 #include <cstdint>
 #include <cstdio>
-#include <cstdint>
+#include <print>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -19,7 +19,7 @@ using Microsoft::WRL::ComPtr;
 
 #define CHECK(x)                                                                                                       \
   if (FAILED(x)) {                                                                                                     \
-    printf("failed: %s (line %d)\n", #x, __LINE__);                                                                    \
+    std::println("failed: {} (line {})", #x, __LINE__);                                                                   \
     return 1;                                                                                                          \
   }
 
@@ -36,13 +36,13 @@ compile(const char (&hlsl)[N], const char *entry, const char *stage, const std::
   }
   macros.reserve(defines.size() + 1);
   for (size_t i = 0; i < defines.size(); i++)
-    macros.push_back({names[i].c_str(), values[i].c_str()});
+    macros.push_back({.Name = names[i].c_str(), .Definition = values[i].c_str()});
   macros.push_back({});
   ComPtr<ID3DBlob> code, errors;
   auto profile = strchr(stage, '_') ? std::string(stage) : std::string(stage) + "_5_0";
   if (FAILED(D3DCompile(hlsl, N - 1, nullptr, macros.data(), nullptr, entry, profile.c_str(), 0, 0, &code, &errors)) &&
       errors)
-    printf("%s: %.*s\n", entry, (int)errors->GetBufferSize(), (const char *)errors->GetBufferPointer());
+    std::println("{}: {:.{}}", entry, (const char *)errors->GetBufferPointer(), (int)errors->GetBufferSize());
   return code;
 }
 
@@ -50,8 +50,8 @@ compile(const char (&hlsl)[N], const char *entry, const char *stage, const std::
 inline ComPtr<ID3D11Buffer>
 buffer(ID3D11Device *device, UINT bytes, UINT bind, uint32_t fill = 0) {
   std::vector<uint32_t> words((bytes + 3) / 4, fill);
-  D3D11_BUFFER_DESC desc{bytes, D3D11_USAGE_DEFAULT, bind};
-  D3D11_SUBRESOURCE_DATA data{words.data()};
+  D3D11_BUFFER_DESC desc{.ByteWidth = bytes, .Usage = D3D11_USAGE_DEFAULT, .BindFlags = bind};
+  D3D11_SUBRESOURCE_DATA data{.pSysMem = words.data()};
   ComPtr<ID3D11Buffer> out;
   device->CreateBuffer(&desc, &data, &out);
   return out;

@@ -2523,8 +2523,8 @@ convert_pass_through_geometry_shader(
   uint32_t corners = quads ? 4 : diamonds ? 4 * edges : hull ? SM50_CONSERVATIVE_HULL_POINTS : own.count,
            primitives = quads ? 2 : diamonds ? 2 * edges : hull ? SM50_CONSERVATIVE_HULL_POINTS - 2 : 1;
   func_signature.DefineInput(air::InputMesh{
-      corners, primitives,
-      quads || diamonds || hull || own.count == 3 ? air::MeshOutputTopology::Triangle
+      .vertex_count = corners, .primitive_count = primitives,
+      .topology = quads || diamonds || hull || own.count == 3 ? air::MeshOutputTopology::Triangle
       : own.count == 2        ? air::MeshOutputTopology::Line
                               : air::MeshOutputTopology::Point
   });
