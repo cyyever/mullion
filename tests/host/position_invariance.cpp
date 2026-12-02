@@ -26,6 +26,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <print>
 #include <set>
 #include <string>
 #include <vector>
@@ -72,7 +73,7 @@ signature(std::vector<std::pair<const char *, uint32_t>> elements) {
   uint32_t header[2] = {uint32_t(elements.size()), 8};
   memcpy(out.data(), header, sizeof(header));
   for (uint32_t i = 0; i < elements.size(); i++) {
-    Element element{uint32_t(out.size()), 0, elements[i].second, 3 /* D3D_REGISTER_COMPONENT_FLOAT32 */, i, 0xf, 0xf, {}};
+    Element element{.name=uint32_t(out.size()), .index=0, .system_value=elements[i].second, .component_type=3 /* D3D_REGISTER_COMPONENT_FLOAT32 */, .reg=i, .mask=0xf, .used=0xf, .pad={}};
     memcpy(out.data() + 8 + i * sizeof(Element), &element, sizeof(element));
     out.insert(out.end(), elements[i].first, elements[i].first + strlen(elements[i].first) + 1);
   }
@@ -90,22 +91,22 @@ container(const std::vector<uint8_t> &input, const std::vector<uint8_t> &output,
     const void *data;
     uint32_t size;
   } blobs[] = {
-      {DXBC_InputSignature, input.data(), uint32_t(input.size())},
-      {DXBC_OutputSignature, output.data(), uint32_t(output.size())},
-      {DXBC_GenericShaderEx, program.data(), uint32_t(program.size() * sizeof(uint32_t))},
+      {.fourcc=DXBC_InputSignature, .data=input.data(), .size=uint32_t(input.size())},
+      {.fourcc=DXBC_OutputSignature, .data=output.data(), .size=uint32_t(output.size())},
+      {.fourcc=DXBC_GenericShaderEx, .data=program.data(), .size=uint32_t(program.size() * sizeof(uint32_t))},
   };
   constexpr uint32_t count = sizeof(blobs) / sizeof(blobs[0]);
   std::vector<uint8_t> out(sizeof(DXBCHeader) + count * sizeof(uint32_t));
   std::vector<uint32_t> offsets;
   for (auto &blob : blobs) {
     offsets.push_back(out.size());
-    DXBCBlobHeader header{blob.fourcc, blob.size};
+    DXBCBlobHeader header{.BlobFourCC=blob.fourcc, .BlobSize=blob.size};
     out.insert(out.end(), (const uint8_t *)&header, (const uint8_t *)&header + sizeof(header));
     out.insert(out.end(), (const uint8_t *)blob.data, (const uint8_t *)blob.data + blob.size);
   }
   DXBCHeader header{};
   header.DXBCHeaderFourCC = DXBC_FOURCC_NAME;
-  header.Version = {DXBC_MAJOR_VERSION, DXBC_MINOR_VERSION};
+  header.Version = {.Major=DXBC_MAJOR_VERSION, .Minor=DXBC_MINOR_VERSION};
   header.ContainerSizeInBytes = out.size();
   header.BlobCount = count;
   memcpy(out.data(), &header, sizeof(header));
@@ -188,7 +189,7 @@ parse(const std::vector<uint8_t> &bytecode) {
   char text[512] = "";
   SM50GetErrorMessage(error, text, sizeof(text));
   SM50FreeError(error);
-  printf("wrong: a shader does not parse: %s\n", text);
+  std::println("wrong: a shader does not parse: {}", text);
   return nullptr;
 }
 
@@ -199,7 +200,7 @@ module_of(int result, sm50_bitcode_t bitcode, sm50_error_t error, llvm::LLVMCont
     char text[512] = "";
     SM50GetErrorMessage(error, text, sizeof(text));
     SM50FreeError(error);
-    printf("wrong: a shader does not convert: %s\n", text);
+    std::println("wrong: a shader does not convert: {}", text);
     return nullptr;
   }
   SM50_COMPILED_BITCODE compiled;
@@ -209,7 +210,7 @@ module_of(int result, sm50_bitcode_t bitcode, sm50_error_t error, llvm::LLVMCont
   auto wrapper = library.find("\xde\xc0\x17\x0b");
   uint32_t header[5];
   if (wrapper == std::string::npos || wrapper + sizeof(header) > library.size()) {
-    printf("wrong: a library without a bitcode wrapper\n");
+    std::println("wrong: a library without a bitcode wrapper");
     return nullptr;
   }
   memcpy(header, library.data() + wrapper, sizeof(header));
@@ -217,7 +218,7 @@ module_of(int result, sm50_bitcode_t bitcode, sm50_error_t error, llvm::LLVMCont
       llvm::MemoryBufferRef(llvm::StringRef(library.data() + wrapper + header[2], header[3]), "shader"), context
   );
   if (!module) {
-    printf("wrong: %s\n", llvm::toString(module.takeError()).c_str());
+    std::println("wrong: {}", llvm::toString(module.takeError()));
     return nullptr;
   }
   return std::move(*module);
@@ -266,24 +267,24 @@ check(const char *what, const std::vector<const llvm::Value *> &kept, const std:
       std::string text;
       llvm::raw_string_ostream out(text);
       i->print(out);
-      printf("wrong: %s: the position depends on %s\n", what, out.str().c_str());
+      std::println("wrong: {}: the position depends on {}", what, out.str());
       wrong++;
     }
   unsigned multiplies = 0, adds = 0;
   for (auto i : depended(free)) {
-    if (as_written.count(i) || (i->getOpcode() != llvm::Instruction::FMul && i->getOpcode() != llvm::Instruction::FAdd))
+    if (as_written.contains(i) || (i->getOpcode() != llvm::Instruction::FMul && i->getOpcode() != llvm::Instruction::FAdd))
       continue;
     if (!i->hasAllowContract()) {
       std::string text;
       llvm::raw_string_ostream out(text);
       i->print(out);
-      printf("wrong: %s: a varying depends on %s, which may not be contracted\n", what, out.str().c_str());
+      std::println("wrong: {}: a varying depends on {}, which may not be contracted", what, out.str());
       wrong++;
     }
     (i->getOpcode() == llvm::Instruction::FMul ? multiplies : adds)++;
   }
   if (!multiplies || !adds) {
-    printf("wrong: %s: the varying has %u multiplies and %u adds of its own\n", what, multiplies, adds);
+    std::println("wrong: {}: the varying has {} multiplies and {} adds of its own", what, multiplies, adds);
     wrong++;
   }
   return wrong;
@@ -302,7 +303,7 @@ check_vertex(llvm::Module &module) {
   auto node = functions && functions->getNumOperands() == 1 ? functions->getOperand(0) : nullptr;
   auto function = node ? llvm::mdconst::dyn_extract_or_null<llvm::Function>(node->getOperand(0)) : nullptr;
   if (!function) {
-    printf("wrong: no one vertex function\n");
+    std::println("wrong: no one vertex function");
     return 1;
   }
   auto outputs = llvm::cast<llvm::MDNode>(node->getOperand(1).get());
@@ -324,7 +325,7 @@ check_mesh(llvm::Module &module) {
   auto node = functions && functions->getNumOperands() == 1 ? functions->getOperand(0) : nullptr;
   auto function = node ? llvm::mdconst::dyn_extract_or_null<llvm::Function>(node->getOperand(0)) : nullptr;
   if (!function) {
-    printf("wrong: no one mesh function\n");
+    std::println("wrong: no one mesh function");
     return 1;
   }
   std::vector<const llvm::Value *> kept, free;
@@ -333,7 +334,7 @@ check_mesh(llvm::Module &module) {
       auto name = call->getCalledFunction()->getName();
       if (name == "air.set_position_mesh")
         kept.push_back(call->getArgOperand(2));
-      else if (name.startswith("air.set_vertex_data_mesh"))
+      else if (name.starts_with("air.set_vertex_data_mesh"))
         free.push_back(call->getArgOperand(3));
     }
   return check("the geometry shader", kept, free);
@@ -343,7 +344,6 @@ int
 main() {
   unsigned wrong = 0;
   llvm::LLVMContext context;
-  context.setOpaquePointers(false);
   SM50_SHADER_COMMON_DATA common{};
   common.type = SM50_SHADER_COMMON;
   common.metal_version = SM50_SHADER_METAL_320;
@@ -380,6 +380,6 @@ main() {
     SM50Destroy(vs);
   if (gs)
     SM50Destroy(gs);
-  printf("%s: %u wrong results\n", wrong ? "failed" : "passed", wrong);
+  std::println("{}: {} wrong results", wrong ? "failed" : "passed", wrong);
   return wrong ? 1 : 0;
 }

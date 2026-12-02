@@ -5957,6 +5957,7 @@ public:
   // whether it rasterizes points or lines, and the depth bias Metal was last given: D24's constant with depth clip on
   // moves the viewports' depth range (ToMetalDepthBias)
   bool unbiased_ = false;
+  bool shader_depth_bias_ = false;
   MetalDepthBias depth_bias_;
   // the pipeline's pixel shader blends a target itself, reading the blend factor after the depth ranges (ShaderBlend)
   bool shader_blend_ = false;
@@ -6414,6 +6415,11 @@ public:
     auto topology = to_metal_primitive_topology(state_.InputAssembler.Topology);
     bool unbiased = made ? made == D3D_PRIMITIVE_POINT || made == D3D_PRIMITIVE_LINE
                          : topology == WMTPrimitiveTopologyClassPoint || topology == WMTPrimitiveTopologyClassLine;
+    auto fragment_bias = GetFragmentDepthBiasState(
+        state_.OutputMerger.SampleCount, topology == WMTPrimitiveTopologyClassTriangle);
+    bool shader_bias = fragment_bias.active && !fragment_bias.clamp_hw;
+    if (std::exchange(shader_depth_bias_, shader_bias) != shader_bias)
+      dirty_state.set(DirtyState::RasterizerState);
     if (std::exchange(unbiased_, unbiased) != unbiased)
       dirty_state.set(DirtyState::RasterizerState);
     bool in_pass = cmdbuf_state == CommandBufferState::RenderEncoderActive ||
@@ -6425,7 +6431,7 @@ public:
       D3D11_DEPTH_STENCIL_VIEW_DESC dsv{};
       if (state_.OutputMerger.DSV)
         state_.OutputMerger.DSV->GetDesc(&dsv);
-      auto bias = state->DepthBias(DepthBiasFormatOf(dsv.Format), !unbiased);
+      auto bias = state->DepthBias(DepthBiasFormatOf(dsv.Format), !unbiased && !shader_bias);
       if (std::exchange(depth_bias_, bias).offset != bias.offset)
         dirty_state.set(DirtyState::Viewport);
     }

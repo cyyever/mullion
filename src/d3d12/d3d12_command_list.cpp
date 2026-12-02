@@ -1307,7 +1307,9 @@ public:
       auto [bias, clamp, slope] = depth_bias_.value_or(std::array{
           pso_graphics_->depth_bias, pso_graphics_->depth_bias_clamp, pso_graphics_->scole_scale
       });
-      auto metal = ToMetalDepthBias(bias, slope, clamp, DepthBiasFormatOf(dsv.DepthFormat), !pso_graphics_->unbiased,
+      bool shader_bias = pso_graphics_->fragment_depth_bias && !pso_graphics_->clamp_hardware_bias;
+      auto metal = ToMetalDepthBias(bias, slope, clamp, DepthBiasFormatOf(dsv.DepthFormat),
+                                    !pso_graphics_->unbiased && !shader_bias,
                                     pso_graphics_->MetalDepthClipMode() == WMTDepthClipModeClamp);
       if (std::exchange(metal_depth_bias_, metal).offset != metal.offset)
         dirty_state_.set(DirtyState::Viewport);
@@ -1470,13 +1472,13 @@ public:
       if (pso_graphics_->fragment_depth_bias && !pso_graphics_->clamp_hardware_bias)
         depth_bias = scole_scale = depth_bias_clamp = 0.0f;
       PassRasterizerState rs{
-          pso_graphics_->cull_mode,
-          pso_graphics_->MetalDepthClipMode(),
-          pso_graphics_->fill_mode,
-          depth_bias,
-          depth_bias_clamp,
-          scole_scale,
-          pso_graphics_->winding,
+          .cull_mode=pso_graphics_->cull_mode,
+          .depth_clip_mode=pso_graphics_->MetalDepthClipMode(),
+          .fill_mode=pso_graphics_->fill_mode,
+          .depth_bias=depth_bias,
+          .depth_bias_clamp=depth_bias_clamp,
+          .scole_scale=scole_scale,
+          .winding=pso_graphics_->winding,
       };
       if (!pass_rasterizer_set_ || memcmp(&pass_rasterizer_, &rs, sizeof(rs)) != 0) {
         auto &cmd_setrs = allocator_->EncodeRenderCommand<wmtcmd_render_setrasterizerstate>();
@@ -1621,9 +1623,9 @@ public:
         auto metal_viewport = allocator_->AllocateCommandData<WMTViewport>(count);
         for (auto i = 0u; i < count; i++) {
           auto &viewport = viewports[i < num_viewports ? i : 0];
-          metal_viewport[i] = {viewport.TopLeftX, viewport.TopLeftY, viewport.Width,
-                               viewport.Height,   double(viewport.MinDepth) + metal_depth_bias_.offset,
-                               double(viewport.MaxDepth) + metal_depth_bias_.offset};
+          metal_viewport[i] = {.originX=viewport.TopLeftX, .originY=viewport.TopLeftY, .width=viewport.Width,
+                               .height=viewport.Height,   .znear=double(viewport.MinDepth) + metal_depth_bias_.offset,
+                               .zfar=double(viewport.MaxDepth) + metal_depth_bias_.offset};
         }
         *(float *)scale =
             EnlargeViewports({metal_viewport, count}, D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION);
@@ -3822,7 +3824,7 @@ public:
           cmd_sref.back_stencil_ref = Stencil;
 
           auto vp = allocator_->AllocateCommandData<WMTViewport>(1);
-          vp[0] = {0.0, 0.0, double(render->render_target_width), double(render->render_target_height), 0.0, 1.0};
+          vp[0] = {.originX=0.0, .originY=0.0, .width=double(render->render_target_width), .height=double(render->render_target_height), .znear=0.0, .zfar=1.0};
           auto &cmd_vp = allocator_->EncodeRenderCommand<wmtcmd_render_setviewports>();
           cmd_vp.type = WMTRenderCommandSetViewports;
           cmd_vp.viewports.set(vp);
@@ -3830,7 +3832,7 @@ public:
           render->viewports += 1;
 
           auto sc = allocator_->AllocateCommandData<WMTScissorRect>(1);
-          sc[0] = {0, 0, render->render_target_width, render->render_target_height};
+          sc[0] = {.x=0, .y=0, .width=render->render_target_width, .height=render->render_target_height};
           auto &cmd_sc = allocator_->EncodeRenderCommand<wmtcmd_render_setscissorrects>();
           cmd_sc.type = WMTRenderCommandSetScissorRects;
           cmd_sc.scissor_rects.set(sc);
@@ -6205,10 +6207,10 @@ public:
       return;
     CountDraw(0, 0);
     // the groups are the amplification shader's, or without one the mesh shader's
-    auto size = [](const uint32_t threads[3]) { return WMTSize{threads[0], threads[1], threads[2]}; };
+    auto size = [](const uint32_t threads[3]) { return WMTSize{.width=threads[0], .height=threads[1], .depth=threads[2]}; };
     // a predicated mesh draw is an indirect one, whose command's first word a skip zeroes, as a dispatch's is
     auto draw = [&](UINT x, UINT y, UINT z) {
-      if (auto offset = Predicated(D3D12_DISPATCH_ARGUMENTS{x, y, z}, 0)) {
+      if (auto offset = Predicated(D3D12_DISPATCH_ARGUMENTS{.ThreadGroupCountX=x, .ThreadGroupCountY=y, .ThreadGroupCountZ=z}, 0)) {
         auto &cmd = allocator_->EncodeRenderCommand<wmtcmd_render_draw_meshthreadgroups_indirect>();
         cmd.type = WMTRenderCommandDrawMeshThreadgroupsIndirect;
         cmd.indirect_args_buffer = allocator_->gpu_heap_buffer_;

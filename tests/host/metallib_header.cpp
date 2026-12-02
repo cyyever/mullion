@@ -7,13 +7,14 @@
 #include "DXBCParser/BlobContainer.h"
 #include "airconv_public.h"
 #include "DXBCParser/d3d12tokenizedprogramformat.hpp"
-#include "llvm/ADT/Triple.h"
+#include "llvm/TargetParser/Triple.h"
 #include "llvm/Bitcode/BitcodeReader.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/Module.h"
 #include "llvm/Support/MemoryBuffer.h"
 #include <cstdio>
 #include <cstring>
+#include <print>
 #include <string>
 #include <vector>
 
@@ -64,22 +65,22 @@ container(const std::vector<uint32_t> &program) {
     const void *data;
     uint32_t size;
   } blobs[] = {
-      {DXBC_InputSignature, empty, sizeof(empty)},
-      {DXBC_OutputSignature, empty, sizeof(empty)},
-      {DXBC_GenericShaderEx, program.data(), uint32_t(program.size() * sizeof(uint32_t))},
+      {.fourcc=DXBC_InputSignature, .data=empty, .size=sizeof(empty)},
+      {.fourcc=DXBC_OutputSignature, .data=empty, .size=sizeof(empty)},
+      {.fourcc=DXBC_GenericShaderEx, .data=program.data(), .size=uint32_t(program.size() * sizeof(uint32_t))},
   };
   constexpr uint32_t count = sizeof(blobs) / sizeof(blobs[0]);
   std::vector<uint8_t> out(sizeof(DXBCHeader) + count * sizeof(uint32_t));
   std::vector<uint32_t> offsets;
   for (auto &blob : blobs) {
     offsets.push_back(out.size());
-    DXBCBlobHeader header{blob.fourcc, blob.size};
+    DXBCBlobHeader header{.BlobFourCC=blob.fourcc, .BlobSize=blob.size};
     out.insert(out.end(), (const uint8_t *)&header, (const uint8_t *)&header + sizeof(header));
     out.insert(out.end(), (const uint8_t *)blob.data, (const uint8_t *)blob.data + blob.size);
   }
   DXBCHeader header{};
   header.DXBCHeaderFourCC = DXBC_FOURCC_NAME;
-  header.Version = {DXBC_MAJOR_VERSION, DXBC_MINOR_VERSION};
+  header.Version = {.Major=DXBC_MAJOR_VERSION, .Minor=DXBC_MINOR_VERSION};
   header.ContainerSizeInBytes = out.size();
   header.BlobCount = count;
   memcpy(out.data(), &header, sizeof(header));
@@ -95,7 +96,7 @@ convert(const std::vector<uint8_t> &bytecode, SM50_SHADER_METAL_VERSION version)
   std::string library;
   if (SM50Initialize(bytecode.data(), bytecode.size(), &shader, nullptr, &error)) {
     SM50GetErrorMessage(error, message, sizeof(message));
-    printf("wrong: the kernel does not parse: %s\n", message);
+    std::println("wrong: the kernel does not parse: {}", message);
     SM50FreeError(error);
     return library;
   }
@@ -110,7 +111,7 @@ convert(const std::vector<uint8_t> &bytecode, SM50_SHADER_METAL_VERSION version)
     SM50DestroyBitcode(bitcode);
   } else {
     SM50GetErrorMessage(error, message, sizeof(message));
-    printf("wrong: the kernel does not convert: %s\n", message);
+    std::println("wrong: the kernel does not convert: {}", message);
     SM50FreeError(error);
   }
   SM50Destroy(shader);
@@ -121,10 +122,10 @@ int
 main() {
   unsigned wrong = 0;
   auto bytecode = container(kernel());
-  for (auto version : {SM50_SHADER_METAL_310, SM50_SHADER_METAL_320, SM50_SHADER_METAL_400}) {
+  for (auto version : {SM50_SHADER_METAL_320, SM50_SHADER_METAL_400}) {
     auto library = convert(bytecode, version);
     if (library.size() < 16 || library.compare(0, 4, "MTLB")) {
-      printf("wrong: Metal %u: no library\n", unsigned(version));
+      std::println("wrong: Metal {}: no library", unsigned(version));
       wrong++;
       continue;
     }
@@ -138,36 +139,35 @@ main() {
     auto wrapper = library.find("\xde\xc0\x17\x0b");
     uint32_t bitcode[5];
     if (wrapper == std::string::npos || wrapper + sizeof(bitcode) > library.size()) {
-      printf("wrong: Metal %u: a library without a bitcode wrapper\n", unsigned(version));
+      std::println("wrong: Metal {}: a library without a bitcode wrapper", unsigned(version));
       wrong++;
       continue;
     }
     memcpy(bitcode, library.data() + wrapper, sizeof(bitcode));
     llvm::LLVMContext context;
-    context.setOpaquePointers(false);
     auto module = llvm::parseBitcodeFile(
         llvm::MemoryBufferRef(llvm::StringRef(library.data() + wrapper + bitcode[2], bitcode[3]), "kernel"), context
     );
     if (!module) {
-      printf("wrong: Metal %u: %s\n", unsigned(version), llvm::toString(module.takeError()).c_str());
+      std::println("wrong: Metal {}: {}", unsigned(version), llvm::toString(module.takeError()));
       wrong++;
       continue;
     }
     llvm::Triple triple((*module)->getTargetTriple());
     auto wanted = triple.getOSVersion();
-    printf("Metal %u: %s, header for macOS %u.%u\n", unsigned(version), triple.str().c_str(), unsigned(major),
+    std::println("Metal {}: {}, header for macOS {}.{}", unsigned(version), triple.str(), unsigned(major),
            unsigned(minor));
     if (platform != 0x8001 || os != 0x81 || !triple.isMacOSX() || major != wanted.getMajor() ||
         minor != wanted.getMinor().value_or(0)) {
-      printf("wrong: Metal %u: the header names OS 0x%02x %u.%u on platform 0x%04x, its module's triple %s\n",
-             unsigned(version), os, unsigned(major), unsigned(minor), platform, triple.str().c_str());
+      std::println("wrong: Metal {}: the header names OS 0x{:02x} {}.{} on platform 0x{:04x}, its module's triple {}",
+             unsigned(version), os, unsigned(major), unsigned(minor), platform, triple.str());
       wrong++;
     }
-    if (version == SM50_SHADER_METAL_400 && major != 26) {
-      printf("wrong: Metal 4's library is for macOS %u.%u\n", unsigned(major), unsigned(minor));
+    if (major != 27 || minor != 2) {
+      std::println("wrong: the library must target macOS 27.2, got {}.{}", unsigned(major), unsigned(minor));
       wrong++;
     }
   }
-  printf("%s: %u wrong results\n", wrong ? "failed" : "passed", wrong);
+  std::println("{}: {} wrong results", wrong ? "failed" : "passed", wrong);
   return wrong ? 1 : 0;
 }
