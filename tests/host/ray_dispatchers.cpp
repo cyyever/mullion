@@ -5,6 +5,7 @@
 #include "airconv_public.h"
 #include <cstdio>
 #include <cstring>
+#include <print>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -36,13 +37,13 @@ main(int argc, char **argv) {
   unsigned wrong = 0;
   auto expect = [&](bool held, const char *what) {
     if (!held) {
-      printf("wrong: %s\n", what);
+      std::println("wrong: {}", what);
       wrong++;
     }
   };
   // a slot twice is one case
   const std::vector<SM50_RAY_DISPATCHED_SHADER> shaders = {
-      {5, "mullion_ray_shader_closest"}, {9, "mullion_ray_shader_miss"}, {9, "mullion_ray_shader_miss"}};
+      {.slot=5, .name="mullion_ray_shader_closest"}, {.slot=9, .name="mullion_ray_shader_miss"}, {.slot=9, .name="mullion_ray_shader_miss"}};
   for (uint32_t dispatcher = 0; dispatcher < SM50_RAY_DISPATCHER_COUNT; dispatcher++)
     for (bool table : {false, true})
       for (bool empty : {false, true}) {
@@ -53,8 +54,8 @@ main(int argc, char **argv) {
         }
         expect(std::string_view(library).starts_with("MTLB"), "a dispatcher is no Metal library");
         for (uint32_t other = 0; other < SM50_RAY_DISPATCHER_COUNT; other++)
-          expect((library.find(dispatchers[other]) != std::string::npos) == (other == dispatcher), dispatchers[other]);
-        expect((library.find(shaders[0].name) != std::string::npos) == !empty, "the direct calls of its shaders");
+          expect(library.contains(dispatchers[other]) == (other == dispatcher), dispatchers[other]);
+        expect(library.contains(shaders[0].name) == !empty, "the direct calls of its shaders");
         // for reading with Metal's tools
         if (argc > 1 && dispatcher == SM50_RAY_DISPATCHER_CLOSEST && table && !empty)
           if (auto file = fopen(argv[1], "wb")) {
@@ -64,10 +65,10 @@ main(int argc, char **argv) {
       }
   std::string library;
   expect(!compile(SM50_RAY_DISPATCHER_COUNT, shaders, false, library), "a dispatcher of no kind was compiled");
-  expect(!compile(SM50_RAY_DISPATCHER_CLOSEST, {{4, ""}}, false, library), "a shader with no name was taken");
-  SM50_RAY_DISPATCHED_SHADER unterminated{4};
+  expect(!compile(SM50_RAY_DISPATCHER_CLOSEST, {{.slot=4, .name=""}}, false, library), "a shader with no name was taken");
+  SM50_RAY_DISPATCHED_SHADER unterminated{.slot=4};
   memset(unterminated.name, 'a', sizeof(unterminated.name));
   expect(!compile(SM50_RAY_DISPATCHER_CLOSEST, {unterminated}, false, library), "a name with no end was taken");
-  printf("%s: %u wrong results\n", wrong ? "failed" : "passed", wrong);
+  std::println("{}: {} wrong results", wrong ? "failed" : "passed", wrong);
   return wrong != 0;
 }

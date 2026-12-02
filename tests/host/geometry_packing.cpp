@@ -94,7 +94,7 @@ geometry_shader(uint32_t count, uint32_t registers, D3D10_SB_PRIMITIVE_TOPOLOGY 
   for (uint32_t reg = 0; reg < registers; reg++)
     append(program, {opcode(D3D10_SB_OPCODE_MOV, 6), output, reg,
                      operand(D3D10_SB_OPERAND_TYPE_INPUT, D3D10_SB_OPERAND_INDEX_2D, no_swizzle), 0, 0});
-  for (uint32_t e = 0; e < emits; e++)
+  for (uint32_t e = 0; e < emits; ++e)
     append(program, {opcode(D3D10_SB_OPCODE_EMIT, 1)});
   finish(program);
   return program;
@@ -269,7 +269,11 @@ main() {
     uint32_t count, registers;
     D3D10_SB_PRIMITIVE_TOPOLOGY topology;
     uint32_t invocations; // 0: fewer than the vertex limit's, the mesh's bytes deciding
+    uint32_t emits = 1;
   } cases[] = {
+      // Complete strips exercise the final vertex's index preparation after LLVM folds the capacity guard.
+      {.count = 2, .registers = 1, .topology = D3D10_SB_PRIMITIVE_TOPOLOGY_LINESTRIP, .invocations = 32, .emits = 2},
+      {.count = 3, .registers = 1, .topology = D3D10_SB_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP, .invocations = 32, .emits = 3},
       // points are not packed: they drew wrong so on an M1
       {.count = 1, .registers = 1, .topology = D3D10_SB_PRIMITIVE_TOPOLOGY_POINTLIST, .invocations = 1},
       {.count = 64, .registers = 1, .topology = D3D10_SB_PRIMITIVE_TOPOLOGY_POINTLIST, .invocations = 1},
@@ -287,7 +291,7 @@ main() {
       sm50_shader_t gs = nullptr;
       MTL_SHADER_REFLECTION reflection{};
       sm50_error_t error = nullptr;
-      auto bytecode = container(signature(1), signature(c.registers), geometry_shader(c.count, c.registers, c.topology));
+      auto bytecode = container(signature(1), signature(c.registers), geometry_shader(c.count, c.registers, c.topology, c.emits));
       if (SM50Initialize(bytecode.data(), bytecode.size(), &gs, &reflection, &error)) {
         std::println("wrong: a geometry shader of {} vertices does not parse", c.count);
         SM50FreeError(error);

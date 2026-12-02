@@ -1957,8 +1957,9 @@ public:
     // pixel shader that discards does
     // A UNORM depth bias is measured in fixed units of the Direct3D attachment format.
     if (!ps_func && !mesh_shader && !conservative && !culls && !depth_bounds_emulated &&
-        !pDesc->GS.BytecodeLength && !pDesc->HS.BytecodeLength && raster_samples == 1 && sample_mask == ~0u &&
-        pDesc->PrimitiveTopologyType == D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE &&
+        !pDesc->HS.BytecodeLength && raster_samples == 1 && sample_mask == ~0u &&
+        (pDesc->GS.BytecodeLength ? ref_gs.OutputPrimitive == D3D_PRIMITIVE_TRIANGLE
+                                 : pDesc->PrimitiveTopologyType == D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE) &&
         pDesc->DepthStencilState.DepthEnable &&
         (pDesc->RasterizerState.DepthBias || pDesc->RasterizerState.SlopeScaledDepthBias || (pDesc->Flags & dynamic_depth_bias))) {
       if (pDesc->DSVFormat == DXGI_FORMAT_D24_UNORM_S8_UINT)

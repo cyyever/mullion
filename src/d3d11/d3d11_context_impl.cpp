@@ -5275,7 +5275,9 @@ public:
   FragmentDepthBiasState
   GetFragmentDepthBiasState(UINT sample_count, bool triangle_topology) const {
     FragmentDepthBiasState out;
-    if (state_.ShaderStages[PipelineStage::Pixel].Shader || state_.ShaderStages[PipelineStage::Geometry].Shader ||
+    if (auto &gs = state_.ShaderStages[PipelineStage::Geometry].Shader)
+      triangle_topology = gs->GetManagedShader()->reflection().OutputPrimitive == D3D_PRIMITIVE_TRIANGLE;
+    if (state_.ShaderStages[PipelineStage::Pixel].Shader ||
         state_.ShaderStages[PipelineStage::Hull].Shader || !state_.OutputMerger.DSV || sample_count != 1 ||
         state_.OutputMerger.SampleMask != ~0u || !triangle_topology)
       return out;
