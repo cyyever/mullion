@@ -43,11 +43,11 @@ int main() {
   ComPtr<ID3D11PixelShader> shaded_ps;
   CHECK(device->CreatePixelShader(shaded_code->GetBufferPointer(), shaded_code->GetBufferSize(), nullptr, &shaded_ps));
   D3D11_INPUT_ELEMENT_DESC input{
-      "POSITION", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, offsetof(raster::Vertex, position), D3D11_INPUT_PER_VERTEX_DATA,
-      0};
+      .SemanticName="POSITION", .SemanticIndex=0, .Format=DXGI_FORMAT_R32G32B32A32_FLOAT, .InputSlot=0, .AlignedByteOffset=offsetof(raster::Vertex, position), .InputSlotClass=D3D11_INPUT_PER_VERTEX_DATA,
+      .InstanceDataStepRate=0};
   ComPtr<ID3D11InputLayout> layout;
   CHECK(device->CreateInputLayout(&input, 1, code->GetBufferPointer(), code->GetBufferSize(), &layout));
-  D3D11_BUFFER_DESC bd{sizeof(raster::Vertex) * raster::Triangle, D3D11_USAGE_DEFAULT, D3D11_BIND_VERTEX_BUFFER};
+  D3D11_BUFFER_DESC bd{.ByteWidth=sizeof(raster::Vertex) * raster::Triangle, .Usage=D3D11_USAGE_DEFAULT, .BindFlags=D3D11_BIND_VERTEX_BUFFER};
   ComPtr<ID3D11Buffer> vb;
   CHECK(device->CreateBuffer(&bd, nullptr, &vb));
   D3D11_DEPTH_STENCIL_DESC dd{};
@@ -67,12 +67,12 @@ int main() {
     UINT support = 0;
     CHECK(device->CheckFormatSupport(format.value, &support));
     if (!(support & D3D11_FORMAT_SUPPORT_DEPTH_STENCIL)) {
-      printf("unsupported: %s\n", format.name.c_str());
+      std::println("unsupported: {}", format.name);
       continue;
     }
-    auto &t = targets.emplace_back(Target{format});
-    D3D11_TEXTURE2D_DESC td{raster::width,       raster::height,          1, 1, format.value, {1, 0},
-                            D3D11_USAGE_DEFAULT, D3D11_BIND_DEPTH_STENCIL};
+    auto &t = targets.emplace_back(Target{.format=format});
+    D3D11_TEXTURE2D_DESC td{.Width=raster::width,       .Height=raster::height,          .MipLevels=1, .ArraySize=1, .Format=format.value, .SampleDesc={.Count=1, .Quality=0},
+                            .Usage=D3D11_USAGE_DEFAULT, .BindFlags=D3D11_BIND_DEPTH_STENCIL};
     CHECK(device->CreateTexture2D(&td, nullptr, &t.depth));
     CHECK(device->CreateDepthStencilView(t.depth.Get(), nullptr, &t.dsv));
     td.Usage = D3D11_USAGE_STAGING;
@@ -86,7 +86,7 @@ int main() {
       auto context = path == 1 ? deferred.Get() : immediate.Get();
       const auto &c = all[n];
       auto geometry = raster_bias::geometry(c);
-      D3D11_RASTERIZER_DESC rd{c.wire ? D3D11_FILL_WIREFRAME : D3D11_FILL_SOLID, D3D11_CULL_NONE};
+      D3D11_RASTERIZER_DESC rd{.FillMode=c.wire ? D3D11_FILL_WIREFRAME : D3D11_FILL_SOLID, .CullMode=D3D11_CULL_NONE};
       rd.DepthClipEnable = c.depth_clip;
       rd.DepthBias = c.bias;
       rd.DepthBiasClamp = c.clamp;
@@ -102,14 +102,14 @@ int main() {
                   (std::isnan(got.DepthBiasClamp) && std::isnan(rd.DepthBiasClamp))),
              "depth-bias state description changed");
       std::array<raster::Vertex, raster::Triangle> vertices{};
-      std::copy(geometry.vertices.begin(), geometry.vertices.end(), vertices.begin());
+      std::ranges::copy(geometry.vertices, vertices.begin());
       context->UpdateSubresource(vb.Get(), 0, nullptr, vertices.data(), 0, 0);
       for (auto &[format, depth, staging, dsv] : targets) {
         const char *paths[] = {"immediate", "deferred", "geometry", "written"};
         step("%s %s bias case %zu", paths[path], format.name.c_str(), n);
         context->RSSetState(c.default_state ? nullptr : state.Get());
         context->OMSetDepthStencilState(ds.Get(), 0);
-        D3D11_VIEWPORT vp{0, 0, raster::width, raster::height, c.low, c.high};
+        D3D11_VIEWPORT vp{.TopLeftX=0, .TopLeftY=0, .Width=raster::width, .Height=raster::height, .MinDepth=c.low, .MaxDepth=c.high};
         context->RSSetViewports(1, &vp);
         const UINT stride = sizeof(raster::Vertex), offset = 0;
         context->IASetVertexBuffers(0, 1, vb.GetAddressOf(), &stride, &offset);
