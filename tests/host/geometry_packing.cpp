@@ -22,6 +22,7 @@
 #include <cstdio>
 #include <cstring>
 #include <memory>
+#include <print>
 #include <string>
 #include <vector>
 
@@ -125,8 +126,8 @@ signature(uint32_t registers) {
   uint32_t header[2] = {registers, 8};
   memcpy(out.data(), header, sizeof(header));
   for (uint32_t reg = 0; reg < registers; reg++) {
-    Element element{reg ? uint32_t(names + sizeof(position)) : names, reg ? reg - 1 : 0, reg ? 0u : 1u /* D3D_NAME_POSITION */,
-                    3 /* D3D_REGISTER_COMPONENT_FLOAT32 */, reg, 0xf, 0xf, {}};
+    Element element{.name=reg ? uint32_t(names + sizeof(position)) : names, .index=reg ? reg - 1 : 0, .system_value=reg ? 0u : 1u /* D3D_NAME_POSITION */,
+                    .component_type=3 /* D3D_REGISTER_COMPONENT_FLOAT32 */, .reg=reg, .mask=0xf, .used=0xf, .pad={}};
     memcpy(out.data() + 8 + reg * sizeof(Element), &element, sizeof(element));
   }
   out.insert(out.end(), position, position + sizeof(position));
@@ -143,22 +144,22 @@ container(const std::vector<uint8_t> &input, const std::vector<uint8_t> &output,
     const void *data;
     uint32_t size;
   } blobs[] = {
-      {DXBC_InputSignature, input.data(), uint32_t(input.size())},
-      {DXBC_OutputSignature, output.data(), uint32_t(output.size())},
-      {DXBC_GenericShaderEx, program.data(), uint32_t(program.size() * sizeof(uint32_t))},
+      {.fourcc=DXBC_InputSignature, .data=input.data(), .size=uint32_t(input.size())},
+      {.fourcc=DXBC_OutputSignature, .data=output.data(), .size=uint32_t(output.size())},
+      {.fourcc=DXBC_GenericShaderEx, .data=program.data(), .size=uint32_t(program.size() * sizeof(uint32_t))},
   };
   constexpr uint32_t count = sizeof(blobs) / sizeof(blobs[0]);
   std::vector<uint8_t> out(sizeof(DXBCHeader) + count * sizeof(uint32_t));
   std::vector<uint32_t> offsets;
   for (auto &blob : blobs) {
     offsets.push_back(out.size());
-    DXBCBlobHeader header{blob.fourcc, blob.size};
+    DXBCBlobHeader header{.BlobFourCC=blob.fourcc, .BlobSize=blob.size};
     out.insert(out.end(), (const uint8_t *)&header, (const uint8_t *)&header + sizeof(header));
     out.insert(out.end(), (const uint8_t *)blob.data, (const uint8_t *)blob.data + blob.size);
   }
   DXBCHeader header{};
   header.DXBCHeaderFourCC = DXBC_FOURCC_NAME;
-  header.Version = {DXBC_MAJOR_VERSION, DXBC_MINOR_VERSION};
+  header.Version = {.Major=DXBC_MAJOR_VERSION, .Minor=DXBC_MINOR_VERSION};
   header.ContainerSizeInBytes = out.size();
   header.BlobCount = count;
   memcpy(out.data(), &header, sizeof(header));
@@ -175,7 +176,6 @@ module_of(const std::string &library, llvm::LLVMContext &context, std::string &m
     return nullptr;
   }
   memcpy(header, library.data() + wrapper, sizeof(header));
-  context.setOpaquePointers(false);
   auto module = llvm::parseBitcodeFile(
       llvm::MemoryBufferRef(llvm::StringRef(library.data() + wrapper + header[2], header[3]), "shader"), context
   );
@@ -229,7 +229,7 @@ parse(const std::vector<uint8_t> &bytecode, sm50_shader_t &shader) {
     return true;
   char message[512] = "";
   SM50GetErrorMessage(error, message, sizeof(message));
-  printf("wrong: a shader does not parse: %s\n", message);
+  std::println("wrong: a shader does not parse: {}", message);
   SM50FreeError(error);
   return false;
 }
@@ -245,7 +245,7 @@ convert(
   if (compile(vs, gs, (SM50_SHADER_COMPILATION_ARGUMENT_DATA *)&pso, "main", &bitcode, &error)) {
     char message[512] = "";
     SM50GetErrorMessage(error, message, sizeof(message));
-    printf("wrong: the pipeline does not convert: %s\n", message);
+    std::println("wrong: the pipeline does not convert: {}", message);
     SM50FreeError(error);
     return false;
   }
@@ -271,12 +271,16 @@ main() {
     uint32_t invocations; // 0: fewer than the vertex limit's, the mesh's bytes deciding
   } cases[] = {
       // points are not packed: they drew wrong so on an M1
-      {1, 1, D3D10_SB_PRIMITIVE_TOPOLOGY_POINTLIST, 1},      {64, 1, D3D10_SB_PRIMITIVE_TOPOLOGY_POINTLIST, 1},
-      {4, 1, D3D10_SB_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP, 32}, {8, 1, D3D10_SB_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP, 32},
-      {16, 1, D3D10_SB_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP, 16}, {64, 1, D3D10_SB_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP, 4},
-      {256, 1, D3D10_SB_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP, 1}, {3, 1, D3D10_SB_PRIMITIVE_TOPOLOGY_LINESTRIP, 32},
-      {64, 1, D3D10_SB_PRIMITIVE_TOPOLOGY_LINESTRIP, 4},
-      {4, 32, D3D10_SB_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP, 0},
+      {.count = 1, .registers = 1, .topology = D3D10_SB_PRIMITIVE_TOPOLOGY_POINTLIST, .invocations = 1},
+      {.count = 64, .registers = 1, .topology = D3D10_SB_PRIMITIVE_TOPOLOGY_POINTLIST, .invocations = 1},
+      {.count = 4, .registers = 1, .topology = D3D10_SB_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP, .invocations = 32},
+      {.count = 8, .registers = 1, .topology = D3D10_SB_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP, .invocations = 32},
+      {.count = 16, .registers = 1, .topology = D3D10_SB_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP, .invocations = 16},
+      {.count = 64, .registers = 1, .topology = D3D10_SB_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP, .invocations = 4},
+      {.count = 256, .registers = 1, .topology = D3D10_SB_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP, .invocations = 1},
+      {.count = 3, .registers = 1, .topology = D3D10_SB_PRIMITIVE_TOPOLOGY_LINESTRIP, .invocations = 32},
+      {.count = 64, .registers = 1, .topology = D3D10_SB_PRIMITIVE_TOPOLOGY_LINESTRIP, .invocations = 4},
+      {.count = 4, .registers = 32, .topology = D3D10_SB_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP, .invocations = 0},
   };
   for (auto &c : cases)
     for (bool conservative : {false, true}) {
@@ -285,7 +289,7 @@ main() {
       sm50_error_t error = nullptr;
       auto bytecode = container(signature(1), signature(c.registers), geometry_shader(c.count, c.registers, c.topology));
       if (SM50Initialize(bytecode.data(), bytecode.size(), &gs, &reflection, &error)) {
-        printf("wrong: a geometry shader of %u vertices does not parse\n", c.count);
+        std::println("wrong: a geometry shader of {} vertices does not parse", c.count);
         SM50FreeError(error);
         wrong++;
         continue;
@@ -297,7 +301,7 @@ main() {
                                  : reflected < std::min(32u, 256 / c.count) &&
                                        reflected * c.count * c.registers * sizeof(float[4]) <= 16 * 1024);
       if (!fits) {
-        printf("wrong: %u vertices of %u registers: %u invocations a mesh threadgroup\n", c.count, c.registers, reflected);
+        std::println("wrong: {} vertices of {} registers: {} invocations a mesh threadgroup", c.count, c.registers, reflected);
         wrong++;
       }
       SM50_SHADER_PSO_GEOMETRY_SHADER_DATA pso{};
@@ -312,7 +316,7 @@ main() {
         auto mesh_module = module_of(mesh, mesh_context, message);
         auto functions = mesh_module ? mesh_module->getNamedMetadata("air.mesh") : nullptr;
         if (!object_module || !functions || functions->getNumOperands() != 1) {
-          printf("wrong: %u vertices: %s\n", c.count, message.empty() ? "no one air.mesh function" : message.c_str());
+          std::println("wrong: {} vertices: {}", c.count, message.empty() ? "no one air.mesh function" : message.c_str());
           wrong++;
         } else {
           auto [vertices, primitives] = mesh_type(functions->getOperand(0));
@@ -323,8 +327,7 @@ main() {
           long long declared_vertices = grown ? 3 * (c.count - 2) : declared, declared_primitives = grown ? c.count - 2 : declared;
           long long groups = (warp + expected - 1) / expected;
           if (vertices != declared_vertices || primitives != declared_primitives || width != groups) {
-            printf("wrong: %u vertices%s: the mesh has %lld vertices and %lld primitives, not %lld and %lld, and the "
-                   "object stage starts %lld mesh threadgroups, not %lld\n",
+            std::println("wrong: {} vertices{}: the mesh has {} vertices and {} primitives, not {} and {}, and the object stage starts {} mesh threadgroups, not {}",
                    c.count, conservative ? ", conservative" : "", vertices, primitives, declared_vertices,
                    declared_primitives, width, groups);
             wrong++;
@@ -384,6 +387,6 @@ main() {
     SM50Destroy(gs);
   }
   SM50Destroy(vs);
-  printf("%s: %u wrong results\n", wrong ? "failed" : "passed", wrong);
+  std::println("{}: {} wrong results", wrong ? "failed" : "passed", wrong);
   return wrong ? 1 : 0;
 }

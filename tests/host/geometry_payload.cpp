@@ -18,7 +18,9 @@
 #include "llvm/Support/MemoryBuffer.h"
 #include <cstdio>
 #include <cstring>
+#include <print>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace microsoft;
@@ -104,8 +106,8 @@ signature(uint32_t registers) {
   uint32_t header[2] = {registers, 8};
   memcpy(out.data(), header, sizeof(header));
   for (uint32_t reg = 0; reg < registers; reg++) {
-    Element element{reg ? uint32_t(names + sizeof(position)) : names, reg ? reg - 1 : 0, reg ? 0u : 1u /* D3D_NAME_POSITION */,
-                    3 /* D3D_REGISTER_COMPONENT_FLOAT32 */, reg, 0xf, 0xf, {}};
+    Element element{.name=reg ? uint32_t(names + sizeof(position)) : names, .index=reg ? reg - 1 : 0, .system_value=reg ? 0u : 1u /* D3D_NAME_POSITION */,
+                    .component_type=3 /* D3D_REGISTER_COMPONENT_FLOAT32 */, .reg=reg, .mask=0xf, .used=0xf, .pad={}};
     memcpy(out.data() + 8 + reg * sizeof(Element), &element, sizeof(element));
   }
   out.insert(out.end(), position, position + sizeof(position));
@@ -122,22 +124,22 @@ container(const std::vector<uint8_t> &input, const std::vector<uint8_t> &output,
     const void *data;
     uint32_t size;
   } blobs[] = {
-      {DXBC_InputSignature, input.data(), uint32_t(input.size())},
-      {DXBC_OutputSignature, output.data(), uint32_t(output.size())},
-      {DXBC_GenericShaderEx, program.data(), uint32_t(program.size() * sizeof(uint32_t))},
+      {.fourcc=DXBC_InputSignature, .data=input.data(), .size=uint32_t(input.size())},
+      {.fourcc=DXBC_OutputSignature, .data=output.data(), .size=uint32_t(output.size())},
+      {.fourcc=DXBC_GenericShaderEx, .data=program.data(), .size=uint32_t(program.size() * sizeof(uint32_t))},
   };
   constexpr uint32_t count = sizeof(blobs) / sizeof(blobs[0]);
   std::vector<uint8_t> out(sizeof(DXBCHeader) + count * sizeof(uint32_t));
   std::vector<uint32_t> offsets;
   for (auto &blob : blobs) {
     offsets.push_back(out.size());
-    DXBCBlobHeader header{blob.fourcc, blob.size};
+    DXBCBlobHeader header{.BlobFourCC=blob.fourcc, .BlobSize=blob.size};
     out.insert(out.end(), (const uint8_t *)&header, (const uint8_t *)&header + sizeof(header));
     out.insert(out.end(), (const uint8_t *)blob.data, (const uint8_t *)blob.data + blob.size);
   }
   DXBCHeader header{};
   header.DXBCHeaderFourCC = DXBC_FOURCC_NAME;
-  header.Version = {DXBC_MAJOR_VERSION, DXBC_MINOR_VERSION};
+  header.Version = {.Major=DXBC_MAJOR_VERSION, .Minor=DXBC_MINOR_VERSION};
   header.ContainerSizeInBytes = out.size();
   header.BlobCount = count;
   memcpy(out.data(), &header, sizeof(header));
@@ -177,7 +179,6 @@ declared_payload(const std::string &library, const char *stage, std::string &mes
   }
   memcpy(header, library.data() + wrapper, sizeof(header));
   llvm::LLVMContext context;
-  context.setOpaquePointers(false);
   auto module = llvm::parseBitcodeFile(
       llvm::MemoryBufferRef(llvm::StringRef(library.data() + wrapper + header[2], header[3]), "shader"), context
   );
@@ -203,7 +204,7 @@ parse(const std::vector<uint8_t> &bytecode, sm50_shader_t &shader) {
     return true;
   char message[512] = "";
   SM50GetErrorMessage(error, message, sizeof(message));
-  printf("wrong: a shader does not parse: %s\n", message);
+  std::println("wrong: a shader does not parse: {}", message);
   SM50FreeError(error);
   return false;
 }
@@ -219,7 +220,7 @@ convert(
   if (compile(vs, gs, (SM50_SHADER_COMPILATION_ARGUMENT_DATA *)&pso, "main", &bitcode, &error)) {
     char message[512] = "";
     SM50GetErrorMessage(error, message, sizeof(message));
-    printf("wrong: the pipeline does not convert: %s\n", message);
+    std::println("wrong: the pipeline does not convert: {}", message);
     SM50FreeError(error);
     return false;
   }
@@ -237,9 +238,9 @@ main() {
   const struct {
     uint32_t registers, bytes;
   } cases[] = {
-      {1, ((4 + 32 * 4 * 1 + 9) * 4 + 15) / 16 * 16},
-      {4, ((4 + 32 * 4 * 4 + 9) * 4 + 15) / 16 * 16},
-      {32, ((4 + 31 * 4 * 32 + 9) * 4 + 15) / 16 * 16},
+      {.registers=1, .bytes=((4 + 32 * 4 * 1 + 9) * 4 + 15) / 16 * 16},
+      {.registers=4, .bytes=((4 + 32 * 4 * 4 + 9) * 4 + 15) / 16 * 16},
+      {.registers=32, .bytes=((4 + 31 * 4 * 32 + 9) * 4 + 15) / 16 * 16},
   };
   for (auto &c : cases)
     for (bool geometry : {true, false}) {
@@ -261,12 +262,11 @@ main() {
         auto object_size = declared_payload(object, "air.object", message);
         auto mesh_size = declared_payload(mesh, "air.mesh", message);
         if (object_size < 0 || mesh_size < 0) {
-          printf("wrong: %u registers, %s: %s\n", c.registers, geometry ? "a geometry shader" : "passed through",
-                 message.c_str());
+          std::println("wrong: {} registers, {}: {}", c.registers, geometry ? "a geometry shader" : "passed through",
+                 message);
           wrong++;
-        } else if (object_size != c.bytes || mesh_size != c.bytes || SM50GeometryPayloadSize(c.registers) != c.bytes) {
-          printf("wrong: %u registers, %s: the object function's payload is %lld bytes, the mesh function's %lld, "
-                 "the pipeline's %u, not %u\n",
+        } else if (std::cmp_not_equal(object_size , c.bytes) || std::cmp_not_equal(mesh_size , c.bytes) || SM50GeometryPayloadSize(c.registers) != c.bytes) {
+          std::println("wrong: {} registers, {}: the object function's payload is {} bytes, the mesh function's {}, the pipeline's {}, not {}",
                  c.registers, geometry ? "a geometry shader" : "passed through", object_size, mesh_size,
                  SM50GeometryPayloadSize(c.registers), c.bytes);
           wrong++;
@@ -278,6 +278,6 @@ main() {
       if (gs)
         SM50Destroy(gs);
     }
-  printf("%s: %u wrong results\n", wrong ? "failed" : "passed", wrong);
+  std::println("{}: {} wrong results", wrong ? "failed" : "passed", wrong);
   return wrong ? 1 : 0;
 }
