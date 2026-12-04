@@ -339,6 +339,9 @@
   D(WMTWakeCPUWaiters, (MB_PTR(const void *, address))) \
   D(WMTGetScreenTiming, (MB_VAL(obj_handle_t, view), MB_PTR(struct WMTScreenTiming *, timing))) \
   D(CacheWriter_indexArchive, (MB_VAL(obj_handle_t, writer), MB_PTR(const void *, keys), MB_VAL(uint64_t, stride), MB_VAL(uint64_t, count), MB_VAL(uint64_t, file))) \
+  X(WMTVideoDecoder_new) \
+  X(WMTVideoDecoder_destroy) \
+  X(WMTVideoDecoder_decode) \
   X(CacheWriter_finish) \
   D(MTLCommandBuffer_commitAndSignal, (MB_VAL(obj_handle_t, cmdbuf), MB_VAL(obj_handle_t, event), MB_VAL(uint64_t, value))) \
   D(MTL4CommandBuffer_commitAndSignal, (MB_VAL(obj_handle_t, buffer))) \

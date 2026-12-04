@@ -257,8 +257,9 @@ DescribeMetalTexture(
 
   WMTTextureUsage metal_usage = WMTTextureUsageShaderRead;
 
-  if (BindFlags & ~(D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET | D3D11_BIND_DEPTH_STENCIL |
-                    D3D11_BIND_UNORDERED_ACCESS)) {
+  if ((BindFlags & ~(D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET | D3D11_BIND_DEPTH_STENCIL |
+                     D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_DECODER)) ||
+      ((BindFlags & D3D11_BIND_DECODER) && !(metal_format.Flag & MTL_DXGI_FORMAT_VIDEO_PLANAR))) {
     ERR("DescribeTexture: invalid bind flags");
     return E_INVALIDARG;
   }
@@ -271,7 +272,9 @@ DescribeMetalTexture(
     if (GetUIntClearWrite(pDescOut->pixel_format) == UIntClearWrite::SmallFloat)
       metal_usage |= WMTTextureUsagePixelFormatView;
   }
-  // decoder not supported: D3D11_BIND_DECODER, D3D11_BIND_VIDEO_ENCODER
+  if (BindFlags & D3D11_BIND_DECODER) {
+    metal_usage |= WMTTextureUsageShaderRead | WMTTextureUsagePixelFormatView;
+  }
 
 
   // a depth stencil texture's stencil is read through an X32_Stencil8 view. one of depth alone is viewed in its own

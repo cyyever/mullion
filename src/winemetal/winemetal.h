@@ -2033,6 +2033,15 @@ enum WMTMetalVersion : uint32_t {
 
 // false when the call did not run to its end: a fault in Metal while it wrote the archive, which Wine returns as the
 // call's status. the archive's queue is then held for good, and no call on the archive returns
+WINEMETAL_API obj_handle_t WMTVideoDecoderCreate(obj_handle_t device, uint32_t width, uint32_t height, uint32_t codec);
+WINEMETAL_API void WMTVideoDecoderDestroy(obj_handle_t decoder);
+WINEMETAL_API int32_t WMTVideoDecoderDecode(
+    obj_handle_t decoder, const void *pic_params, uint32_t pic_params_size, const void *qmatrix, uint32_t qmatrix_size,
+    const void *slices, uint32_t slice_count, uint32_t slice_stride, const void *bitstream, uint32_t bitstream_size,
+    obj_handle_t dst_y_texture, obj_handle_t dst_uv_texture, uint32_t dst_slice,
+    void *out_nv12, uint32_t out_width, uint32_t out_height, uint32_t out_stride
+);
+
 WINEMETAL_API bool MTLBinaryArchive_serialize(obj_handle_t archive, const char *url, obj_handle_t *err_out);
 
 enum { WMTArchiveFileLimit = 8 };

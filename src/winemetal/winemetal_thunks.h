@@ -63,4 +63,40 @@ struct unixcall_wmtflight_write {
   _Alignas(8) uint64_t overwritten;
 };
 
+struct unixcall_wmtvideodecoder_new {
+  obj_handle_t device;
+  uint32_t width;
+  uint32_t height;
+  uint32_t codec;
+  uint32_t flags;
+  obj_handle_t ret;
+};
+struct unixcall_wmtvideodecoder_destroy {
+  obj_handle_t decoder;
+};
+struct unixcall_wmtvideodecoder_decode {
+  obj_handle_t decoder;
+  obj_handle_t dst_y_texture;
+  obj_handle_t dst_uv_texture;
+  struct WMTConstMemoryPointer pic_params;
+  struct WMTConstMemoryPointer qmatrix;
+  struct WMTConstMemoryPointer slices;
+  struct WMTConstMemoryPointer bitstream;
+  struct WMTMemoryPointer out_nv12;
+  uint32_t pic_params_size;
+  uint32_t qmatrix_size;
+  uint32_t slice_count;
+  uint32_t slice_stride;
+  uint32_t bitstream_size;
+  uint32_t dst_slice;
+  uint32_t out_width;
+  uint32_t out_height;
+  uint32_t out_stride;
+  int32_t ret;
+};
+
+_Static_assert(sizeof(struct unixcall_wmtvideodecoder_new) == 32, "VideoToolbox bridge ABI");
+_Static_assert(sizeof(struct unixcall_wmtvideodecoder_destroy) == 8, "VideoToolbox bridge ABI");
+_Static_assert(sizeof(struct unixcall_wmtvideodecoder_decode) == 104, "VideoToolbox bridge ABI");
+
 #endif

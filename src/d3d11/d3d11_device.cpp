@@ -7,6 +7,7 @@
 #include "d3d11_input_layout.hpp"
 #include "d3d11_interfaces.hpp"
 #include "d3d11_multithread.hpp"
+#include "d3d11_video.hpp"
 #include "d3d11_on12.hpp"
 #include "d3d11_pipeline.hpp"
 #include "d3d11_class_linkage.hpp"
@@ -400,7 +401,8 @@ public:
       rasterizer_states_(this),
       depthstencil_states_(this),
       device_(device),
-      d3dmt_(static_cast<ID3D11Device *>(this), mutex) {
+      d3dmt_(static_cast<ID3D11Device *>(this), mutex),
+      video_device_(static_cast<ID3D11Device *>(this), device.device().handle, &device.queue().initializer) {
     if (!format_caps.Inspect(GetMTLDevice()))
       throw MTLD3DError("Invalid MTLDevice");
     texture_pool = std::make_shared<TexturePool>(
@@ -1477,6 +1479,7 @@ private:
   std::unique_ptr<MTLD3D10Device> d3d10_;
   std::atomic<bool> d3d10_interfaces_ = GetDirectXVersion() == 10;
   D3D11Multithread d3dmt_;
+  D3D11VideoDevice video_device_;
   std::unique_ptr<D3D11InfoQueue> info_queue_;
 };
 
@@ -1495,7 +1498,7 @@ public:
       : adapter_(adapter), device(std::move(device)),
         cmd_queue_(this->device->queue()),
         d3d11_device_(this, adapter, feature_level, feature_flags,
-                      *this->device.get()) {
+                      *this->device) {
     cmd_queue_.device_failed = [this] { d3d11_device_.DeviceRemoved(DXGI_ERROR_DEVICE_HUNG); };
   }
 
@@ -1562,6 +1565,11 @@ public:
 
     if (riid == __uuidof(ID3D11Multithread)) {
       *ppvObject = ref_and_cast<ID3D11Multithread>(&d3d11_device_.d3dmt_);
+      return S_OK;
+    }
+
+    if (riid == __uuidof(ID3D11VideoDevice)) {
+      *ppvObject = ref_and_cast<ID3D11VideoDevice>(&d3d11_device_.video_device_);
       return S_OK;
     }
 

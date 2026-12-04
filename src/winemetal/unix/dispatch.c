@@ -36,6 +36,7 @@ WMT_EXPAND_CALLS
 #define MB_X(name)      &_##name,
 #define MB_T(name)      &thunk_##name,
 __attribute__((visibility("default"))) const void *__wine_unix_call_funcs[] = {WMT_EXPAND_CALLS};
+_Static_assert(sizeof(__wine_unix_call_funcs) / sizeof(__wine_unix_call_funcs[0]) == WMTUnixCallCount, "bridge call count");
 #undef MB_R
 #undef MB_D
 #undef MB_X
@@ -59,6 +60,7 @@ __attribute__((visibility("default"))) const void *__wine_unix_call_funcs[] = {W
 #define MB_X(name)      &_##name,
 #define MB_T(name)      &thunk32_##name,
 __attribute__((visibility("default"))) const void *__wine_unix_call_wow64_funcs[] = {WMT_EXPAND_CALLS};
+_Static_assert(sizeof(__wine_unix_call_wow64_funcs) / sizeof(__wine_unix_call_wow64_funcs[0]) == WMTUnixCallCount, "bridge call count");
 #undef MB_R
 #undef MB_D
 #undef MB_X
