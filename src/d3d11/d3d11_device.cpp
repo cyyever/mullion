@@ -392,7 +392,7 @@ public:
       depthstencil_states_(this),
       device_(device),
       d3dmt_(static_cast<ID3D11Device *>(this), mutex),
-      video_device_(static_cast<ID3D11Device *>(this), device.device().handle, &device.queue().initializer) {
+      video_device_(static_cast<ID3D11Device *>(this), device.queue().mtlCommandQueueHandle(), &device.queue().initializer) {
     commandlist_pool_ = InitializeCommandListPool(this);
     pipeline_cache_ = InitializePipelineCache(this);
     rasterizer_states_.CreateStateObject(&kDefaultRasterizerDesc, &default_rasterizer_state_);
