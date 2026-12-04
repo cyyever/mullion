@@ -2702,6 +2702,11 @@ WINEMETAL_API int32_t WMTVideoDecoderDecode(
     obj_handle_t dst_y_texture, obj_handle_t dst_uv_texture, uint32_t dst_slice,
     void *out_nv12, uint32_t out_width, uint32_t out_height, uint32_t out_stride
 );
+WINEMETAL_API int32_t WMTVideoProcessorBlt(
+    obj_handle_t device, obj_handle_t src_y_texture, obj_handle_t src_uv_texture, uint32_t src_slice,
+    obj_handle_t dst_y_texture, obj_handle_t dst_uv_texture, uint32_t dst_slice, uint32_t src_x, uint32_t src_y,
+    uint32_t src_w, uint32_t src_h, uint32_t dst_x, uint32_t dst_y, uint32_t dst_w, uint32_t dst_h, uint32_t flags
+);
 WINEMETAL_API uint64_t DispatchData_getBytes(obj_handle_t data, void *buffer, uint64_t size);
 // the flight recorder: each thread keeps its last records in memory, and a dump writes them, in time order and with
 // its reason, to <executable>.flight in MULLION_DIAG_PATH or else ~/Library/Logs/Mullion, the first of a process

@@ -6,10 +6,8 @@
 
 namespace mullion {
 
-// the immediate context's ID3D11VideoContext (Wine's test_immediate_context: an immediate context has one). it is a
-// device child of the context's: its device, private data and COM identity are the context's. Mullion decodes and
-// processes no video, so the video methods do nothing, and those that answer say E_NOTIMPL.
-class D3D11VideoContext : public ID3D11VideoContext {
+// Immediate context's ID3D11VideoContext1: shares device, private data, and COM identity with the context.
+class D3D11VideoContext : public ID3D11VideoContext1 {
 public:
   explicit D3D11VideoContext(ID3D11DeviceContext *context) : context_(context) {}
 
@@ -79,104 +77,153 @@ public:
 
   void STDMETHODCALLTYPE
   VideoProcessorSetOutputTargetRect(ID3D11VideoProcessor *processor, WINBOOL enable, const RECT *rect) final {
-    WARN("D3D11VideoContext::VideoProcessorSetOutputTargetRect: video is not implemented");
+    if (auto *vp = static_cast<D3D11VideoProcessor *>(processor))
+      vp->SetOutputTargetRect(enable != FALSE, rect);
   }
 
   void STDMETHODCALLTYPE
   VideoProcessorSetOutputBackgroundColor(ID3D11VideoProcessor *processor, WINBOOL y_cb_cr, const D3D11_VIDEO_COLOR *color) final {
-    WARN("D3D11VideoContext::VideoProcessorSetOutputBackgroundColor: video is not implemented");
+    (void)processor;
+    (void)y_cb_cr;
+    (void)color;
   }
 
   void STDMETHODCALLTYPE
   VideoProcessorSetOutputColorSpace(ID3D11VideoProcessor *processor, const D3D11_VIDEO_PROCESSOR_COLOR_SPACE *color_space) final {
-    WARN("D3D11VideoContext::VideoProcessorSetOutputColorSpace: video is not implemented");
+    if (auto *vp = static_cast<D3D11VideoProcessor *>(processor); vp && color_space)
+      vp->SetOutputColorSpace(*color_space);
   }
 
   void STDMETHODCALLTYPE
   VideoProcessorSetOutputAlphaFillMode(ID3D11VideoProcessor *processor, D3D11_VIDEO_PROCESSOR_ALPHA_FILL_MODE alpha_fill_mode, UINT stream_idx) final {
-    WARN("D3D11VideoContext::VideoProcessorSetOutputAlphaFillMode: video is not implemented");
+    (void)processor;
+    (void)alpha_fill_mode;
+    (void)stream_idx;
   }
 
   void STDMETHODCALLTYPE
   VideoProcessorSetOutputConstriction(ID3D11VideoProcessor *processor, WINBOOL enable, SIZE size) final {
-    WARN("D3D11VideoContext::VideoProcessorSetOutputConstriction: video is not implemented");
+    (void)processor;
+    (void)enable;
+    (void)size;
   }
 
   void STDMETHODCALLTYPE
   VideoProcessorSetOutputStereoMode(ID3D11VideoProcessor *processor, WINBOOL enable) final {
-    WARN("D3D11VideoContext::VideoProcessorSetOutputStereoMode: video is not implemented");
+    (void)processor;
+    (void)enable;
   }
 
   HRESULT STDMETHODCALLTYPE
   VideoProcessorSetOutputExtension(ID3D11VideoProcessor *processor, const GUID *guid, UINT data_size, void *data) final {
-    WARN("D3D11VideoContext::VideoProcessorSetOutputExtension: video is not implemented");
+    (void)processor;
+    (void)guid;
+    (void)data_size;
+    (void)data;
     return E_NOTIMPL;
   }
 
   void STDMETHODCALLTYPE
   VideoProcessorGetOutputTargetRect(ID3D11VideoProcessor *processor, WINBOOL *enabled, RECT *rect) final {
-    WARN("D3D11VideoContext::VideoProcessorGetOutputTargetRect: video is not implemented");
+    (void)processor;
+    if (enabled)
+      *enabled = FALSE;
+    if (rect)
+      std::memset(rect, 0, sizeof(*rect));
   }
 
   void STDMETHODCALLTYPE
   VideoProcessorGetOutputBackgroundColor(ID3D11VideoProcessor *processor, WINBOOL *y_cb_cr, D3D11_VIDEO_COLOR *color) final {
-    WARN("D3D11VideoContext::VideoProcessorGetOutputBackgroundColor: video is not implemented");
+    (void)processor;
+    if (y_cb_cr)
+      *y_cb_cr = FALSE;
+    if (color)
+      std::memset(color, 0, sizeof(*color));
   }
 
   void STDMETHODCALLTYPE
   VideoProcessorGetOutputColorSpace(ID3D11VideoProcessor *processor, D3D11_VIDEO_PROCESSOR_COLOR_SPACE *color_space) final {
-    WARN("D3D11VideoContext::VideoProcessorGetOutputColorSpace: video is not implemented");
+    if (auto *vp = static_cast<D3D11VideoProcessor *>(processor); vp && color_space)
+      *color_space = vp->OutputColorSpace();
   }
 
   void STDMETHODCALLTYPE
   VideoProcessorGetOutputAlphaFillMode(ID3D11VideoProcessor *processor, D3D11_VIDEO_PROCESSOR_ALPHA_FILL_MODE *alpha_fill_mode, UINT *stream_idx) final {
-    WARN("D3D11VideoContext::VideoProcessorGetOutputAlphaFillMode: video is not implemented");
+    (void)processor;
+    if (alpha_fill_mode)
+      *alpha_fill_mode = D3D11_VIDEO_PROCESSOR_ALPHA_FILL_MODE_OPAQUE;
+    if (stream_idx)
+      *stream_idx = 0;
   }
 
   void STDMETHODCALLTYPE
   VideoProcessorGetOutputConstriction(ID3D11VideoProcessor *processor, WINBOOL *enabled, SIZE *size) final {
-    WARN("D3D11VideoContext::VideoProcessorGetOutputConstriction: video is not implemented");
+    (void)processor;
+    if (enabled)
+      *enabled = FALSE;
+    if (size)
+      *size = {0, 0};
   }
 
   void STDMETHODCALLTYPE
   VideoProcessorGetOutputStereoMode(ID3D11VideoProcessor *processor, WINBOOL *enabled) final {
-    WARN("D3D11VideoContext::VideoProcessorGetOutputStereoMode: video is not implemented");
+    (void)processor;
+    if (enabled)
+      *enabled = FALSE;
   }
 
   HRESULT STDMETHODCALLTYPE
   VideoProcessorGetOutputExtension(ID3D11VideoProcessor *processor, const GUID *guid, UINT data_size, void *data) final {
-    WARN("D3D11VideoContext::VideoProcessorGetOutputExtension: video is not implemented");
+    (void)processor;
+    (void)guid;
+    (void)data_size;
+    (void)data;
     return E_NOTIMPL;
   }
 
   void STDMETHODCALLTYPE
   VideoProcessorSetStreamFrameFormat(ID3D11VideoProcessor *processor, UINT stream_idx, D3D11_VIDEO_FRAME_FORMAT format) final {
-    WARN("D3D11VideoContext::VideoProcessorSetStreamFrameFormat: video is not implemented");
+    (void)processor;
+    (void)stream_idx;
+    (void)format;
   }
 
   void STDMETHODCALLTYPE
   VideoProcessorSetStreamColorSpace(ID3D11VideoProcessor *processor, UINT stream_idx, const D3D11_VIDEO_PROCESSOR_COLOR_SPACE *color_space) final {
-    WARN("D3D11VideoContext::VideoProcessorSetStreamColorSpace: video is not implemented");
+    (void)stream_idx;
+    if (auto *vp = static_cast<D3D11VideoProcessor *>(processor); vp && color_space)
+      vp->SetStreamColorSpace(*color_space);
   }
 
   void STDMETHODCALLTYPE
   VideoProcessorSetStreamOutputRate(ID3D11VideoProcessor *processor, UINT stream_idx, D3D11_VIDEO_PROCESSOR_OUTPUT_RATE rate, WINBOOL repeat, const DXGI_RATIONAL *custom_rate) final {
-    WARN("D3D11VideoContext::VideoProcessorSetStreamOutputRate: video is not implemented");
+    (void)processor;
+    (void)stream_idx;
+    (void)rate;
+    (void)repeat;
+    (void)custom_rate;
   }
 
   void STDMETHODCALLTYPE
   VideoProcessorSetStreamSourceRect(ID3D11VideoProcessor *processor, UINT stream_idx, WINBOOL enable, const RECT *rect) final {
-    WARN("D3D11VideoContext::VideoProcessorSetStreamSourceRect: video is not implemented");
+    (void)stream_idx;
+    if (auto *vp = static_cast<D3D11VideoProcessor *>(processor))
+      vp->SetStreamSourceRect(enable != FALSE, rect);
   }
 
   void STDMETHODCALLTYPE
   VideoProcessorSetStreamDestRect(ID3D11VideoProcessor *processor, UINT stream_idx, WINBOOL enable, const RECT *rect) final {
-    WARN("D3D11VideoContext::VideoProcessorSetStreamDestRect: video is not implemented");
+    (void)stream_idx;
+    if (auto *vp = static_cast<D3D11VideoProcessor *>(processor))
+      vp->SetStreamDestRect(enable != FALSE, rect);
   }
 
   void STDMETHODCALLTYPE
   VideoProcessorSetStreamAlpha(ID3D11VideoProcessor *processor, UINT stream_idx, WINBOOL enable, float alpha) final {
-    WARN("D3D11VideoContext::VideoProcessorSetStreamAlpha: video is not implemented");
+    (void)processor;
+    (void)stream_idx;
+    (void)enable;
+    (void)alpha;
   }
 
   void STDMETHODCALLTYPE
@@ -201,7 +248,9 @@ public:
 
   void STDMETHODCALLTYPE
   VideoProcessorSetStreamAutoProcessingMode(ID3D11VideoProcessor *processor, UINT stream_idx, WINBOOL enable) final {
-    WARN("D3D11VideoContext::VideoProcessorSetStreamAutoProcessingMode: video is not implemented");
+    (void)processor;
+    (void)stream_idx;
+    (void)enable;
   }
 
   void STDMETHODCALLTYPE
@@ -283,8 +332,12 @@ public:
 
   HRESULT STDMETHODCALLTYPE
   VideoProcessorBlt(ID3D11VideoProcessor *processor, ID3D11VideoProcessorOutputView *view, UINT frame_idx, UINT stream_count, const D3D11_VIDEO_PROCESSOR_STREAM *streams) final {
-    WARN("D3D11VideoContext::VideoProcessorBlt: video is not implemented");
-    return E_NOTIMPL;
+    (void)frame_idx;
+    auto *vp = static_cast<D3D11VideoProcessor *>(processor);
+    auto *out_view = static_cast<D3D11VideoProcessorOutputView *>(view);
+    if (!vp || !out_view)
+      return E_INVALIDARG;
+    return vp->Blt(context_, out_view, stream_count, streams);
   }
 
   HRESULT STDMETHODCALLTYPE
@@ -339,12 +392,146 @@ public:
 
   void STDMETHODCALLTYPE
   VideoProcessorSetStreamRotation(ID3D11VideoProcessor *processor, UINT stream_idx, WINBOOL enable, D3D11_VIDEO_PROCESSOR_ROTATION rotation) final {
-    WARN("D3D11VideoContext::VideoProcessorSetStreamRotation: video is not implemented");
+    (void)processor;
+    (void)stream_idx;
+    (void)enable;
+    (void)rotation;
   }
 
   void STDMETHODCALLTYPE
   VideoProcessorGetStreamRotation(ID3D11VideoProcessor *processor, UINT stream_idx, WINBOOL *enable, D3D11_VIDEO_PROCESSOR_ROTATION *rotation) final {
-    WARN("D3D11VideoContext::VideoProcessorGetStreamRotation: video is not implemented");
+    (void)processor;
+    (void)stream_idx;
+    if (enable)
+      *enable = FALSE;
+    if (rotation)
+      *rotation = D3D11_VIDEO_PROCESSOR_ROTATION_IDENTITY;
+  }
+
+  /* ID3D11VideoContext1 */
+  HRESULT STDMETHODCALLTYPE SubmitDecoderBuffers1(
+      ID3D11VideoDecoder *decoder, UINT buffer_count, const D3D11_VIDEO_DECODER_BUFFER_DESC1 *buffer_desc
+  ) final {
+    auto *dec = static_cast<D3D11VideoDecoder *>(decoder);
+    if (!dec)
+      return E_INVALIDARG;
+    return dec->SubmitBuffers1(buffer_count, buffer_desc);
+  }
+
+  HRESULT STDMETHODCALLTYPE GetDataForNewHardwareKey(
+      ID3D11CryptoSession *session, UINT input_size, const void *input_data, UINT64 *output_data
+  ) final {
+    (void)session;
+    (void)input_size;
+    (void)input_data;
+    (void)output_data;
+    return E_NOTIMPL;
+  }
+
+  HRESULT STDMETHODCALLTYPE
+  CheckCryptoSessionStatus(ID3D11CryptoSession *session, D3D11_CRYPTO_SESSION_STATUS *status) final {
+    (void)session;
+    if (status)
+      *status = D3D11_CRYPTO_SESSION_STATUS_OK;
+    return E_NOTIMPL;
+  }
+
+  HRESULT STDMETHODCALLTYPE DecoderEnableDownsampling(
+      ID3D11VideoDecoder *decoder, DXGI_COLOR_SPACE_TYPE colour_space, const D3D11_VIDEO_SAMPLE_DESC *output_desc,
+      UINT reference_frame_count
+  ) final {
+    (void)decoder;
+    (void)colour_space;
+    (void)output_desc;
+    (void)reference_frame_count;
+    return E_NOTIMPL;
+  }
+
+  HRESULT STDMETHODCALLTYPE
+  DecoderUpdateDownsampling(ID3D11VideoDecoder *decoder, const D3D11_VIDEO_SAMPLE_DESC *output_desc) final {
+    (void)decoder;
+    (void)output_desc;
+    return E_NOTIMPL;
+  }
+
+  void STDMETHODCALLTYPE
+  VideoProcessorSetOutputColorSpace1(ID3D11VideoProcessor *processor, DXGI_COLOR_SPACE_TYPE colour_space) final {
+    if (auto *vp = static_cast<D3D11VideoProcessor *>(processor))
+      vp->SetOutputColorSpace1(colour_space);
+  }
+
+  void STDMETHODCALLTYPE VideoProcessorSetOutputShaderUsage(ID3D11VideoProcessor *processor, WINBOOL shader_usage) final {
+    (void)processor;
+    (void)shader_usage;
+  }
+
+  void STDMETHODCALLTYPE
+  VideoProcessorGetOutputColorSpace1(ID3D11VideoProcessor *processor, DXGI_COLOR_SPACE_TYPE *colour_space) final {
+    if (auto *vp = static_cast<D3D11VideoProcessor *>(processor); vp && colour_space)
+      *colour_space = vp->OutputColorSpace1();
+  }
+
+  void STDMETHODCALLTYPE
+  VideoProcessorGetOutputShaderUsage(ID3D11VideoProcessor *processor, WINBOOL *shader_usage) final {
+    (void)processor;
+    if (shader_usage)
+      *shader_usage = TRUE;
+  }
+
+  void STDMETHODCALLTYPE VideoProcessorSetStreamColorSpace1(
+      ID3D11VideoProcessor *processor, UINT stream_index, DXGI_COLOR_SPACE_TYPE colour_space
+  ) final {
+    (void)stream_index;
+    if (auto *vp = static_cast<D3D11VideoProcessor *>(processor))
+      vp->SetStreamColorSpace1(colour_space);
+  }
+
+  void STDMETHODCALLTYPE VideoProcessorSetStreamMirror(
+      ID3D11VideoProcessor *processor, UINT stream_index, WINBOOL enable, WINBOOL flip_horizontal, WINBOOL flip_vertical
+  ) final {
+    (void)processor;
+    (void)stream_index;
+    (void)enable;
+    (void)flip_horizontal;
+    (void)flip_vertical;
+  }
+
+  void STDMETHODCALLTYPE VideoProcessorGetStreamColorSpace1(
+      ID3D11VideoProcessor *processor, UINT stream_index, DXGI_COLOR_SPACE_TYPE *colour_space
+  ) final {
+    (void)stream_index;
+    if (auto *vp = static_cast<D3D11VideoProcessor *>(processor); vp && colour_space)
+      *colour_space = vp->StreamColorSpace1();
+  }
+
+  void STDMETHODCALLTYPE VideoProcessorGetStreamMirror(
+      ID3D11VideoProcessor *processor, UINT stream_index, WINBOOL *enable, WINBOOL *flip_horizontal,
+      WINBOOL *flip_vertical
+  ) final {
+    (void)processor;
+    (void)stream_index;
+    if (enable)
+      *enable = FALSE;
+    if (flip_horizontal)
+      *flip_horizontal = FALSE;
+    if (flip_vertical)
+      *flip_vertical = FALSE;
+  }
+
+  HRESULT STDMETHODCALLTYPE VideoProcessorGetBehaviorHints(
+      ID3D11VideoProcessor *processor, UINT output_width, UINT output_height, DXGI_FORMAT output_format,
+      UINT stream_count, const D3D11_VIDEO_PROCESSOR_STREAM_BEHAVIOR_HINT *streams, UINT *behaviour_hints
+  ) final {
+    (void)processor;
+    (void)output_width;
+    (void)output_height;
+    (void)output_format;
+    (void)stream_count;
+    (void)streams;
+    if (!behaviour_hints)
+      return E_POINTER;
+    *behaviour_hints = 0;
+    return S_OK;
   }
 
 private:

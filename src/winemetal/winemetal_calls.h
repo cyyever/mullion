@@ -293,7 +293,8 @@
   X(MTL4CommandQueue_feedback)                                                                                         \
   X(WMTVideoDecoder_new)                                                                                               \
   X(WMTVideoDecoder_destroy)                                                                                           \
-  X(WMTVideoDecoder_decode)
+  X(WMTVideoDecoder_decode)                                                                                            \
+  X(WMTVideoProcessor_blt)
 
 #define WMT_UNPAREN(...) __VA_ARGS__
 #define WMT_UNIX_CALL_CODE(name, ...) WMTUnix_##name,
