@@ -1994,6 +1994,28 @@ CREATES(_MTLDevice_newSpatialScaler4)(void *obj) {
 static NTSTATUS _MTL4CommandBuffer_encodeSpatialScale(void *obj);
 static NTSTATUS _MTL4CommandBuffer_encodeTemporalScale(void *obj);
 static NTSTATUS _MTLCommandBuffer_encodeDenoisedScale(void *obj);
+extern obj_handle_t wmt_vt_video_decoder_create(obj_handle_t device, uint32_t width, uint32_t height, uint32_t codec);
+extern void wmt_vt_video_decoder_destroy(obj_handle_t handle);
+extern int32_t wmt_vt_video_decoder_decode(struct unixcall_wmtvideodecoder_decode *p);
+
+static NTSTATUS _WMTVideoDecoder_new(void *obj) {
+  struct unixcall_wmtvideodecoder_new *p = (struct unixcall_wmtvideodecoder_new *)obj;
+  p->ret = wmt_vt_video_decoder_create(p->device, p->width, p->height, p->codec);
+  return STATUS_SUCCESS;
+}
+
+static NTSTATUS _WMTVideoDecoder_destroy(void *obj) {
+  struct unixcall_wmtvideodecoder_destroy *p = (struct unixcall_wmtvideodecoder_destroy *)obj;
+  wmt_vt_video_decoder_destroy(p->decoder);
+  return STATUS_SUCCESS;
+}
+
+static NTSTATUS _WMTVideoDecoder_decode(void *obj) {
+  struct unixcall_wmtvideodecoder_decode *p = (struct unixcall_wmtvideodecoder_decode *)obj;
+  p->ret = wmt_vt_video_decoder_decode(p);
+  return STATUS_SUCCESS;
+}
+
 static NTSTATUS _MTLCommandBuffer_encodeFrameInterpolation(void *obj);
 
 // As temporal_scaler_warm, for a Metal 4 scaler
@@ -7747,4 +7769,9 @@ const void *__wine_unix_call_funcs[] = {
 const void *__wine_unix_call_wow64_funcs[] = {
     WMT_UNIX_CALLS(WMT_UNIX_FUNC, WMT_UNIX_THUNK32, WMT_UNIX_FUNC, WMT_UNIX_FUNC)
 };
+_Static_assert(sizeof(__wine_unix_call_wow64_funcs) / sizeof(__wine_unix_call_wow64_funcs[0]) == WMTUnixCallCount,
+               "32-bit bridge call count");
 #endif
+
+_Static_assert(sizeof(__wine_unix_call_funcs) / sizeof(__wine_unix_call_funcs[0]) == WMTUnixCallCount,
+               "bridge call count");

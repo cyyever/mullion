@@ -2694,6 +2694,14 @@ WINEMETAL_API int64_t WMTDiagSemaphoreCount(void *semaphore);
 // the statistics the device's driver keeps in its IORegistry entry (PerformanceStatistics), as tab-separated
 // name=value pairs: their length, written to buffer when it holds them
 WINEMETAL_API uint64_t WMTGPUStatistics(obj_handle_t device, char *buffer, uint64_t size);
+WINEMETAL_API obj_handle_t WMTVideoDecoderCreate(obj_handle_t device, uint32_t width, uint32_t height, uint32_t codec);
+WINEMETAL_API void WMTVideoDecoderDestroy(obj_handle_t decoder);
+WINEMETAL_API int32_t WMTVideoDecoderDecode(
+    obj_handle_t decoder, const void *pic_params, uint32_t pic_params_size, const void *qmatrix, uint32_t qmatrix_size,
+    const void *slices, uint32_t slice_count, uint32_t slice_stride, const void *bitstream, uint32_t bitstream_size,
+    obj_handle_t dst_y_texture, obj_handle_t dst_uv_texture, uint32_t dst_slice,
+    void *out_nv12, uint32_t out_width, uint32_t out_height, uint32_t out_stride
+);
 WINEMETAL_API uint64_t DispatchData_getBytes(obj_handle_t data, void *buffer, uint64_t size);
 // the flight recorder: each thread keeps its last records in memory, and a dump writes them, in time order and with
 // its reason, to <executable>.flight in MULLION_DIAG_PATH or else ~/Library/Logs/Mullion, the first of a process
