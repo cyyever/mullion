@@ -2775,7 +2775,7 @@ enum { WMTUnixSampledEncoder = 167, WMTUnixDiagWrite, WMTUnixDispatchDataBytes, 
        WMTUnixDeviceSparseResidencyInTiles, WMTUnixDeviceNewSpecializedRenderPipeline, WMTUnixBinaryArchiveAdd,
        WMTUnixRemoveOtherVersions, WMTUnixGetMemoryState, WMTUnixResidencySetRequestResidency,
        WMTUnixDeviceTemporalScalerSupport, WMTUnixDeviceNewFrameInterpolator, WMTUnixCommandBufferFrameInterpolate,
-       WMTUnixVideoDecoderNew, WMTUnixVideoDecoderDestroy, WMTUnixVideoDecoderDecode,
+       WMTUnixVideoDecoderNew, WMTUnixVideoDecoderDestroy, WMTUnixVideoDecoderDecode, WMTUnixVideoProcessorBlt,
        WMTUnixCallCount };
 WINEMETAL_API obj_handle_t MTLCommandBuffer_sampledCommandEncoder(obj_handle_t cmdbuf, enum WMTSampledEncoder type,
                                                                   const struct WMTSampleBufferAttachmentInfo *samples,
@@ -2809,6 +2809,11 @@ WINEMETAL_API int32_t WMTVideoDecoderDecode(
     const void *slices, uint32_t slice_count, uint32_t slice_stride, const void *bitstream, uint32_t bitstream_size,
     obj_handle_t dst_y_texture, obj_handle_t dst_uv_texture, uint32_t dst_slice,
     void *out_nv12, uint32_t out_width, uint32_t out_height, uint32_t out_stride
+);
+WINEMETAL_API int32_t WMTVideoProcessorBlt(
+    obj_handle_t device, obj_handle_t src_y_texture, obj_handle_t src_uv_texture, uint32_t src_slice,
+    obj_handle_t dst_y_texture, obj_handle_t dst_uv_texture, uint32_t dst_slice, uint32_t src_x, uint32_t src_y,
+    uint32_t src_w, uint32_t src_h, uint32_t dst_x, uint32_t dst_y, uint32_t dst_w, uint32_t dst_h, uint32_t flags
 );
 WINEMETAL_API void MTLCommandBuffer_pushDebugGroup(obj_handle_t cmdbuf, obj_handle_t name);
 WINEMETAL_API void MTLCommandBuffer_popDebugGroup(obj_handle_t cmdbuf);

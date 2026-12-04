@@ -2418,3 +2418,32 @@ WMTVideoDecoderDecode(
   UNIX_CALL(WMTUnixVideoDecoderDecode, &params);
   return params.ret;
 }
+
+WINEMETAL_API int32_t
+WMTVideoProcessorBlt(
+    obj_handle_t device, obj_handle_t src_y_texture, obj_handle_t src_uv_texture, uint32_t src_slice,
+    obj_handle_t dst_y_texture, obj_handle_t dst_uv_texture, uint32_t dst_slice, uint32_t src_x, uint32_t src_y,
+    uint32_t src_w, uint32_t src_h, uint32_t dst_x, uint32_t dst_y, uint32_t dst_w, uint32_t dst_h, uint32_t flags
+) {
+  struct unixcall_wmtvideoprocessor_blt params = {
+      .device = device,
+      .src_y_texture = src_y_texture,
+      .src_uv_texture = src_uv_texture,
+      .dst_y_texture = dst_y_texture,
+      .dst_uv_texture = dst_uv_texture,
+      .src_slice = src_slice,
+      .dst_slice = dst_slice,
+      .src_x = src_x,
+      .src_y = src_y,
+      .src_w = src_w,
+      .src_h = src_h,
+      .dst_x = dst_x,
+      .dst_y = dst_y,
+      .dst_w = dst_w,
+      .dst_h = dst_h,
+      .flags = flags,
+      .ret = -1,
+  };
+  UNIX_CALL(WMTUnixVideoProcessorBlt, &params);
+  return params.ret;
+}

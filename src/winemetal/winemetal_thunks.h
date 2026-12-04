@@ -673,6 +673,25 @@ struct unixcall_wmtvideodecoder_decode {
   uint32_t out_stride;
   int32_t ret;
 };
+struct unixcall_wmtvideoprocessor_blt {
+  obj_handle_t device;
+  obj_handle_t src_y_texture;
+  obj_handle_t src_uv_texture;
+  obj_handle_t dst_y_texture;
+  obj_handle_t dst_uv_texture;
+  uint32_t src_slice;
+  uint32_t dst_slice;
+  uint32_t src_x;
+  uint32_t src_y;
+  uint32_t src_w;
+  uint32_t src_h;
+  uint32_t dst_x;
+  uint32_t dst_y;
+  uint32_t dst_w;
+  uint32_t dst_h;
+  uint32_t flags;
+  int32_t ret;
+};
 
 STATIC_ASSERT(sizeof(struct unixcall_metal4_new) == 64);
 STATIC_ASSERT(sizeof(struct unixcall_metal4_encoder) == 40);
@@ -681,6 +700,7 @@ STATIC_ASSERT(sizeof(struct unixcall_metal4_feedback) == 48);
 STATIC_ASSERT(sizeof(struct unixcall_wmtvideodecoder_new) == 32);
 STATIC_ASSERT(sizeof(struct unixcall_wmtvideodecoder_destroy) == 8);
 STATIC_ASSERT(sizeof(struct unixcall_wmtvideodecoder_decode) == 104);
+STATIC_ASSERT(sizeof(struct unixcall_wmtvideoprocessor_blt) == 88);
 
 #pragma pack(pop)
 
