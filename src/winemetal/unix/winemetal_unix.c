@@ -1997,6 +1997,7 @@ static NTSTATUS _MTLCommandBuffer_encodeDenoisedScale(void *obj);
 extern obj_handle_t wmt_vt_video_decoder_create(obj_handle_t device, uint32_t width, uint32_t height, uint32_t codec);
 extern void wmt_vt_video_decoder_destroy(obj_handle_t handle);
 extern int32_t wmt_vt_video_decoder_decode(struct unixcall_wmtvideodecoder_decode *p);
+extern int32_t wmt_vt_video_processor_blt(struct unixcall_wmtvideoprocessor_blt *p);
 
 static NTSTATUS _WMTVideoDecoder_new(void *obj) {
   struct unixcall_wmtvideodecoder_new *p = (struct unixcall_wmtvideodecoder_new *)obj;
@@ -2013,6 +2014,12 @@ static NTSTATUS _WMTVideoDecoder_destroy(void *obj) {
 static NTSTATUS _WMTVideoDecoder_decode(void *obj) {
   struct unixcall_wmtvideodecoder_decode *p = (struct unixcall_wmtvideodecoder_decode *)obj;
   p->ret = wmt_vt_video_decoder_decode(p);
+  return STATUS_SUCCESS;
+}
+
+static NTSTATUS _WMTVideoProcessor_blt(void *obj) {
+  struct unixcall_wmtvideoprocessor_blt *p = (struct unixcall_wmtvideoprocessor_blt *)obj;
+  p->ret = wmt_vt_video_processor_blt(p);
   return STATUS_SUCCESS;
 }
 

@@ -229,6 +229,31 @@ public:
     return S_OK;
   }
 
+  HRESULT SubmitBuffers1(UINT count, const D3D11_VIDEO_DECODER_BUFFER_DESC1 *descs) {
+    if (!descs && count > 0)
+      return E_INVALIDARG;
+    for (UINT i = 0; i < count; i++) {
+      const auto &d = descs[i];
+      switch (d.BufferType) {
+      case D3D11_VIDEO_DECODER_BUFFER_PICTURE_PARAMETERS:
+        pic_params_size_ = d.DataSize;
+        break;
+      case D3D11_VIDEO_DECODER_BUFFER_INVERSE_QUANTIZATION_MATRIX:
+        qmatrix_size_ = d.DataSize;
+        break;
+      case D3D11_VIDEO_DECODER_BUFFER_SLICE_CONTROL:
+        slice_size_ = d.DataSize;
+        break;
+      case D3D11_VIDEO_DECODER_BUFFER_BITSTREAM:
+        bitstream_size_ = d.DataSize;
+        break;
+      default:
+        break;
+      }
+    }
+    return S_OK;
+  }
+
   HRESULT EndFrame(ID3D11DeviceContext *context) {
     Com<D3D11VideoDecoderOutputView> view = std::move(current_view_);
     if (!view || !context || !vt_decoder_)
@@ -322,7 +347,426 @@ private:
   uint32_t bitstream_size_ = 0;
 };
 
-class D3D11VideoDevice final : public ID3D11VideoDevice {
+inline bool IsSupportedVideoProcessorFormat(DXGI_FORMAT format) {
+  switch (format) {
+  case DXGI_FORMAT_NV12:
+  case DXGI_FORMAT_B8G8R8A8_UNORM:
+  case DXGI_FORMAT_B8G8R8X8_UNORM:
+  case DXGI_FORMAT_R8G8B8A8_UNORM:
+  case DXGI_FORMAT_R10G10B10A2_UNORM:
+  case DXGI_FORMAT_R16G16B16A16_FLOAT:
+    return true;
+  default:
+    return false;
+  }
+}
+
+class D3D11VideoProcessorInputView final : public ComObject<ID3D11VideoProcessorInputView> {
+public:
+  D3D11VideoProcessorInputView(
+      ID3D11Device *device, ID3D11Texture2D *texture, const D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC &desc
+  )
+      : device_(device), texture_(texture), desc_(desc) {}
+
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **ppvObject) final {
+    if (!ppvObject)
+      return E_POINTER;
+    *ppvObject = nullptr;
+    if (riid == __uuidof(IUnknown) || riid == __uuidof(ID3D11DeviceChild) || riid == __uuidof(ID3D11View) ||
+        riid == __uuidof(ID3D11VideoProcessorInputView)) {
+      *ppvObject = ref(this);
+      return S_OK;
+    }
+    return E_NOINTERFACE;
+  }
+
+  void STDMETHODCALLTYPE GetDevice(ID3D11Device **ppDevice) final {
+    if (ppDevice)
+      *ppDevice = device_.ref();
+  }
+  HRESULT STDMETHODCALLTYPE GetPrivateData(REFGUID guid, UINT *pDataSize, void *pData) final {
+    return private_data_.getData(guid, pDataSize, pData);
+  }
+  HRESULT STDMETHODCALLTYPE SetPrivateData(REFGUID guid, UINT DataSize, const void *pData) final {
+    return private_data_.setData(guid, DataSize, pData);
+  }
+  HRESULT STDMETHODCALLTYPE SetPrivateDataInterface(REFGUID guid, const IUnknown *pData) final {
+    return private_data_.setInterface(guid, pData);
+  }
+  void STDMETHODCALLTYPE GetResource(ID3D11Resource **ppResource) final {
+    if (ppResource)
+      *ppResource = texture_.ref();
+  }
+  void STDMETHODCALLTYPE GetDesc(D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC *pDesc) final {
+    if (pDesc)
+      *pDesc = desc_;
+  }
+
+  ID3D11Texture2D *GetTexture() const { return texture_.ptr(); }
+  UINT GetArraySlice() const { return desc_.Texture2D.ArraySlice; }
+
+private:
+  Com<ID3D11Device> device_;
+  Com<ID3D11Texture2D> texture_;
+  D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC desc_;
+  ComPrivateData private_data_;
+};
+
+class D3D11VideoProcessorOutputView final : public ComObject<ID3D11VideoProcessorOutputView> {
+public:
+  D3D11VideoProcessorOutputView(
+      ID3D11Device *device, ID3D11Texture2D *texture, const D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC &desc
+  )
+      : device_(device), texture_(texture), desc_(desc) {}
+
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **ppvObject) final {
+    if (!ppvObject)
+      return E_POINTER;
+    *ppvObject = nullptr;
+    if (riid == __uuidof(IUnknown) || riid == __uuidof(ID3D11DeviceChild) || riid == __uuidof(ID3D11View) ||
+        riid == __uuidof(ID3D11VideoProcessorOutputView)) {
+      *ppvObject = ref(this);
+      return S_OK;
+    }
+    return E_NOINTERFACE;
+  }
+
+  void STDMETHODCALLTYPE GetDevice(ID3D11Device **ppDevice) final {
+    if (ppDevice)
+      *ppDevice = device_.ref();
+  }
+  HRESULT STDMETHODCALLTYPE GetPrivateData(REFGUID guid, UINT *pDataSize, void *pData) final {
+    return private_data_.getData(guid, pDataSize, pData);
+  }
+  HRESULT STDMETHODCALLTYPE SetPrivateData(REFGUID guid, UINT DataSize, const void *pData) final {
+    return private_data_.setData(guid, DataSize, pData);
+  }
+  HRESULT STDMETHODCALLTYPE SetPrivateDataInterface(REFGUID guid, const IUnknown *pData) final {
+    return private_data_.setInterface(guid, pData);
+  }
+  void STDMETHODCALLTYPE GetResource(ID3D11Resource **ppResource) final {
+    if (ppResource)
+      *ppResource = texture_.ref();
+  }
+  void STDMETHODCALLTYPE GetDesc(D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC *pDesc) final {
+    if (pDesc)
+      *pDesc = desc_;
+  }
+
+  ID3D11Texture2D *GetTexture() const { return texture_.ptr(); }
+  UINT GetArraySlice() const {
+    return desc_.ViewDimension == D3D11_VPOV_DIMENSION_TEXTURE2DARRAY ? desc_.Texture2DArray.FirstArraySlice : 0;
+  }
+
+private:
+  Com<ID3D11Device> device_;
+  Com<ID3D11Texture2D> texture_;
+  D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC desc_;
+  ComPrivateData private_data_;
+};
+
+class D3D11VideoProcessorEnumerator final : public ComObject<ID3D11VideoProcessorEnumerator1> {
+public:
+  D3D11VideoProcessorEnumerator(ID3D11Device *device, const D3D11_VIDEO_PROCESSOR_CONTENT_DESC &desc)
+      : device_(device), desc_(desc) {}
+
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **ppvObject) final {
+    if (!ppvObject)
+      return E_POINTER;
+    *ppvObject = nullptr;
+    if (riid == __uuidof(IUnknown) || riid == __uuidof(ID3D11DeviceChild) ||
+        riid == __uuidof(ID3D11VideoProcessorEnumerator) || riid == __uuidof(ID3D11VideoProcessorEnumerator1)) {
+      *ppvObject = ref(this);
+      return S_OK;
+    }
+    return E_NOINTERFACE;
+  }
+
+  void STDMETHODCALLTYPE GetDevice(ID3D11Device **ppDevice) final {
+    if (ppDevice)
+      *ppDevice = device_.ref();
+  }
+  HRESULT STDMETHODCALLTYPE GetPrivateData(REFGUID guid, UINT *pDataSize, void *pData) final {
+    return private_data_.getData(guid, pDataSize, pData);
+  }
+  HRESULT STDMETHODCALLTYPE SetPrivateData(REFGUID guid, UINT DataSize, const void *pData) final {
+    return private_data_.setData(guid, DataSize, pData);
+  }
+  HRESULT STDMETHODCALLTYPE SetPrivateDataInterface(REFGUID guid, const IUnknown *pData) final {
+    return private_data_.setInterface(guid, pData);
+  }
+
+  HRESULT STDMETHODCALLTYPE GetVideoProcessorContentDesc(D3D11_VIDEO_PROCESSOR_CONTENT_DESC *pContentDesc) final {
+    if (!pContentDesc)
+      return E_POINTER;
+    *pContentDesc = desc_;
+    return S_OK;
+  }
+
+  HRESULT STDMETHODCALLTYPE CheckVideoProcessorFormat(DXGI_FORMAT Format, UINT *pFlags) final {
+    if (!pFlags)
+      return E_POINTER;
+    if (IsSupportedVideoProcessorFormat(Format)) {
+      *pFlags = D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_INPUT | D3D11_VIDEO_PROCESSOR_FORMAT_SUPPORT_OUTPUT;
+    } else {
+      *pFlags = 0;
+    }
+    return S_OK;
+  }
+
+  HRESULT STDMETHODCALLTYPE GetVideoProcessorCaps(D3D11_VIDEO_PROCESSOR_CAPS *pCaps) final {
+    if (!pCaps)
+      return E_POINTER;
+    std::memset(pCaps, 0, sizeof(*pCaps));
+    pCaps->RateConversionCapsCount = 1;
+    pCaps->MaxInputStreams = 1;
+    pCaps->MaxStreamStates = 1;
+    return S_OK;
+  }
+
+  HRESULT STDMETHODCALLTYPE
+  GetVideoProcessorRateConversionCaps(UINT TypeIndex, D3D11_VIDEO_PROCESSOR_RATE_CONVERSION_CAPS *pCaps) final {
+    if (!pCaps)
+      return E_POINTER;
+    if (TypeIndex != 0)
+      return E_INVALIDARG;
+    std::memset(pCaps, 0, sizeof(*pCaps));
+    return S_OK;
+  }
+
+  HRESULT STDMETHODCALLTYPE
+  GetVideoProcessorCustomRate(UINT TypeIndex, UINT CustomRateIndex, D3D11_VIDEO_PROCESSOR_CUSTOM_RATE *pRate) final {
+    (void)TypeIndex;
+    (void)CustomRateIndex;
+    (void)pRate;
+    return E_INVALIDARG;
+  }
+
+  HRESULT STDMETHODCALLTYPE
+  GetVideoProcessorFilterRange(D3D11_VIDEO_PROCESSOR_FILTER Filter, D3D11_VIDEO_PROCESSOR_FILTER_RANGE *pRange) final {
+    (void)Filter;
+    if (!pRange)
+      return E_POINTER;
+    std::memset(pRange, 0, sizeof(*pRange));
+    return E_NOTIMPL;
+  }
+
+  HRESULT STDMETHODCALLTYPE CheckVideoProcessorFormatConversion(
+      DXGI_FORMAT input_format, DXGI_COLOR_SPACE_TYPE input_colour_space, DXGI_FORMAT output_format,
+      DXGI_COLOR_SPACE_TYPE output_colour_space, WINBOOL *supported
+  ) final {
+    (void)input_colour_space;
+    (void)output_colour_space;
+    if (!supported)
+      return E_POINTER;
+    bool ok = IsSupportedVideoProcessorFormat(input_format) && IsSupportedVideoProcessorFormat(output_format) &&
+              !(output_format == DXGI_FORMAT_NV12 && input_format != DXGI_FORMAT_NV12);
+    *supported = ok ? TRUE : FALSE;
+    return S_OK;
+  }
+
+  const D3D11_VIDEO_PROCESSOR_CONTENT_DESC &ContentDesc() const { return desc_; }
+
+private:
+  Com<ID3D11Device> device_;
+  D3D11_VIDEO_PROCESSOR_CONTENT_DESC desc_;
+  ComPrivateData private_data_;
+};
+
+class D3D11VideoProcessor final : public ComObject<ID3D11VideoProcessor> {
+public:
+  D3D11VideoProcessor(
+      ID3D11Device *device, obj_handle_t mtl_device, ResourceInitializer *initializer,
+      const D3D11_VIDEO_PROCESSOR_CONTENT_DESC &desc
+  )
+      : device_(device), mtl_device_(mtl_device), initializer_(initializer), desc_(desc) {}
+
+  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **ppvObject) final {
+    if (!ppvObject)
+      return E_POINTER;
+    *ppvObject = nullptr;
+    if (riid == __uuidof(IUnknown) || riid == __uuidof(ID3D11DeviceChild) || riid == __uuidof(ID3D11VideoProcessor)) {
+      *ppvObject = ref(this);
+      return S_OK;
+    }
+    return E_NOINTERFACE;
+  }
+
+  void STDMETHODCALLTYPE GetDevice(ID3D11Device **ppDevice) final {
+    if (ppDevice)
+      *ppDevice = device_.ref();
+  }
+  HRESULT STDMETHODCALLTYPE GetPrivateData(REFGUID guid, UINT *pDataSize, void *pData) final {
+    return private_data_.getData(guid, pDataSize, pData);
+  }
+  HRESULT STDMETHODCALLTYPE SetPrivateData(REFGUID guid, UINT DataSize, const void *pData) final {
+    return private_data_.setData(guid, DataSize, pData);
+  }
+  HRESULT STDMETHODCALLTYPE SetPrivateDataInterface(REFGUID guid, const IUnknown *pData) final {
+    return private_data_.setInterface(guid, pData);
+  }
+
+  void STDMETHODCALLTYPE GetContentDesc(D3D11_VIDEO_PROCESSOR_CONTENT_DESC *pDesc) final {
+    if (pDesc)
+      *pDesc = desc_;
+  }
+  void STDMETHODCALLTYPE GetRateConversionCaps(D3D11_VIDEO_PROCESSOR_RATE_CONVERSION_CAPS *pCaps) final {
+    if (pCaps)
+      std::memset(pCaps, 0, sizeof(*pCaps));
+  }
+
+  void SetStreamColorSpace(const D3D11_VIDEO_PROCESSOR_COLOR_SPACE &cs) {
+    stream_cs_ = cs;
+    bt709_ = (cs.YCbCr_Matrix != 0);
+    full_range_ = (cs.Nominal_Range == 2);
+  }
+  void SetStreamColorSpace1(DXGI_COLOR_SPACE_TYPE cs) {
+    stream_cs1_ = cs;
+    switch (cs) {
+    case DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P601:
+    case DXGI_COLOR_SPACE_YCBCR_FULL_G22_NONE_P709_X601:
+      bt709_ = false;
+      full_range_ = true;
+      break;
+    case DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P601:
+      bt709_ = false;
+      full_range_ = false;
+      break;
+    case DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P709:
+      bt709_ = true;
+      full_range_ = true;
+      break;
+    default:
+      bt709_ = true;
+      full_range_ = false;
+      break;
+    }
+  }
+  void SetOutputColorSpace(const D3D11_VIDEO_PROCESSOR_COLOR_SPACE &cs) { output_cs_ = cs; }
+  void SetOutputColorSpace1(DXGI_COLOR_SPACE_TYPE cs) { output_cs1_ = cs; }
+  void SetStreamSourceRect(bool enable, const RECT *rect) {
+    has_src_rect_ = enable && rect != nullptr;
+    if (has_src_rect_)
+      src_rect_ = *rect;
+  }
+  void SetStreamDestRect(bool enable, const RECT *rect) {
+    has_dst_rect_ = enable && rect != nullptr;
+    if (has_dst_rect_)
+      dst_rect_ = *rect;
+  }
+  void SetOutputTargetRect(bool enable, const RECT *rect) {
+    has_target_rect_ = enable && rect != nullptr;
+    if (has_target_rect_)
+      target_rect_ = *rect;
+  }
+
+  D3D11_VIDEO_PROCESSOR_COLOR_SPACE StreamColorSpace() const { return stream_cs_; }
+  D3D11_VIDEO_PROCESSOR_COLOR_SPACE OutputColorSpace() const { return output_cs_; }
+  DXGI_COLOR_SPACE_TYPE StreamColorSpace1() const { return stream_cs1_; }
+  DXGI_COLOR_SPACE_TYPE OutputColorSpace1() const { return output_cs1_; }
+
+  HRESULT Blt(
+      ID3D11DeviceContext *context, D3D11VideoProcessorOutputView *out_view, UINT stream_count,
+      const D3D11_VIDEO_PROCESSOR_STREAM *streams
+  ) {
+    if (!out_view || !streams || stream_count == 0)
+      return E_INVALIDARG;
+
+    ID3D11Texture2D *dst_tex = out_view->GetTexture();
+    if (!dst_tex)
+      return E_INVALIDARG;
+    auto dst_mtl = GetTexture(dst_tex);
+    if (!dst_mtl || !dst_mtl->current())
+      return E_FAIL;
+
+    if (initializer_) {
+      if (uint64_t seq = initializer_->flushToWait())
+        initializer_->wait(seq);
+    }
+    if (context)
+      context->Flush();
+
+    obj_handle_t dst_y = dst_mtl->current()->texture().handle;
+    obj_handle_t dst_uv = (dst_mtl->chroma && dst_mtl->chroma->current()) ? dst_mtl->chroma->current()->texture().handle : 0;
+
+    D3D11_TEXTURE2D_DESC dst_desc{};
+    dst_tex->GetDesc(&dst_desc);
+
+    for (UINT i = 0; i < stream_count; i++) {
+      if (!streams[i].Enable || !streams[i].pInputSurface)
+        continue;
+      auto *in_view = static_cast<D3D11VideoProcessorInputView *>(streams[i].pInputSurface);
+      ID3D11Texture2D *src_tex = in_view->GetTexture();
+      if (!src_tex)
+        continue;
+      auto src_mtl = GetTexture(src_tex);
+      if (!src_mtl || !src_mtl->current())
+        return E_FAIL;
+
+      obj_handle_t src_y = src_mtl->current()->texture().handle;
+      obj_handle_t src_uv =
+          (src_mtl->chroma && src_mtl->chroma->current()) ? src_mtl->chroma->current()->texture().handle : 0;
+
+      D3D11_TEXTURE2D_DESC src_desc{};
+      src_tex->GetDesc(&src_desc);
+
+      uint32_t sx = 0, sy = 0, sw = src_desc.Width, sh = src_desc.Height;
+      if (has_src_rect_ && src_rect_.right > src_rect_.left && src_rect_.bottom > src_rect_.top) {
+        sx = static_cast<uint32_t>(src_rect_.left > 0 ? src_rect_.left : 0);
+        sy = static_cast<uint32_t>(src_rect_.top > 0 ? src_rect_.top : 0);
+        sw = static_cast<uint32_t>(src_rect_.right - src_rect_.left);
+        sh = static_cast<uint32_t>(src_rect_.bottom - src_rect_.top);
+      }
+
+      uint32_t dx = 0, dy = 0, dw = dst_desc.Width, dh = dst_desc.Height;
+      if (has_dst_rect_ && dst_rect_.right > dst_rect_.left && dst_rect_.bottom > dst_rect_.top) {
+        dx = static_cast<uint32_t>(dst_rect_.left > 0 ? dst_rect_.left : 0);
+        dy = static_cast<uint32_t>(dst_rect_.top > 0 ? dst_rect_.top : 0);
+        dw = static_cast<uint32_t>(dst_rect_.right - dst_rect_.left);
+        dh = static_cast<uint32_t>(dst_rect_.bottom - dst_rect_.top);
+      } else if (has_target_rect_ && target_rect_.right > target_rect_.left && target_rect_.bottom > target_rect_.top) {
+        dx = static_cast<uint32_t>(target_rect_.left > 0 ? target_rect_.left : 0);
+        dy = static_cast<uint32_t>(target_rect_.top > 0 ? target_rect_.top : 0);
+        dw = static_cast<uint32_t>(target_rect_.right - target_rect_.left);
+        dh = static_cast<uint32_t>(target_rect_.bottom - target_rect_.top);
+      }
+
+      uint32_t flags = (bt709_ ? 1u : 0u) | (full_range_ ? 2u : 0u);
+      int32_t rc = WMTVideoProcessorBlt(
+          mtl_device_, src_y, src_uv, in_view->GetArraySlice(), dst_y, dst_uv, out_view->GetArraySlice(), sx, sy, sw,
+          sh, dx, dy, dw, dh, flags
+      );
+      if (rc != 0) {
+        WARN("D3D11VideoProcessor::Blt failed (status ", rc, ")");
+        return E_FAIL;
+      }
+    }
+    return S_OK;
+  }
+
+private:
+  Com<ID3D11Device> device_;
+  obj_handle_t mtl_device_ = 0;
+  ResourceInitializer *initializer_ = nullptr;
+  D3D11_VIDEO_PROCESSOR_CONTENT_DESC desc_;
+  ComPrivateData private_data_;
+
+  D3D11_VIDEO_PROCESSOR_COLOR_SPACE stream_cs_{};
+  D3D11_VIDEO_PROCESSOR_COLOR_SPACE output_cs_{};
+  DXGI_COLOR_SPACE_TYPE stream_cs1_ = DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709;
+  DXGI_COLOR_SPACE_TYPE output_cs1_ = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;
+  bool bt709_ = true;
+  bool full_range_ = false;
+
+  bool has_src_rect_ = false;
+  RECT src_rect_{};
+  bool has_dst_rect_ = false;
+  RECT dst_rect_{};
+  bool has_target_rect_ = false;
+  RECT target_rect_{};
+};
+
+class D3D11VideoDevice final : public ID3D11VideoDevice1 {
 public:
   D3D11VideoDevice(ID3D11Device *device, obj_handle_t mtl_device, ResourceInitializer *initializer)
       : device_(device), mtl_device_(mtl_device), initializer_(initializer) {}
@@ -355,12 +799,20 @@ public:
   HRESULT STDMETHODCALLTYPE CreateVideoProcessor(
       ID3D11VideoProcessorEnumerator *pEnum, UINT RateConversionIndex, ID3D11VideoProcessor **ppVideoProcessor
   ) final {
-    return E_NOTIMPL;
+    if (!pEnum || !ppVideoProcessor || RateConversionIndex != 0)
+      return E_INVALIDARG;
+    D3D11_VIDEO_PROCESSOR_CONTENT_DESC desc{};
+    if (FAILED(pEnum->GetVideoProcessorContentDesc(&desc)))
+      return E_INVALIDARG;
+    *ppVideoProcessor = ref(new D3D11VideoProcessor(device_, mtl_device_, initializer_, desc));
+    return S_OK;
   }
 
   HRESULT STDMETHODCALLTYPE CreateAuthenticatedChannel(
       D3D11_AUTHENTICATED_CHANNEL_TYPE ChannelType, ID3D11AuthenticatedChannel **ppAuthenticatedChannel
   ) final {
+    (void)ChannelType;
+    (void)ppAuthenticatedChannel;
     return E_NOTIMPL;
   }
 
@@ -368,6 +820,10 @@ public:
       const GUID *pCryptoType, const GUID *pDecoderProfile, const GUID *pKeyExchangeType,
       ID3D11CryptoSession **ppCryptoSession
   ) final {
+    (void)pCryptoType;
+    (void)pDecoderProfile;
+    (void)pKeyExchangeType;
+    (void)ppCryptoSession;
     return E_NOTIMPL;
   }
 
@@ -400,20 +856,63 @@ public:
       ID3D11Resource *pResource, ID3D11VideoProcessorEnumerator *pEnum,
       const D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC *pDesc, ID3D11VideoProcessorInputView **ppVPIView
   ) final {
-    return E_NOTIMPL;
+    if (!pResource || !pEnum || !pDesc)
+      return E_INVALIDARG;
+    if (pDesc->ViewDimension != D3D11_VPIV_DIMENSION_TEXTURE2D)
+      return E_INVALIDARG;
+
+    Com<ID3D11Texture2D> tex;
+    if (FAILED(pResource->QueryInterface(IID_PPV_ARGS(&tex))))
+      return E_INVALIDARG;
+
+    D3D11_TEXTURE2D_DESC tex_desc{};
+    tex->GetDesc(&tex_desc);
+    if (!IsSupportedVideoProcessorFormat(tex_desc.Format) || pDesc->Texture2D.ArraySlice >= tex_desc.ArraySize)
+      return E_INVALIDARG;
+
+    if (!ppVPIView)
+      return S_FALSE;
+
+    *ppVPIView = ref(new D3D11VideoProcessorInputView(device_, tex.ptr(), *pDesc));
+    return S_OK;
   }
 
   HRESULT STDMETHODCALLTYPE CreateVideoProcessorOutputView(
       ID3D11Resource *pResource, ID3D11VideoProcessorEnumerator *pEnum,
       const D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC *pDesc, ID3D11VideoProcessorOutputView **ppVPOView
   ) final {
-    return E_NOTIMPL;
+    if (!pResource || !pEnum || !pDesc)
+      return E_INVALIDARG;
+    if (pDesc->ViewDimension != D3D11_VPOV_DIMENSION_TEXTURE2D &&
+        pDesc->ViewDimension != D3D11_VPOV_DIMENSION_TEXTURE2DARRAY)
+      return E_INVALIDARG;
+
+    Com<ID3D11Texture2D> tex;
+    if (FAILED(pResource->QueryInterface(IID_PPV_ARGS(&tex))))
+      return E_INVALIDARG;
+
+    D3D11_TEXTURE2D_DESC tex_desc{};
+    tex->GetDesc(&tex_desc);
+    if (!IsSupportedVideoProcessorFormat(tex_desc.Format))
+      return E_INVALIDARG;
+    if (pDesc->ViewDimension == D3D11_VPOV_DIMENSION_TEXTURE2DARRAY &&
+        pDesc->Texture2DArray.FirstArraySlice >= tex_desc.ArraySize)
+      return E_INVALIDARG;
+
+    if (!ppVPOView)
+      return S_FALSE;
+
+    *ppVPOView = ref(new D3D11VideoProcessorOutputView(device_, tex.ptr(), *pDesc));
+    return S_OK;
   }
 
   HRESULT STDMETHODCALLTYPE CreateVideoProcessorEnumerator(
       const D3D11_VIDEO_PROCESSOR_CONTENT_DESC *pDesc, ID3D11VideoProcessorEnumerator **ppEnum
   ) final {
-    return E_NOTIMPL;
+    if (!pDesc || !ppEnum)
+      return E_INVALIDARG;
+    *ppEnum = ref(new D3D11VideoProcessorEnumerator(device_, *pDesc));
+    return S_OK;
   }
 
   UINT STDMETHODCALLTYPE GetVideoDecoderProfileCount() final { return 2; }
@@ -466,6 +965,8 @@ public:
   HRESULT STDMETHODCALLTYPE GetContentProtectionCaps(
       const GUID *pCryptoType, const GUID *pDecoderProfile, D3D11_VIDEO_CONTENT_PROTECTION_CAPS *pCaps
   ) final {
+    (void)pCryptoType;
+    (void)pDecoderProfile;
     if (!pCaps)
       return E_POINTER;
     std::memset(pCaps, 0, sizeof(*pCaps));
@@ -475,6 +976,10 @@ public:
   HRESULT STDMETHODCALLTYPE CheckCryptoKeyExchange(
       const GUID *pCryptoType, const GUID *pDecoderProfile, UINT Index, GUID *pKeyExchangeType
   ) final {
+    (void)pCryptoType;
+    (void)pDecoderProfile;
+    (void)Index;
+    (void)pKeyExchangeType;
     return E_NOTIMPL;
   }
 
@@ -484,6 +989,66 @@ public:
 
   HRESULT STDMETHODCALLTYPE SetPrivateDataInterface(REFGUID guid, const IUnknown *pData) final {
     return device_->SetPrivateDataInterface(guid, pData);
+  }
+
+  /* ID3D11VideoDevice1 */
+  HRESULT STDMETHODCALLTYPE GetCryptoSessionPrivateDataSize(
+      const GUID *crypto_type, const GUID *decoder_profile, const GUID *key_exchange_type, UINT *input_size,
+      UINT *output_size
+  ) final {
+    (void)crypto_type;
+    (void)decoder_profile;
+    (void)key_exchange_type;
+    if (input_size)
+      *input_size = 0;
+    if (output_size)
+      *output_size = 0;
+    return E_NOTIMPL;
+  }
+
+  HRESULT STDMETHODCALLTYPE GetVideoDecoderCaps(
+      const GUID *decoder_profile, UINT sample_width, UINT sample_height, const DXGI_RATIONAL *framerate, UINT bitrate,
+      const GUID *crypto_type, UINT *decoder_caps
+  ) final {
+    (void)sample_width;
+    (void)sample_height;
+    (void)framerate;
+    (void)bitrate;
+    (void)crypto_type;
+    if (!decoder_profile || !decoder_caps)
+      return E_POINTER;
+    *decoder_caps = IsSupportedVideoDecoderProfile(*decoder_profile) ? 0 : D3D11_VIDEO_DECODER_CAPS_UNSUPPORTED;
+    return S_OK;
+  }
+
+  HRESULT STDMETHODCALLTYPE CheckVideoDecoderDownsampling(
+      const D3D11_VIDEO_DECODER_DESC *input_desc, DXGI_COLOR_SPACE_TYPE input_colour_space,
+      const D3D11_VIDEO_DECODER_CONFIG *input_config, const DXGI_RATIONAL *framerate,
+      const D3D11_VIDEO_SAMPLE_DESC *output_desc, WINBOOL *supported, WINBOOL *real_time_hint
+  ) final {
+    (void)input_desc;
+    (void)input_colour_space;
+    (void)input_config;
+    (void)framerate;
+    (void)output_desc;
+    if (supported)
+      *supported = FALSE;
+    if (real_time_hint)
+      *real_time_hint = FALSE;
+    return S_OK;
+  }
+
+  HRESULT STDMETHODCALLTYPE RecommendVideoDecoderDownsampleParameters(
+      const D3D11_VIDEO_DECODER_DESC *input_desc, DXGI_COLOR_SPACE_TYPE input_colour_space,
+      const D3D11_VIDEO_DECODER_CONFIG *input_config, const DXGI_RATIONAL *framerate,
+      D3D11_VIDEO_SAMPLE_DESC *recommended_output_desc
+  ) final {
+    (void)input_desc;
+    (void)input_colour_space;
+    (void)input_config;
+    (void)framerate;
+    (void)recommended_output_desc;
+    return E_NOTIMPL;
   }
 
 private:
