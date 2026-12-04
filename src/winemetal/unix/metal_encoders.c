@@ -1043,6 +1043,7 @@ metal4_commit(obj_handle_t buffer, obj_handle_t heaps) {
       }
       dispatch_group_leave(state->feedback_ready);
     }];
+    wmt_vt_wait_for_video(state->queue);
     if (state->wait_event)
       [state->queue waitForEvent:state->wait_event value:state->wait_value];
     if (state->drawable)

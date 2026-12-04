@@ -269,6 +269,8 @@ public:
   void Shutdown();
   void StopEncoding();
 
+  obj_handle_t mtlCommandQueueHandle() const { return usesMetal4() ? device.handle : std::get<Metal3>(backend_).queue.handle; }
+
   void WaitSharedEvent(WMT::SharedEvent event, uint64_t value) {
     while (event.signaledValue() < value) {
       if (stopped.load(std::memory_order_acquire) || draining_.load(std::memory_order_acquire)) {

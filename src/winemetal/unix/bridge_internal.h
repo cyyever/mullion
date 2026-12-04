@@ -33,6 +33,8 @@ NTSTATUS thunk32_SM50CompileTessellationPipelineDomain(void *obj);
 #endif
 
 extern bool encoder_errors;
+void wmt_vt_encode_pending_wait(id<MTLCommandQueue> queue, id<MTLCommandBuffer> cmdbuf);
+void wmt_vt_wait_for_video(id<MTL4CommandQueue> queue) API_AVAILABLE(macos(26.0));
 
 static inline MTLPixelFormat
 to_metal_pixel_format(enum WMTPixelFormat format) {

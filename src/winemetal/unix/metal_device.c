@@ -109,12 +109,16 @@ unix_MTLDevice_newCommandQueue(obj_handle_t device_handle, uint64_t maxCommandBu
 
 obj_handle_t
 unix_MTLCommandQueue_commandBuffer(obj_handle_t queue) {
+  id<MTLCommandBuffer> cmdbuf;
   if (__atomic_load_n(&encoder_errors, __ATOMIC_RELAXED)) {
     MTLCommandBufferDescriptor *descriptor = [[[MTLCommandBufferDescriptor alloc] init] autorelease];
     descriptor.errorOptions = MTLCommandBufferErrorOptionEncoderExecutionStatus;
-    return (obj_handle_t)[(id<MTLCommandQueue>)queue commandBufferWithDescriptor:descriptor];
+    cmdbuf = [(id<MTLCommandQueue>)queue commandBufferWithDescriptor:descriptor];
+  } else {
+    cmdbuf = [(id<MTLCommandQueue>)queue commandBuffer];
   }
-  return (obj_handle_t)[(id<MTLCommandQueue>)queue commandBuffer];
+  wmt_vt_encode_pending_wait((id<MTLCommandQueue>)queue, cmdbuf);
+  return (obj_handle_t)cmdbuf;
 }
 
 

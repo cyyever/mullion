@@ -339,10 +339,6 @@
   D(WMTWakeCPUWaiters, (MB_PTR(const void *, address))) \
   D(WMTGetScreenTiming, (MB_VAL(obj_handle_t, view), MB_PTR(struct WMTScreenTiming *, timing))) \
   D(CacheWriter_indexArchive, (MB_VAL(obj_handle_t, writer), MB_PTR(const void *, keys), MB_VAL(uint64_t, stride), MB_VAL(uint64_t, count), MB_VAL(uint64_t, file))) \
-  X(WMTVideoDecoder_new) \
-  X(WMTVideoDecoder_destroy) \
-  X(WMTVideoDecoder_decode) \
-  X(WMTVideoProcessor_blt) \
   X(CacheWriter_finish) \
   D(MTLCommandBuffer_commitAndSignal, (MB_VAL(obj_handle_t, cmdbuf), MB_VAL(obj_handle_t, event), MB_VAL(uint64_t, value))) \
   D(MTL4CommandBuffer_commitAndSignal, (MB_VAL(obj_handle_t, buffer))) \
@@ -350,7 +346,11 @@
   D(MTLCommandBuffer_encodeComputePass, (MB_PTR(struct WMTComputePassInfo *, pass))) \
   D(MTL4CommandBuffer_encodeComputePass, (MB_VAL(obj_handle_t, buffer), MB_PTR(struct WMTSampleBufferAttachmentInfo *, samples), MB_PTR(const struct WMTConstMemoryPointer *, heads), MB_PTR(const uint32_t *, kinds), MB_VAL(uint32_t, count), MB_VAL(bool, segment))) \
   R(MTLCommandBuffer_encodeRenderPass, bool, (MB_VAL(obj_handle_t, buffer), MB_PTR(const struct WMTRenderPassInfo *, render), MB_PTR(struct WMTSampleBufferAttachmentInfo *, samples), MB_PTR(const struct wmtcmd_render_nop *, commands), MB_VAL(obj_handle_t, update))) \
-  R(MTL4CommandBuffer_encodeRenderPass, bool, (MB_VAL(obj_handle_t, buffer), MB_PTR(const struct WMTRenderPassInfo *, render), MB_PTR(struct WMTSampleBufferAttachmentInfo *, samples), MB_PTR(const struct wmtcmd_render_nop *, commands), MB_VAL(obj_handle_t, update)))
+  R(MTL4CommandBuffer_encodeRenderPass, bool, (MB_VAL(obj_handle_t, buffer), MB_PTR(const struct WMTRenderPassInfo *, render), MB_PTR(struct WMTSampleBufferAttachmentInfo *, samples), MB_PTR(const struct wmtcmd_render_nop *, commands), MB_VAL(obj_handle_t, update))) \
+  X(WMTVideoDecoder_new) \
+  X(WMTVideoDecoder_destroy) \
+  X(WMTVideoDecoder_decode) \
+  X(WMTVideoProcessor_blt)
 
 #define WMT_UNPAREN(...) __VA_ARGS__
 #define WMT_COMMA() ,

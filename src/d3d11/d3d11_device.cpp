@@ -402,7 +402,7 @@ public:
       depthstencil_states_(this),
       device_(device),
       d3dmt_(static_cast<ID3D11Device *>(this), mutex),
-      video_device_(static_cast<ID3D11Device *>(this), device.device().handle, &device.queue().initializer) {
+      video_device_(static_cast<ID3D11Device *>(this), device.queue().mtlCommandQueueHandle(), &device.queue().initializer) {
     if (!format_caps.Inspect(GetMTLDevice()))
       throw MTLD3DError("Invalid MTLDevice");
     texture_pool = std::make_shared<TexturePool>(
