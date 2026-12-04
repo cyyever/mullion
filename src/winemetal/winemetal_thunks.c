@@ -2373,3 +2373,48 @@ WMTBootstrapKeep(const char *name, obj_handle_t object) {
   params.name[sizeof(params.name) - 1] = '\0';
   UNIX_CALL(WMTUnixBootstrapKeep, &params);
 }
+
+WINEMETAL_API obj_handle_t
+WMTVideoDecoderCreate(obj_handle_t device, uint32_t width, uint32_t height, uint32_t codec) {
+  struct unixcall_wmtvideodecoder_new params = {
+      .device = device, .width = width, .height = height, .codec = codec, .flags = 0, .ret = 0
+  };
+  UNIX_CALL(WMTUnixVideoDecoderNew, &params);
+  return params.ret;
+}
+
+WINEMETAL_API void
+WMTVideoDecoderDestroy(obj_handle_t decoder) {
+  struct unixcall_wmtvideodecoder_destroy params = {.decoder = decoder};
+  UNIX_CALL(WMTUnixVideoDecoderDestroy, &params);
+}
+
+WINEMETAL_API int32_t
+WMTVideoDecoderDecode(
+    obj_handle_t decoder, const void *pic_params, uint32_t pic_params_size, const void *qmatrix, uint32_t qmatrix_size,
+    const void *slices, uint32_t slice_count, uint32_t slice_stride, const void *bitstream, uint32_t bitstream_size,
+    obj_handle_t dst_y_texture, obj_handle_t dst_uv_texture, uint32_t dst_slice,
+    void *out_nv12, uint32_t out_width, uint32_t out_height, uint32_t out_stride
+) {
+  struct unixcall_wmtvideodecoder_decode params = {0};
+  params.decoder = decoder;
+  params.dst_y_texture = dst_y_texture;
+  params.dst_uv_texture = dst_uv_texture;
+  WMT_MEMPTR_SET(params.pic_params, pic_params);
+  WMT_MEMPTR_SET(params.qmatrix, qmatrix);
+  WMT_MEMPTR_SET(params.slices, slices);
+  WMT_MEMPTR_SET(params.bitstream, bitstream);
+  WMT_MEMPTR_SET(params.out_nv12, out_nv12);
+  params.pic_params_size = pic_params_size;
+  params.qmatrix_size = qmatrix_size;
+  params.slice_count = slice_count;
+  params.slice_stride = slice_stride;
+  params.bitstream_size = bitstream_size;
+  params.dst_slice = dst_slice;
+  params.out_width = out_width;
+  params.out_height = out_height;
+  params.out_stride = out_stride;
+  params.ret = -1;
+  UNIX_CALL(WMTUnixVideoDecoderDecode, &params);
+  return params.ret;
+}

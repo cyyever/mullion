@@ -430,8 +430,9 @@ CreateMTLTextureDescriptorInternal(
 
   WMTTextureUsage metal_usage = WMTTextureUsageShaderRead;
 
-  if (BindFlags & ~(D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET | D3D11_BIND_DEPTH_STENCIL |
-                    D3D11_BIND_UNORDERED_ACCESS)) {
+  if ((BindFlags & ~(D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET | D3D11_BIND_DEPTH_STENCIL |
+                     D3D11_BIND_UNORDERED_ACCESS | D3D11_BIND_DECODER)) ||
+      ((BindFlags & D3D11_BIND_DECODER) && !(metal_format.Flag & MTL_DXGI_FORMAT_VIDEO_PLANAR))) {
     ERR("CreateMTLTextureDescriptorInternal: invalid bind flags");
     return E_INVALIDARG;
   } else {
@@ -458,7 +459,9 @@ CreateMTLTextureDescriptorInternal(
         metal_usage |= WMTTextureUsageShaderAtomic;
       }
     }
-    // decoder not supported: D3D11_BIND_DECODER, D3D11_BIND_VIDEO_ENCODER
+    if (BindFlags & D3D11_BIND_DECODER) {
+      metal_usage |= WMTTextureUsageShaderRead | WMTTextureUsagePixelFormatView;
+    }
   }
 
   // a copy into a staging depth stencil reads the stencil through an X32_Stencil8 view, as D3D12 does. A typeless

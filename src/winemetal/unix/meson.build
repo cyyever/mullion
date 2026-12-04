@@ -1,6 +1,7 @@
 winemetal_unix_src = [
   'winemetal_unix.c',
   'cache.c',
+  'vt_video.c',
 ]
 
 if wine_build_path != ''
@@ -23,6 +24,8 @@ winemetal_unix_ld_args = [
   '-framework', 'MetalFX', '-weak_framework', 'Foundation',
   '-weak_framework', 'CoreGraphics', '-weak_framework', 'QuartzCore',
   '-weak_framework', 'ColorSync',  '-weak_framework', 'Cocoa', '-weak_framework', 'IOKit',
+  '-weak_framework', 'VideoToolbox', '-weak_framework', 'CoreMedia', '-weak_framework', 'CoreVideo',
+  '-weak_framework', 'IOSurface',
   '-lsqlite3',
 ]
 winemetal_unix_link_depends = []
