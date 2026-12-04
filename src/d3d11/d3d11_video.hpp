@@ -27,6 +27,11 @@ inline constexpr GUID kDecoderProfileHevcVldMain = {
     0x5b11d51b, 0x2f4c, 0x4452, {0xbc, 0xc3, 0x09, 0xf2, 0xa1, 0x16, 0x0c, 0xc0}
 };
 
+/* D3D11_DECODER_PROFILE_VP9_VLD_PROFILE0: {463707f8-a1d0-4585-876d-83aa6d60b89e} */
+inline constexpr GUID kDecoderProfileVp9VldProfile0 = {
+    0x463707f8, 0xa1d0, 0x4585, {0x87, 0x6d, 0x83, 0xaa, 0x6d, 0x60, 0xb8, 0x9e}
+};
+
 /* DXVA_NoEncrypt: {1b81beD0-a0c7-11d3-b984-00c04f2e73c5} */
 inline constexpr GUID kDxvaNoEncrypt = {
     0x1b81bed0, 0xa0c7, 0x11d3, {0xb9, 0x84, 0x00, 0xc0, 0x4f, 0x2e, 0x73, 0xc5}
@@ -41,6 +46,11 @@ inline bool IsSupportedVideoDecoderProfile(const GUID &guid, uint32_t *codec_out
   if (guid == kDecoderProfileHevcVldMain) {
     if (codec_out)
       *codec_out = 1;
+    return true;
+  }
+  if (guid == kDecoderProfileVp9VldProfile0) {
+    if (codec_out)
+      *codec_out = 2;
     return true;
   }
   return false;
@@ -915,7 +925,7 @@ public:
     return S_OK;
   }
 
-  UINT STDMETHODCALLTYPE GetVideoDecoderProfileCount() final { return 2; }
+  UINT STDMETHODCALLTYPE GetVideoDecoderProfileCount() final { return 3; }
 
   HRESULT STDMETHODCALLTYPE GetVideoDecoderProfile(UINT Index, GUID *pDecoderProfile) final {
     if (!pDecoderProfile)
@@ -926,6 +936,10 @@ public:
     }
     if (Index == 1) {
       *pDecoderProfile = kDecoderProfileHevcVldMain;
+      return S_OK;
+    }
+    if (Index == 2) {
+      *pDecoderProfile = kDecoderProfileVp9VldProfile0;
       return S_OK;
     }
     return E_INVALIDARG;
