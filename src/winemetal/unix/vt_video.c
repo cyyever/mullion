@@ -610,6 +610,9 @@ struct wmt_vt_decoder {
   uint8_t *avcc_buf;
   size_t avcc_cap;
 
+  uint32_t vp9_session_w;
+  uint32_t vp9_session_h;
+
   CVPixelBufferRef last_pixel_buffer;
   OSStatus last_status;
 };
@@ -650,6 +653,64 @@ static void vt_decoder_reset_session(struct wmt_vt_decoder *dec) {
   dec->last_vps_len = 0;
   dec->last_sps_len = 0;
   dec->last_pps_len = 0;
+  dec->vp9_session_w = 0;
+  dec->vp9_session_h = 0;
+}
+
+static OSStatus vt_decoder_ensure_vp9_session(struct wmt_vt_decoder *dec, uint32_t width, uint32_t height) {
+  if (dec->session && dec->vp9_session_w == width && dec->vp9_session_h == height)
+    return noErr;
+
+  vt_decoder_reset_session(dec);
+
+  static pthread_once_t vp9_reg_once = PTHREAD_ONCE_INIT;
+  (void)vp9_reg_once;
+  VTRegisterSupplementalVideoDecoderIfAvailable(kCMVideoCodecType_VP9);
+
+  /* ISO/IEC 14496-12 vpcC fullbox (version=1, profile=0, level=41, 8-bit 4:2:0, BT.709) */
+  uint8_t vpcc[12] = {0x01, 0x00, 0x00, 0x00, 0x00, 0x29, 0x82, 0x01, 0x01, 0x01, 0x00, 0x00};
+  CFDataRef vpcc_data = CFDataCreate(kCFAllocatorDefault, vpcc, sizeof(vpcc));
+  CFMutableDictionaryRef atoms =
+      CFDictionaryCreateMutable(kCFAllocatorDefault, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+  CFDictionarySetValue(atoms, CFSTR("vpcC"), vpcc_data);
+  CFRelease(vpcc_data);
+
+  CFMutableDictionaryRef exts =
+      CFDictionaryCreateMutable(kCFAllocatorDefault, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+  CFDictionarySetValue(exts, kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms, atoms);
+  CFRelease(atoms);
+
+  OSStatus st = CMVideoFormatDescriptionCreate(
+      kCFAllocatorDefault, kCMVideoCodecType_VP9, (int32_t)width, (int32_t)height, exts, &dec->format_desc
+  );
+  CFRelease(exts);
+  if (st != noErr)
+    return st;
+
+  CFMutableDictionaryRef dst_attrs =
+      CFDictionaryCreateMutable(kCFAllocatorDefault, 2, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+  int32_t pix_fmt = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+  CFNumberRef pix_fmt_num = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &pix_fmt);
+  CFDictionarySetValue(dst_attrs, kCVPixelBufferPixelFormatTypeKey, pix_fmt_num);
+  CFRelease(pix_fmt_num);
+  CFDictionaryRef iosurface_props =
+      CFDictionaryCreate(kCFAllocatorDefault, NULL, NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+  CFDictionarySetValue(dst_attrs, kCVPixelBufferIOSurfacePropertiesKey, iosurface_props);
+  CFRelease(iosurface_props);
+
+  VTDecompressionOutputCallbackRecord cb = {.decompressionOutputCallback = vt_decode_callback,
+                                            .decompressionOutputRefCon = dec};
+  st = VTDecompressionSessionCreate(kCFAllocatorDefault, dec->format_desc, NULL, dst_attrs, &cb, &dec->session);
+  CFRelease(dst_attrs);
+  if (st != noErr) {
+    vt_decoder_reset_session(dec);
+    return st;
+  }
+
+  VTSessionSetProperty(dec->session, kVTDecompressionPropertyKey_RealTime, kCFBooleanTrue);
+  dec->vp9_session_w = width;
+  dec->vp9_session_h = height;
+  return noErr;
 }
 
 static OSStatus vt_decoder_ensure_session(
@@ -816,8 +877,8 @@ static int vt_blit_iosurface_to_metal(
 }
 
 obj_handle_t wmt_vt_video_decoder_create(obj_handle_t device, uint32_t width, uint32_t height, uint32_t codec) {
-  if (codec > 1)
-    return 0; /* 0 = H.264, 1 = HEVC */
+  if (codec > 2)
+    return 0; /* 0 = H.264, 1 = HEVC, 2 = VP9 */
   struct wmt_vt_decoder *dec = (struct wmt_vt_decoder *)calloc(1, sizeof(*dec));
   if (!dec)
     return 0;
@@ -859,8 +920,27 @@ int32_t wmt_vt_video_decoder_decode(struct unixcall_wmtvideodecoder_decode *p) {
   uint8_t sps[300];
   uint8_t pps[600];
   size_t vps_len = 0, sps_len = 0, pps_len = 0;
+  int vp9_show_frame = 1;
+  OSStatus st = noErr;
 
-  if (dec->codec == 1) {
+  if (dec->codec == 2) {
+    /* VP9 Profile 0: raw VP9 frame directly in bitstream buffer (DXVA_PicParams_VP9 header is 16 bytes prefix). */
+    if (p->pic_params_size < 16)
+      return -1;
+    const uint8_t *pp_bytes = (const uint8_t *)p->pic_params.ptr;
+    uint16_t vp9_flags = (uint16_t)pp_bytes[2] | ((uint16_t)pp_bytes[3] << 8);
+    vp9_show_frame = (vp9_flags >> 1) & 1u;
+    uint32_t vp9_w = 0, vp9_h = 0;
+    memcpy(&vp9_w, pp_bytes + 4, 4);
+    memcpy(&vp9_h, pp_bytes + 8, 4);
+    if (vp9_w == 0)
+      vp9_w = p->out_width;
+    if (vp9_h == 0)
+      vp9_h = p->out_height;
+    st = vt_decoder_ensure_vp9_session(dec, vp9_w, vp9_h);
+    if (st != noErr)
+      return (int32_t)st;
+  } else if (dec->codec == 1) {
     if (p->pic_params_size < sizeof(struct wmt_dxva_pic_params_hevc))
       return -1;
     const struct wmt_dxva_pic_params_hevc *pp = (const struct wmt_dxva_pic_params_hevc *)p->pic_params.ptr;
@@ -869,6 +949,9 @@ int32_t wmt_vt_video_decoder_decode(struct unixcall_wmtvideodecoder_decode *p) {
     pps_len = build_hevc_pps(pp, pps, sizeof(pps));
     if (vps_len == 0 || sps_len == 0 || pps_len == 0)
       return -2;
+    st = vt_decoder_ensure_session(dec, vps, vps_len, sps, sps_len, pps, pps_len);
+    if (st != noErr)
+      return (int32_t)st;
   } else {
     if (p->pic_params_size < sizeof(struct wmt_dxva_pic_params_h264))
       return -1;
@@ -887,11 +970,10 @@ int32_t wmt_vt_video_decoder_decode(struct unixcall_wmtvideodecoder_decode *p) {
     pps_len = build_h264_pps(pp, qm, profile_idc, pps, sizeof(pps));
     if (sps_len == 0 || pps_len == 0)
       return -2;
+    st = vt_decoder_ensure_session(dec, vps, vps_len, sps, sps_len, pps, pps_len);
+    if (st != noErr)
+      return (int32_t)st;
   }
-
-  OSStatus st = vt_decoder_ensure_session(dec, vps, vps_len, sps, sps_len, pps, pps_len);
-  if (st != noErr)
-    return (int32_t)st;
 
   size_t needed = (size_t)p->bitstream_size + (size_t)p->slice_count * 4u + 16u;
   if (needed > dec->avcc_cap) {
@@ -906,43 +988,58 @@ int32_t wmt_vt_video_decoder_decode(struct unixcall_wmtvideodecoder_decode *p) {
   const uint8_t *slice_base = (const uint8_t *)p->slices.ptr;
   size_t avcc_len = 0;
 
-  for (uint32_t i = 0; i < p->slice_count; i++) {
-    const struct wmt_dxva_slice_short *sl =
-        (const struct wmt_dxva_slice_short *)(slice_base + (size_t)i * p->slice_stride);
+  if (dec->codec == 2) {
+    /* VP9: copy raw frame bytes from slice[0] (or full bitstream). */
+    const struct wmt_dxva_slice_short *sl = (const struct wmt_dxva_slice_short *)slice_base;
     uint32_t off = sl->BSNALunitDataLocation;
     uint32_t len = sl->SliceBytesInBuffer;
-    if (len == 0 || off >= p->bitstream_size)
-      continue;
-    if (len > p->bitstream_size - off)
+    if (len == 0 || off >= p->bitstream_size) {
+      off = 0;
+      len = p->bitstream_size;
+    } else if (len > p->bitstream_size - off) {
       len = p->bitstream_size - off;
-
-    const uint8_t *nal = bs + off;
-    if (len >= 4 && nal[0] == 0 && nal[1] == 0 && nal[2] == 0 && nal[3] == 1) {
-      nal += 4;
-      len -= 4;
-    } else if (len >= 3 && nal[0] == 0 && nal[1] == 0 && nal[2] == 1) {
-      nal += 3;
-      len -= 3;
     }
-    if (len == 0)
-      continue;
+    memcpy(dec->avcc_buf, bs + off, len);
+    avcc_len = len;
+  } else {
+    for (uint32_t i = 0; i < p->slice_count; i++) {
+      const struct wmt_dxva_slice_short *sl =
+          (const struct wmt_dxva_slice_short *)(slice_base + (size_t)i * p->slice_stride);
+      uint32_t off = sl->BSNALunitDataLocation;
+      uint32_t len = sl->SliceBytesInBuffer;
+      if (len == 0 || off >= p->bitstream_size)
+        continue;
+      if (len > p->bitstream_size - off)
+        len = p->bitstream_size - off;
 
-    if (dec->codec == 1) {
-      uint8_t nal_type = (nal[0] >> 1) & 0x3Fu;
-      if (nal_type > 21)
+      const uint8_t *nal = bs + off;
+      if (len >= 4 && nal[0] == 0 && nal[1] == 0 && nal[2] == 0 && nal[3] == 1) {
+        nal += 4;
+        len -= 4;
+      } else if (len >= 3 && nal[0] == 0 && nal[1] == 0 && nal[2] == 1) {
+        nal += 3;
+        len -= 3;
+      }
+      if (len == 0)
         continue;
-    } else {
-      uint8_t nal_type = nal[0] & 0x1Fu;
-      if (nal_type < 1 || nal_type > 5)
-        continue;
+
+      if (dec->codec == 1) {
+        uint8_t nal_type = (nal[0] >> 1) & 0x3Fu;
+        if (nal_type > 21)
+          continue;
+      } else {
+        uint8_t nal_type = nal[0] & 0x1Fu;
+        if (nal_type < 1 || nal_type > 5)
+          continue;
+      }
+
+      dec->avcc_buf[avcc_len++] = (uint8_t)((len >> 24) & 0xFFu);
+      dec->avcc_buf[avcc_len++] = (uint8_t)((len >> 16) & 0xFFu);
+      dec->avcc_buf[avcc_len++] = (uint8_t)((len >> 8) & 0xFFu);
+      dec->avcc_buf[avcc_len++] = (uint8_t)(len & 0xFFu);
+      memcpy(dec->avcc_buf + avcc_len, nal, len);
+      avcc_len += len;
     }
-
-    dec->avcc_buf[avcc_len++] = (uint8_t)((len >> 24) & 0xFFu);
-    dec->avcc_buf[avcc_len++] = (uint8_t)((len >> 16) & 0xFFu);
-    dec->avcc_buf[avcc_len++] = (uint8_t)((len >> 8) & 0xFFu);
-    dec->avcc_buf[avcc_len++] = (uint8_t)(len & 0xFFu);
-    memcpy(dec->avcc_buf + avcc_len, nal, len);
-    avcc_len += len;
   }
 
   if (avcc_len == 0)
@@ -982,6 +1079,8 @@ int32_t wmt_vt_video_decoder_decode(struct unixcall_wmtvideodecoder_decode *p) {
     return (int32_t)st;
   }
   if (dec->last_status != noErr || !dec->last_pixel_buffer) {
+    if (dec->codec == 2 && !vp9_show_frame && dec->last_status == noErr)
+      return 0; /* Invisible VP9 alt-ref frame decoded into reference buffer only */
     OSStatus err = dec->last_status != noErr ? dec->last_status : -5;
     if (dec->last_pixel_buffer) {
       CVPixelBufferRelease(dec->last_pixel_buffer);
