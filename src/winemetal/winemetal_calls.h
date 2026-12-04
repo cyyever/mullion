@@ -342,6 +342,7 @@
   X(WMTVideoDecoder_new) \
   X(WMTVideoDecoder_destroy) \
   X(WMTVideoDecoder_decode) \
+  X(WMTVideoProcessor_blt) \
   X(CacheWriter_finish) \
   D(MTLCommandBuffer_commitAndSignal, (MB_VAL(obj_handle_t, cmdbuf), MB_VAL(obj_handle_t, event), MB_VAL(uint64_t, value))) \
   D(MTL4CommandBuffer_commitAndSignal, (MB_VAL(obj_handle_t, buffer))) \
