@@ -142,7 +142,7 @@ public:
       return S_OK;
     }
 
-    if (riid == __uuidof(ID3D11VideoContext)) {
+    if (riid == __uuidof(ID3D11VideoContext) || riid == __uuidof(ID3D11VideoContext1)) {
       *ppvObject = ref(&video_);
       return S_OK;
     }
@@ -441,7 +441,7 @@ public:
       VisibilityQueryBoundary(active_visibility_queries_-- != 0);
       active_occlusion_queries_ -= desc.Query != D3D11_QUERY_PIPELINE_STATISTICS;
       EmitST([query = Rc(query)](ArgumentEncodingContext &enc) mutable {
-        enc.endVisibilityResultQuery(std::move(query));
+        enc.endVisibilityResultQuery(query);
       });
       promote_flush = true;
       if (desc.Query == D3D11_QUERY_PIPELINE_STATISTICS)
@@ -766,7 +766,7 @@ public:
 
   // the fence calls record into the context as a draw does, under its lock (which a caller may hold already)
   HRESULT SignalEvent(WMT::SharedEvent Event, UINT64 Value) {
-    std::lock_guard<d3d11_device_mutex> lock(mutex);
+    std::scoped_lock lock(mutex);
     InvalidateCurrentPass();
     EmitOP([event = WMT::Reference<WMT::SharedEvent>(Event), Value](ArgumentEncodingContext &enc) mutable {
       enc.signalEvent(std::move(event), Value);
@@ -790,7 +790,7 @@ public:
   }
 
   HRESULT WaitEvent(WMT::SharedEvent Event, UINT64 Value, ID3D12Fence *Fence) override {
-    std::lock_guard<d3d11_device_mutex> lock(mutex);
+    std::scoped_lock lock(mutex);
     Flush();
     ctx_state.acquired_seq = cmd_queue.CurrentSeqId();
     EmitOP([event = WMT::Reference<WMT::SharedEvent>(Event), Value, fence = Com<ID3D12Fence>(Fence)](
@@ -811,7 +811,7 @@ public:
 
   HRESULT STDMETHODCALLTYPE Wait(ID3D11Fence *pFence, UINT64 Value) override {
     auto fence = static_cast<MTLD3D11Fence *>(pFence);
-    std::lock_guard<d3d11_device_mutex> lock(mutex);
+    std::scoped_lock lock(mutex);
     Flush();
     EmitOP([event = fence->event, Value](ArgumentEncodingContext &enc) mutable {
       enc.waitEvent(std::move(event), Value);

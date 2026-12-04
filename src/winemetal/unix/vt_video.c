@@ -4,6 +4,7 @@
 #import <IOSurface/IOSurface.h>
 #import <Metal/Metal.h>
 #import <VideoToolbox/VideoToolbox.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -288,7 +289,24 @@ static size_t build_h264_sps(
   } else {
     bw_put_bit(&bw, 0);
   }
-  bw_put_bit(&bw, 0);
+  /* VUI with max_num_reorder_frames = 0 so VideoToolbox emits frames immediately in DXVA decode order */
+  bw_put_bit(&bw, 1); /* vui_parameters_present_flag */
+  bw_put_bit(&bw, 0); /* aspect_ratio_info_present_flag */
+  bw_put_bit(&bw, 0); /* overscan_info_present_flag */
+  bw_put_bit(&bw, 0); /* video_signal_type_present_flag */
+  bw_put_bit(&bw, 0); /* chroma_loc_info_present_flag */
+  bw_put_bit(&bw, 0); /* timing_info_present_flag */
+  bw_put_bit(&bw, 0); /* nal_hrd_parameters_present_flag */
+  bw_put_bit(&bw, 0); /* vcl_hrd_parameters_present_flag */
+  bw_put_bit(&bw, 0); /* pic_struct_present_flag */
+  bw_put_bit(&bw, 1); /* bitstream_restriction_flag */
+  bw_put_bit(&bw, 1); /* motion_vectors_over_pic_boundaries_flag */
+  bw_put_ue(&bw, 0);  /* max_bytes_per_pic_denom */
+  bw_put_ue(&bw, 0);  /* max_bits_per_mb_denom */
+  bw_put_ue(&bw, 11); /* log2_max_mv_length_horizontal */
+  bw_put_ue(&bw, 11); /* log2_max_mv_length_vertical */
+  bw_put_ue(&bw, 0);  /* max_num_reorder_frames */
+  bw_put_ue(&bw, max_refs > 0 ? max_refs : 4); /* max_dec_frame_buffering */
   bw_put_rbsp_trailing(&bw);
 
   if (bw.overflow)
@@ -591,29 +609,27 @@ struct wmt_vt_decoder {
 
   uint8_t *avcc_buf;
   size_t avcc_cap;
-};
 
-struct vt_frame_output {
-  CVPixelBufferRef pixel_buffer;
-  OSStatus status;
+  CVPixelBufferRef last_pixel_buffer;
+  OSStatus last_status;
 };
 
 static void vt_decode_callback(
     void *decompression_output_refcon, void *source_frame_refcon, OSStatus status, VTDecodeInfoFlags info_flags,
     CVImageBufferRef image_buffer, CMTime presentation_time_stamp, CMTime presentation_duration
 ) {
-  (void)decompression_output_refcon;
+  (void)source_frame_refcon;
   (void)info_flags;
   (void)presentation_time_stamp;
   (void)presentation_duration;
-  struct vt_frame_output *out = (struct vt_frame_output *)source_frame_refcon;
-  if (!out)
+  struct wmt_vt_decoder *dec = (struct wmt_vt_decoder *)decompression_output_refcon;
+  if (!dec)
     return;
-  out->status = status;
+  dec->last_status = status;
   if (status == noErr && image_buffer) {
-    if (out->pixel_buffer)
-      CVPixelBufferRelease(out->pixel_buffer);
-    out->pixel_buffer = CVPixelBufferRetain(image_buffer);
+    if (dec->last_pixel_buffer)
+      CVPixelBufferRelease(dec->last_pixel_buffer);
+    dec->last_pixel_buffer = CVPixelBufferRetain(image_buffer);
   }
 }
 
@@ -622,6 +638,10 @@ static void vt_decoder_reset_session(struct wmt_vt_decoder *dec) {
     VTDecompressionSessionInvalidate(dec->session);
     CFRelease(dec->session);
     dec->session = NULL;
+  }
+  if (dec->last_pixel_buffer) {
+    CVPixelBufferRelease(dec->last_pixel_buffer);
+    dec->last_pixel_buffer = NULL;
   }
   if (dec->format_desc) {
     CFRelease(dec->format_desc);
@@ -681,7 +701,7 @@ static OSStatus vt_decoder_ensure_session(
   CFRelease(iosurface_props);
 
   VTDecompressionOutputCallbackRecord cb = {.decompressionOutputCallback = vt_decode_callback,
-                                            .decompressionOutputRefCon = NULL};
+                                            .decompressionOutputRefCon = dec};
 
   st = VTDecompressionSessionCreate(
       kCFAllocatorDefault, dec->format_desc, decoder_spec, dst_attrs, &cb, &dec->session
@@ -944,23 +964,34 @@ int32_t wmt_vt_video_decoder_decode(struct unixcall_wmtvideodecoder_decode *p) {
   if (st != noErr)
     return (int32_t)st;
 
-  struct vt_frame_output frame_out = {.pixel_buffer = NULL, .status = noErr};
+  if (dec->last_pixel_buffer) {
+    CVPixelBufferRelease(dec->last_pixel_buffer);
+    dec->last_pixel_buffer = NULL;
+  }
+  dec->last_status = noErr;
+
   VTDecodeInfoFlags info_flags = 0;
-  st = VTDecompressionSessionDecodeFrame(dec->session, sample_buf, 0, &frame_out, &info_flags);
+  st = VTDecompressionSessionDecodeFrame(dec->session, sample_buf, 0, NULL, &info_flags);
   CFRelease(sample_buf);
 
   if (st != noErr) {
-    if (frame_out.pixel_buffer)
-      CVPixelBufferRelease(frame_out.pixel_buffer);
+    if (dec->last_pixel_buffer) {
+      CVPixelBufferRelease(dec->last_pixel_buffer);
+      dec->last_pixel_buffer = NULL;
+    }
     return (int32_t)st;
   }
-  if (frame_out.status != noErr || !frame_out.pixel_buffer) {
-    if (frame_out.pixel_buffer)
-      CVPixelBufferRelease(frame_out.pixel_buffer);
-    return frame_out.status != noErr ? (int32_t)frame_out.status : -5;
+  if (dec->last_status != noErr || !dec->last_pixel_buffer) {
+    OSStatus err = dec->last_status != noErr ? dec->last_status : -5;
+    if (dec->last_pixel_buffer) {
+      CVPixelBufferRelease(dec->last_pixel_buffer);
+      dec->last_pixel_buffer = NULL;
+    }
+    return (int32_t)err;
   }
 
-  CVPixelBufferRef pb = frame_out.pixel_buffer;
+  CVPixelBufferRef pb = dec->last_pixel_buffer;
+  dec->last_pixel_buffer = NULL;
 
   /* Fast path: zero-copy IOSurface -> MTLTexture GPU blit directly into Mullion's Metal textures. */
   if (p->dst_y_texture && p->dst_uv_texture &&
@@ -1008,4 +1039,291 @@ int32_t wmt_vt_video_decoder_decode(struct unixcall_wmtvideodecoder_decode *p) {
   CVPixelBufferUnlockBaseAddress(pb, kCVPixelBufferLock_ReadOnly);
   CVPixelBufferRelease(pb);
   return 0;
+}
+
+/* ============================================================================
+ * GPU VideoProcessorBlt (NV12 -> RGB / NV12 -> NV12 / RGB -> RGB) via Metal
+ * ============================================================================ */
+
+struct vp_uniforms {
+  float uv_offset[2];
+  float uv_scale[2];
+  uint32_t flags; /* bit 0: bt709 (else bt601), bit 1: full_range (else studio) */
+  uint32_t pad[3];
+};
+
+static const char *const kVideoProcessorMSL =
+    "#include <metal_stdlib>\n"
+    "using namespace metal;\n"
+    "struct VPUniforms { float2 uv_offset; float2 uv_scale; uint flags; uint3 pad; };\n"
+    "struct V2F { float4 pos [[position]]; float2 uv; };\n"
+    "vertex V2F vp_vs(uint vid [[vertex_id]], constant VPUniforms &u [[buffer(0)]]) {\n"
+    "  float2 p = float2((vid == 1) ? 3.0f : -1.0f, (vid == 2) ? -3.0f : 1.0f);\n"
+    "  float2 tc = float2((p.x + 1.0f) * 0.5f, (1.0f - p.y) * 0.5f);\n"
+    "  V2F o; o.pos = float4(p, 0.0f, 1.0f); o.uv = u.uv_offset + tc * u.uv_scale; return o;\n"
+    "}\n"
+    "fragment float4 vp_nv12_fs(V2F in [[stage_in]],\n"
+    "                           texture2d<float> texY [[texture(0)]],\n"
+    "                           texture2d<float> texUV [[texture(1)]],\n"
+    "                           constant VPUniforms &u [[buffer(0)]]) {\n"
+    "  constexpr sampler s(filter::linear, address::clamp_to_edge);\n"
+    "  float y = texY.sample(s, in.uv).r;\n"
+    "  float2 uv = texUV.sample(s, in.uv).rg;\n"
+    "  bool bt709 = (u.flags & 1u) != 0u;\n"
+    "  bool full_range = (u.flags & 2u) != 0u;\n"
+    "  float Y = full_range ? y : (y - 16.0f / 255.0f) * (255.0f / 219.0f);\n"
+    "  float Cb = full_range ? (uv.x - 0.5f) : (uv.x - 128.0f / 255.0f) * (255.0f / 224.0f);\n"
+    "  float Cr = full_range ? (uv.y - 0.5f) : (uv.y - 128.0f / 255.0f) * (255.0f / 224.0f);\n"
+    "  float3 rgb;\n"
+    "  if (bt709) {\n"
+    "    rgb = float3(Y + 1.5748f * Cr, Y - 0.187324f * Cb - 0.468124f * Cr, Y + 1.8556f * Cb);\n"
+    "  } else {\n"
+    "    rgb = float3(Y + 1.402f * Cr, Y - 0.344136f * Cb - 0.714136f * Cr, Y + 1.772f * Cb);\n"
+    "  }\n"
+    "  return float4(clamp(rgb, 0.0f, 1.0f), 1.0f);\n"
+    "}\n"
+    "fragment float4 vp_rgb_fs(V2F in [[stage_in]],\n"
+    "                          texture2d<float> texSrc [[texture(0)]]) {\n"
+    "  constexpr sampler s(filter::linear, address::clamp_to_edge);\n"
+    "  return texSrc.sample(s, in.uv);\n"
+    "}\n";
+
+#define VP_PSO_CACHE_MAX 16
+
+struct vp_pso_entry {
+  id<MTLDevice> device;
+  MTLPixelFormat format;
+  int is_nv12;
+  id<MTLRenderPipelineState> pso;
+};
+
+static pthread_mutex_t g_vp_mutex = PTHREAD_MUTEX_INITIALIZER;
+static id<MTLDevice> g_vp_device = nil;
+static id<MTLCommandQueue> g_vp_queue = nil;
+static id<MTLLibrary> g_vp_lib = nil;
+static struct vp_pso_entry g_vp_cache[VP_PSO_CACHE_MAX];
+static int g_vp_cache_count = 0;
+
+static id<MTLRenderPipelineState> vp_get_pipeline(id<MTLDevice> device, MTLPixelFormat format, int is_nv12) {
+  pthread_mutex_lock(&g_vp_mutex);
+  if (g_vp_device != device) {
+    for (int i = 0; i < g_vp_cache_count; i++)
+      [g_vp_cache[i].pso release];
+    g_vp_cache_count = 0;
+    [g_vp_lib release];
+    g_vp_lib = nil;
+    [g_vp_queue release];
+    g_vp_queue = nil;
+    g_vp_device = device;
+  }
+
+  for (int i = 0; i < g_vp_cache_count; i++) {
+    if (g_vp_cache[i].format == format && g_vp_cache[i].is_nv12 == is_nv12) {
+      id<MTLRenderPipelineState> pso = [g_vp_cache[i].pso retain];
+      pthread_mutex_unlock(&g_vp_mutex);
+      return pso;
+    }
+  }
+
+  if (!g_vp_lib) {
+    NSError *err = nil;
+    NSString *src = [NSString stringWithUTF8String:kVideoProcessorMSL];
+    g_vp_lib = [device newLibraryWithSource:src options:nil error:&err];
+    if (!g_vp_lib) {
+      pthread_mutex_unlock(&g_vp_mutex);
+      return nil;
+    }
+  }
+
+  id<MTLFunction> vs = [g_vp_lib newFunctionWithName:@"vp_vs"];
+  id<MTLFunction> fs = [g_vp_lib newFunctionWithName:(is_nv12 ? @"vp_nv12_fs" : @"vp_rgb_fs")];
+  if (!vs || !fs) {
+    [vs release];
+    [fs release];
+    pthread_mutex_unlock(&g_vp_mutex);
+    return nil;
+  }
+
+  MTLRenderPipelineDescriptor *desc = [[MTLRenderPipelineDescriptor alloc] init];
+  desc.vertexFunction = vs;
+  desc.fragmentFunction = fs;
+  desc.colorAttachments[0].pixelFormat = format;
+
+  NSError *err = nil;
+  id<MTLRenderPipelineState> pso = [device newRenderPipelineStateWithDescriptor:desc error:&err];
+  [desc release];
+  [vs release];
+  [fs release];
+
+  if (pso && g_vp_cache_count < VP_PSO_CACHE_MAX) {
+    g_vp_cache[g_vp_cache_count].device = device;
+    g_vp_cache[g_vp_cache_count].format = format;
+    g_vp_cache[g_vp_cache_count].is_nv12 = is_nv12;
+    g_vp_cache[g_vp_cache_count].pso = [pso retain];
+    g_vp_cache_count++;
+  }
+  pthread_mutex_unlock(&g_vp_mutex);
+  return pso;
+}
+
+static id<MTLCommandQueue> vp_get_queue(id<MTLDevice> device) {
+  pthread_mutex_lock(&g_vp_mutex);
+  if (g_vp_device != device || !g_vp_queue) {
+    if (g_vp_device != device) {
+      for (int i = 0; i < g_vp_cache_count; i++)
+        [g_vp_cache[i].pso release];
+      g_vp_cache_count = 0;
+      [g_vp_lib release];
+      g_vp_lib = nil;
+      g_vp_device = device;
+    }
+    [g_vp_queue release];
+    g_vp_queue = [device newCommandQueue];
+  }
+  id<MTLCommandQueue> q = [g_vp_queue retain];
+  pthread_mutex_unlock(&g_vp_mutex);
+  return q;
+}
+
+static id<MTLTexture> vp_make_2d_view(id<MTLTexture> tex, uint32_t slice) {
+  if (!tex)
+    return nil;
+  if (tex.textureType == MTLTextureType2D && slice == 0)
+    return [tex retain];
+  if (slice >= tex.arrayLength)
+    return nil;
+  return [tex newTextureViewWithPixelFormat:tex.pixelFormat
+                                textureType:MTLTextureType2D
+                                     levels:NSMakeRange(0, 1)
+                                     slices:NSMakeRange(slice, 1)];
+}
+
+int32_t wmt_vt_video_processor_blt(struct unixcall_wmtvideoprocessor_blt *p) {
+  if (!p || !p->device || !p->src_y_texture || !p->dst_y_texture)
+    return -1;
+
+  @autoreleasepool {
+    id<MTLDevice> device = (id<MTLDevice>)(uintptr_t)p->device;
+    id<MTLTexture> srcY = (id<MTLTexture>)(uintptr_t)p->src_y_texture;
+    id<MTLTexture> srcUV = p->src_uv_texture ? (id<MTLTexture>)(uintptr_t)p->src_uv_texture : nil;
+    id<MTLTexture> dstY = (id<MTLTexture>)(uintptr_t)p->dst_y_texture;
+    id<MTLTexture> dstUV = p->dst_uv_texture ? (id<MTLTexture>)(uintptr_t)p->dst_uv_texture : nil;
+
+    uint32_t src_w = p->src_w ? p->src_w : (uint32_t)srcY.width;
+    uint32_t src_h = p->src_h ? p->src_h : (uint32_t)srcY.height;
+    uint32_t dst_w = p->dst_w ? p->dst_w : (uint32_t)dstY.width;
+    uint32_t dst_h = p->dst_h ? p->dst_h : (uint32_t)dstY.height;
+
+    if (p->src_x + src_w > srcY.width)
+      src_w = (uint32_t)srcY.width > p->src_x ? (uint32_t)srcY.width - p->src_x : 0;
+    if (p->src_y + src_h > srcY.height)
+      src_h = (uint32_t)srcY.height > p->src_y ? (uint32_t)srcY.height - p->src_y : 0;
+    if (p->dst_x + dst_w > dstY.width)
+      dst_w = (uint32_t)dstY.width > p->dst_x ? (uint32_t)dstY.width - p->dst_x : 0;
+    if (p->dst_y + dst_h > dstY.height)
+      dst_h = (uint32_t)dstY.height > p->dst_y ? (uint32_t)dstY.height - p->dst_y : 0;
+    if (src_w == 0 || src_h == 0 || dst_w == 0 || dst_h == 0)
+      return -2;
+
+    id<MTLCommandQueue> queue = vp_get_queue(device);
+    if (!queue)
+      return -3;
+
+    /* Fast path: NV12 -> NV12 (same size) or same-format RGB -> RGB (same size) via direct GPU blit. */
+    if (((srcUV && dstUV) || (!srcUV && !dstUV && srcY.pixelFormat == dstY.pixelFormat)) && src_w == dst_w &&
+        src_h == dst_h) {
+      id<MTLCommandBuffer> cmdBuf = [queue commandBuffer];
+      id<MTLBlitCommandEncoder> blit = [cmdBuf blitCommandEncoder];
+      [blit copyFromTexture:srcY
+                sourceSlice:p->src_slice
+                sourceLevel:0
+               sourceOrigin:MTLOriginMake(p->src_x, p->src_y, 0)
+                 sourceSize:MTLSizeMake(src_w, src_h, 1)
+                  toTexture:dstY
+           destinationSlice:p->dst_slice
+           destinationLevel:0
+          destinationOrigin:MTLOriginMake(p->dst_x, p->dst_y, 0)];
+      if (srcUV && dstUV) {
+        uint32_t uv_w = src_w / 2u;
+        uint32_t uv_h = src_h / 2u;
+        if (uv_w > 0 && uv_h > 0) {
+          [blit copyFromTexture:srcUV
+                    sourceSlice:p->src_slice
+                    sourceLevel:0
+                   sourceOrigin:MTLOriginMake(p->src_x / 2u, p->src_y / 2u, 0)
+                     sourceSize:MTLSizeMake(uv_w, uv_h, 1)
+                      toTexture:dstUV
+               destinationSlice:p->dst_slice
+               destinationLevel:0
+              destinationOrigin:MTLOriginMake(p->dst_x / 2u, p->dst_y / 2u, 0)];
+        }
+      }
+      [blit endEncoding];
+      [cmdBuf commit];
+      [cmdBuf waitUntilCompleted];
+      [queue release];
+      return 0;
+    }
+
+    /* Render pass path: NV12 -> RGB or scaled RGB -> RGB. */
+    if (dstUV) {
+      [queue release];
+      return -4;
+    }
+
+    int is_nv12 = (srcUV != nil) ? 1 : 0;
+    id<MTLRenderPipelineState> pso = vp_get_pipeline(device, dstY.pixelFormat, is_nv12);
+    if (!pso) {
+      [queue release];
+      return -5;
+    }
+
+    id<MTLTexture> srcYView = vp_make_2d_view(srcY, p->src_slice);
+    id<MTLTexture> srcUVView = is_nv12 ? vp_make_2d_view(srcUV, p->src_slice) : nil;
+    id<MTLTexture> dstView = vp_make_2d_view(dstY, p->dst_slice);
+    if (!srcYView || (is_nv12 && !srcUVView) || !dstView) {
+      [srcYView release];
+      [srcUVView release];
+      [dstView release];
+      [pso release];
+      [queue release];
+      return -6;
+    }
+
+    MTLRenderPassDescriptor *rpd = [MTLRenderPassDescriptor renderPassDescriptor];
+    rpd.colorAttachments[0].texture = dstView;
+    rpd.colorAttachments[0].loadAction =
+        (p->dst_x == 0 && p->dst_y == 0 && dst_w == dstY.width && dst_h == dstY.height) ? MTLLoadActionDontCare
+                                                                                        : MTLLoadActionLoad;
+    rpd.colorAttachments[0].storeAction = MTLStoreActionStore;
+
+    struct vp_uniforms u = {
+        .uv_offset = {(float)p->src_x / (float)srcY.width, (float)p->src_y / (float)srcY.height},
+        .uv_scale = {(float)src_w / (float)srcY.width, (float)src_h / (float)srcY.height},
+        .flags = p->flags,
+        .pad = {0, 0, 0},
+    };
+
+    id<MTLCommandBuffer> cmdBuf = [queue commandBuffer];
+    id<MTLRenderCommandEncoder> enc = [cmdBuf renderCommandEncoderWithDescriptor:rpd];
+    [enc setRenderPipelineState:pso];
+    MTLViewport vp = {(double)p->dst_x, (double)p->dst_y, (double)dst_w, (double)dst_h, 0.0, 1.0};
+    [enc setViewport:vp];
+    [enc setVertexBytes:&u length:sizeof(u) atIndex:0];
+    [enc setFragmentBytes:&u length:sizeof(u) atIndex:0];
+    [enc setFragmentTexture:srcYView atIndex:0];
+    if (is_nv12)
+      [enc setFragmentTexture:srcUVView atIndex:1];
+    [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    [enc endEncoding];
+    [cmdBuf commit];
+    [cmdBuf waitUntilCompleted];
+
+    [srcYView release];
+    [srcUVView release];
+    [dstView release];
+    [pso release];
+    [queue release];
+    return 0;
+  }
 }

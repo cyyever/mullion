@@ -1631,8 +1631,8 @@ public:
       return S_OK;
     }
 
-    if (riid == __uuidof(ID3D11VideoDevice)) {
-      *ppvObject = ref_and_cast<ID3D11VideoDevice>(&d3d11_device_.video_device_);
+    if (riid == __uuidof(ID3D11VideoDevice) || riid == __uuidof(ID3D11VideoDevice1)) {
+      *ppvObject = ref_and_cast<ID3D11VideoDevice1>(&d3d11_device_.video_device_);
       return S_OK;
     }
 
