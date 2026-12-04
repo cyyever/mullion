@@ -227,6 +227,8 @@ public:
   void Shutdown();
   void Drain();
 
+  obj_handle_t mtlCommandQueueHandle() const { return commandQueue.handle; }
+
   void WaitSharedEvent(WMT::SharedEvent event, uint64_t value) {
     while (event.signaledValue() < value) {
       if (stopped.load(std::memory_order_acquire) || draining_.load(std::memory_order_acquire)) {
