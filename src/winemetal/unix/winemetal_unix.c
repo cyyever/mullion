@@ -147,16 +147,22 @@ CREATES(_MTLDevice_newCommandQueue)(void *obj) {
   return STATUS_SUCCESS;
 }
 
+extern void wmt_vt_encode_pending_wait(id<MTLCommandQueue> queue, id<MTLCommandBuffer> cmdbuf);
+
 static NTSTATUS
 _MTLCommandQueue_commandBuffer(void *obj) {
   struct unixcall_generic_obj_obj_ret *params = obj;
+  id<MTLCommandQueue> queue = (id<MTLCommandQueue>)params->handle;
+  id<MTLCommandBuffer> cmdbuf;
   if (__atomic_load_n(&encoder_errors, __ATOMIC_RELAXED)) {
     MTLCommandBufferDescriptor *descriptor = [[[MTLCommandBufferDescriptor alloc] init] autorelease];
     descriptor.errorOptions = MTLCommandBufferErrorOptionEncoderExecutionStatus;
-    params->ret = (obj_handle_t)[(id<MTLCommandQueue>)params->handle commandBufferWithDescriptor:descriptor];
-    return STATUS_SUCCESS;
+    cmdbuf = [queue commandBufferWithDescriptor:descriptor];
+  } else {
+    cmdbuf = [queue commandBuffer];
   }
-  params->ret = (obj_handle_t)[(id<MTLCommandQueue>)params->handle commandBuffer];
+  wmt_vt_encode_pending_wait(queue, cmdbuf);
+  params->ret = (obj_handle_t)cmdbuf;
   return STATUS_SUCCESS;
 }
 

@@ -4,6 +4,7 @@
 #import <IOSurface/IOSurface.h>
 #import <Metal/Metal.h>
 #import <VideoToolbox/VideoToolbox.h>
+#include <dispatch/dispatch.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -592,10 +593,11 @@ static size_t build_hevc_pps(const struct wmt_dxva_pic_params_hevc *pp, uint8_t 
 struct wmt_vt_decoder {
   uint32_t width;
   uint32_t height;
-  uint32_t codec; /* 0 = H.264, 1 = HEVC */
+  uint32_t codec; /* 0 = H.264, 1 = HEVC, 2 = VP9 */
 
   id<MTLDevice> mtl_device;
   id<MTLCommandQueue> mtl_queue;
+  dispatch_semaphore_t inflight_sem;
 
   CMVideoFormatDescriptionRef format_desc;
   VTDecompressionSessionRef session;
@@ -789,6 +791,85 @@ static OSStatus vt_decoder_ensure_session(
   return noErr;
 }
 
+#define VT_MAX_INFLIGHT_BLITS 4
+
+static int vt_sync_mode(void) {
+  static int cached = -1;
+  if (cached < 0) {
+    const char *env = getenv("MULLION_VT_SYNC");
+    cached = (env && env[0] == '1') ? 1 : 0;
+  }
+  return cached;
+}
+
+static void vt_resolve_device_and_queue(obj_handle_t handle, id<MTLDevice> *out_dev, id<MTLCommandQueue> *out_queue) {
+  *out_dev = nil;
+  *out_queue = nil;
+  if (!handle)
+    return;
+  id obj = (id)(uintptr_t)handle;
+  if ([obj conformsToProtocol:@protocol(MTLCommandQueue)]) {
+    id<MTLCommandQueue> q = (id<MTLCommandQueue>)obj;
+    *out_queue = [q retain];
+    *out_dev = [[q device] retain];
+  } else {
+    id<MTLDevice> d = (id<MTLDevice>)obj;
+    *out_dev = [d retain];
+    *out_queue = [d newCommandQueue];
+  }
+}
+
+static pthread_mutex_t g_vt_sync_mutex = PTHREAD_MUTEX_INITIALIZER;
+static id<MTLDevice> g_vt_sync_device = nil;
+static id<MTLCommandQueue> g_vt_sync_queue = nil;
+static id<MTLEvent> g_vt_sync_event = nil;
+static uint64_t g_vt_sync_seq_next = 0;
+static uint64_t g_vt_sync_seq_committed = 0;
+
+static uint64_t vt_sync_begin(id<MTLDevice> dev, id<MTLCommandQueue> queue, id<MTLCommandBuffer> cmdBuf) {
+  pthread_mutex_lock(&g_vt_sync_mutex);
+  if (!g_vt_sync_event || g_vt_sync_device != dev) {
+    [g_vt_sync_event release];
+    g_vt_sync_event = [dev newEvent];
+    g_vt_sync_device = dev;
+    g_vt_sync_seq_next = 0;
+    __atomic_store_n(&g_vt_sync_seq_committed, 0, __ATOMIC_RELEASE);
+  }
+  g_vt_sync_queue = queue;
+  uint64_t committed = __atomic_load_n(&g_vt_sync_seq_committed, __ATOMIC_ACQUIRE);
+  if (g_vt_sync_event && committed > 0)
+    [cmdBuf encodeWaitForEvent:g_vt_sync_event value:committed];
+  uint64_t next = ++g_vt_sync_seq_next;
+  pthread_mutex_unlock(&g_vt_sync_mutex);
+  return next;
+}
+
+static void vt_sync_encode_signal(id<MTLCommandBuffer> cmdBuf, uint64_t next) {
+  pthread_mutex_lock(&g_vt_sync_mutex);
+  if (g_vt_sync_event)
+    [cmdBuf encodeSignalEvent:g_vt_sync_event value:next];
+  pthread_mutex_unlock(&g_vt_sync_mutex);
+}
+
+static void vt_sync_mark_committed(uint64_t next) {
+  pthread_mutex_lock(&g_vt_sync_mutex);
+  uint64_t cur = __atomic_load_n(&g_vt_sync_seq_committed, __ATOMIC_RELAXED);
+  if (next > cur)
+    __atomic_store_n(&g_vt_sync_seq_committed, next, __ATOMIC_RELEASE);
+  pthread_mutex_unlock(&g_vt_sync_mutex);
+}
+
+void wmt_vt_encode_pending_wait(id<MTLCommandQueue> queue, id<MTLCommandBuffer> cmdbuf) {
+  uint64_t committed = __atomic_load_n(&g_vt_sync_seq_committed, __ATOMIC_ACQUIRE);
+  if (!committed)
+    return;
+  pthread_mutex_lock(&g_vt_sync_mutex);
+  committed = __atomic_load_n(&g_vt_sync_seq_committed, __ATOMIC_ACQUIRE);
+  if (g_vt_sync_event && g_vt_sync_queue == queue && committed > 0)
+    [cmdbuf encodeWaitForEvent:g_vt_sync_event value:committed];
+  pthread_mutex_unlock(&g_vt_sync_mutex);
+}
+
 /* Zero-copy IOSurface -> MTLTexture GPU blit directly into Mullion's Y and UV Metal textures. */
 static int vt_blit_iosurface_to_metal(
     struct wmt_vt_decoder *dec, CVPixelBufferRef pb, obj_handle_t dst_y_handle, obj_handle_t dst_uv_handle,
@@ -847,6 +928,7 @@ static int vt_blit_iosurface_to_metal(
       copyUVH = dstUV.height;
 
     id<MTLCommandBuffer> cmdBuf = [dec->mtl_queue commandBuffer];
+    uint64_t sync_seq = vt_sync_begin(dec->mtl_device, dec->mtl_queue, cmdBuf);
     id<MTLBlitCommandEncoder> blit = [cmdBuf blitCommandEncoder];
     [blit copyFromTexture:srcY
               sourceSlice:0
@@ -867,8 +949,23 @@ static int vt_blit_iosurface_to_metal(
          destinationLevel:0
         destinationOrigin:MTLOriginMake(0, 0, 0)];
     [blit endEncoding];
-    [cmdBuf commit];
-    [cmdBuf waitUntilCompleted];
+    vt_sync_encode_signal(cmdBuf, sync_seq);
+    if (vt_sync_mode() || !dec->inflight_sem) {
+      [cmdBuf commit];
+      vt_sync_mark_committed(sync_seq);
+      [cmdBuf waitUntilCompleted];
+    } else {
+      dispatch_semaphore_t sem = dec->inflight_sem;
+      dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+      CVPixelBufferRetain(pb);
+      [cmdBuf addCompletedHandler:^(id<MTLCommandBuffer> _cmd) {
+        (void)_cmd;
+        CVPixelBufferRelease(pb);
+        dispatch_semaphore_signal(sem);
+      }];
+      [cmdBuf commit];
+      vt_sync_mark_committed(sync_seq);
+    }
 
     [srcY release];
     [srcUV release];
@@ -885,10 +982,10 @@ obj_handle_t wmt_vt_video_decoder_create(obj_handle_t device, uint32_t width, ui
   dec->width = width;
   dec->height = height;
   dec->codec = codec;
+  dec->inflight_sem = dispatch_semaphore_create(VT_MAX_INFLIGHT_BLITS);
   if (device) {
     @autoreleasepool {
-      dec->mtl_device = [(id<MTLDevice>)(uintptr_t)device retain];
-      dec->mtl_queue = [dec->mtl_device newCommandQueue];
+      vt_resolve_device_and_queue(device, &dec->mtl_device, &dec->mtl_queue);
     }
   }
   return (obj_handle_t)(uintptr_t)dec;
@@ -898,6 +995,14 @@ void wmt_vt_video_decoder_destroy(obj_handle_t handle) {
   struct wmt_vt_decoder *dec = (struct wmt_vt_decoder *)(uintptr_t)handle;
   if (!dec)
     return;
+  if (dec->inflight_sem) {
+    for (int i = 0; i < VT_MAX_INFLIGHT_BLITS; i++)
+      dispatch_semaphore_wait(dec->inflight_sem, DISPATCH_TIME_FOREVER);
+    for (int i = 0; i < VT_MAX_INFLIGHT_BLITS; i++)
+      dispatch_semaphore_signal(dec->inflight_sem);
+    dispatch_release(dec->inflight_sem);
+    dec->inflight_sem = NULL;
+  }
   vt_decoder_reset_session(dec);
   @autoreleasepool {
     [dec->mtl_queue release];
@@ -1297,12 +1402,53 @@ static id<MTLTexture> vp_make_2d_view(id<MTLTexture> tex, uint32_t slice) {
                                      slices:NSMakeRange(slice, 1)];
 }
 
+static dispatch_semaphore_t vp_get_inflight_sem(void) {
+  static dispatch_once_t once;
+  static dispatch_semaphore_t sem = NULL;
+  dispatch_once(&once, ^{
+    sem = dispatch_semaphore_create(VT_MAX_INFLIGHT_BLITS);
+  });
+  return sem;
+}
+
+static void vp_commit_cmdbuf(id<MTLCommandBuffer> cmdBuf, uint64_t sync_seq) {
+  vt_sync_encode_signal(cmdBuf, sync_seq);
+  if (vt_sync_mode()) {
+    [cmdBuf commit];
+    vt_sync_mark_committed(sync_seq);
+    [cmdBuf waitUntilCompleted];
+    return;
+  }
+  dispatch_semaphore_t sem = vp_get_inflight_sem();
+  dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+  [cmdBuf addCompletedHandler:^(id<MTLCommandBuffer> _cmd) {
+    (void)_cmd;
+    dispatch_semaphore_signal(sem);
+  }];
+  [cmdBuf commit];
+  vt_sync_mark_committed(sync_seq);
+}
+
 int32_t wmt_vt_video_processor_blt(struct unixcall_wmtvideoprocessor_blt *p) {
   if (!p || !p->device || !p->src_y_texture || !p->dst_y_texture)
     return -1;
 
   @autoreleasepool {
-    id<MTLDevice> device = (id<MTLDevice>)(uintptr_t)p->device;
+    id obj = (id)(uintptr_t)p->device;
+    id<MTLDevice> device = nil;
+    id<MTLCommandQueue> queue = nil;
+    if ([obj conformsToProtocol:@protocol(MTLCommandQueue)]) {
+      queue = [(id<MTLCommandQueue>)obj retain];
+      device = [queue device];
+    } else {
+      device = (id<MTLDevice>)obj;
+      queue = vp_get_queue(device);
+    }
+    if (!device || !queue) {
+      [queue release];
+      return -3;
+    }
+
     id<MTLTexture> srcY = (id<MTLTexture>)(uintptr_t)p->src_y_texture;
     id<MTLTexture> srcUV = p->src_uv_texture ? (id<MTLTexture>)(uintptr_t)p->src_uv_texture : nil;
     id<MTLTexture> dstY = (id<MTLTexture>)(uintptr_t)p->dst_y_texture;
@@ -1321,17 +1467,16 @@ int32_t wmt_vt_video_processor_blt(struct unixcall_wmtvideoprocessor_blt *p) {
       dst_w = (uint32_t)dstY.width > p->dst_x ? (uint32_t)dstY.width - p->dst_x : 0;
     if (p->dst_y + dst_h > dstY.height)
       dst_h = (uint32_t)dstY.height > p->dst_y ? (uint32_t)dstY.height - p->dst_y : 0;
-    if (src_w == 0 || src_h == 0 || dst_w == 0 || dst_h == 0)
+    if (src_w == 0 || src_h == 0 || dst_w == 0 || dst_h == 0) {
+      [queue release];
       return -2;
-
-    id<MTLCommandQueue> queue = vp_get_queue(device);
-    if (!queue)
-      return -3;
+    }
 
     /* Fast path: NV12 -> NV12 (same size) or same-format RGB -> RGB (same size) via direct GPU blit. */
     if (((srcUV && dstUV) || (!srcUV && !dstUV && srcY.pixelFormat == dstY.pixelFormat)) && src_w == dst_w &&
         src_h == dst_h) {
       id<MTLCommandBuffer> cmdBuf = [queue commandBuffer];
+      uint64_t sync_seq = vt_sync_begin(device, queue, cmdBuf);
       id<MTLBlitCommandEncoder> blit = [cmdBuf blitCommandEncoder];
       [blit copyFromTexture:srcY
                 sourceSlice:p->src_slice
@@ -1358,8 +1503,7 @@ int32_t wmt_vt_video_processor_blt(struct unixcall_wmtvideoprocessor_blt *p) {
         }
       }
       [blit endEncoding];
-      [cmdBuf commit];
-      [cmdBuf waitUntilCompleted];
+      vp_commit_cmdbuf(cmdBuf, sync_seq);
       [queue release];
       return 0;
     }
@@ -1404,6 +1548,7 @@ int32_t wmt_vt_video_processor_blt(struct unixcall_wmtvideoprocessor_blt *p) {
     };
 
     id<MTLCommandBuffer> cmdBuf = [queue commandBuffer];
+    uint64_t sync_seq = vt_sync_begin(device, queue, cmdBuf);
     id<MTLRenderCommandEncoder> enc = [cmdBuf renderCommandEncoderWithDescriptor:rpd];
     [enc setRenderPipelineState:pso];
     MTLViewport vp = {(double)p->dst_x, (double)p->dst_y, (double)dst_w, (double)dst_h, 0.0, 1.0};
@@ -1415,8 +1560,7 @@ int32_t wmt_vt_video_processor_blt(struct unixcall_wmtvideoprocessor_blt *p) {
       [enc setFragmentTexture:srcUVView atIndex:1];
     [enc drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
     [enc endEncoding];
-    [cmdBuf commit];
-    [cmdBuf waitUntilCompleted];
+    vp_commit_cmdbuf(cmdBuf, sync_seq);
 
     [srcYView release];
     [srcUVView release];
