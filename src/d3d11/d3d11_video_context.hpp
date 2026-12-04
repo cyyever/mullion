@@ -1,6 +1,7 @@
 #pragma once
 
 #include "d3d11_4.h"
+#include "d3d11_video.hpp"
 #include "log/log.hpp"
 
 namespace mullion {
@@ -31,32 +32,43 @@ public:
 
   HRESULT STDMETHODCALLTYPE
   GetDecoderBuffer(ID3D11VideoDecoder *decoder, D3D11_VIDEO_DECODER_BUFFER_TYPE type, UINT *buffer_size, void **buffer) final {
-    WARN("D3D11VideoContext::GetDecoderBuffer: video is not implemented");
-    return E_NOTIMPL;
+    auto *dec = static_cast<D3D11VideoDecoder *>(decoder);
+    if (!dec)
+      return E_INVALIDARG;
+    return dec->GetBuffer(type, buffer_size, buffer);
   }
 
   HRESULT STDMETHODCALLTYPE
   ReleaseDecoderBuffer(ID3D11VideoDecoder *decoder, D3D11_VIDEO_DECODER_BUFFER_TYPE type) final {
-    WARN("D3D11VideoContext::ReleaseDecoderBuffer: video is not implemented");
-    return E_NOTIMPL;
+    (void)type;
+    return decoder ? S_OK : E_INVALIDARG;
   }
 
   HRESULT STDMETHODCALLTYPE
   DecoderBeginFrame(ID3D11VideoDecoder *decoder, ID3D11VideoDecoderOutputView *view, UINT key_size, const void *key) final {
-    WARN("D3D11VideoContext::DecoderBeginFrame: video is not implemented");
-    return E_NOTIMPL;
+    (void)key_size;
+    (void)key;
+    auto *dec = static_cast<D3D11VideoDecoder *>(decoder);
+    auto *out_view = static_cast<D3D11VideoDecoderOutputView *>(view);
+    if (!dec || !out_view)
+      return E_INVALIDARG;
+    return dec->BeginFrame(out_view);
   }
 
   HRESULT STDMETHODCALLTYPE
   DecoderEndFrame(ID3D11VideoDecoder *decoder) final {
-    WARN("D3D11VideoContext::DecoderEndFrame: video is not implemented");
-    return E_NOTIMPL;
+    auto *dec = static_cast<D3D11VideoDecoder *>(decoder);
+    if (!dec)
+      return E_INVALIDARG;
+    return dec->EndFrame(context_);
   }
 
   HRESULT STDMETHODCALLTYPE
   SubmitDecoderBuffers(ID3D11VideoDecoder *decoder, UINT buffers_count, const D3D11_VIDEO_DECODER_BUFFER_DESC *buffer_desc) final {
-    WARN("D3D11VideoContext::SubmitDecoderBuffers: video is not implemented");
-    return E_NOTIMPL;
+    auto *dec = static_cast<D3D11VideoDecoder *>(decoder);
+    if (!dec)
+      return E_INVALIDARG;
+    return dec->SubmitBuffers(buffers_count, buffer_desc);
   }
 
   HRESULT STDMETHODCALLTYPE
