@@ -98,6 +98,13 @@ public:
   }
 };
 
+#ifndef EVENT_OBJECT_CLOAKED
+#define EVENT_OBJECT_CLOAKED 0x8017
+#endif
+#ifndef EVENT_OBJECT_UNCLOAKED
+#define EVENT_OBJECT_UNCLOAKED 0x8018
+#endif
+
 // status notifications belong to the process, as the windows whose status they report.
 // occlusion is a window's minimization (DXGI_STATUS_OCCLUDED from Present); stereo never changes, as no output has
 // it, and the adapter set never changes: Apple silicon has one GPU, so a registration is only its cookie.
@@ -111,6 +118,7 @@ class StatusNotifications {
   inline static std::unordered_map<DWORD, Target> occlusion_, stereo_;
   inline static DWORD cookie_ = 0;
   inline static HWINEVENTHOOK hook_ = nullptr;
+  inline static HWINEVENTHOOK cloak_hook_ = nullptr;
 
   static void CALLBACK
   changed(HWINEVENTHOOK, DWORD, HWND, LONG object, LONG, DWORD, DWORD) {
@@ -156,6 +164,8 @@ public:
                               GetCurrentProcessId(), 0, WINEVENT_INCONTEXT);
       if (!hook_)
         return HRESULT_FROM_WIN32(GetLastError());
+      cloak_hook_ = SetWinEventHook(EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED, module, changed,
+                                    GetCurrentProcessId(), 0, WINEVENT_INCONTEXT);
     }
     *cookie = ++cookie_;
     targets.emplace(*cookie, target);
@@ -166,9 +176,15 @@ public:
   remove(bool occlusion, DWORD cookie) {
     std::scoped_lock lock(mutex_);
     (occlusion ? occlusion_ : stereo_).erase(cookie);
-    if (occlusion && occlusion_.empty() && hook_) {
-      UnhookWinEvent(hook_);
-      hook_ = nullptr;
+    if (occlusion && occlusion_.empty()) {
+      if (hook_) {
+        UnhookWinEvent(hook_);
+        hook_ = nullptr;
+      }
+      if (cloak_hook_) {
+        UnhookWinEvent(cloak_hook_);
+        cloak_hook_ = nullptr;
+      }
     }
   }
 

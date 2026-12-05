@@ -2376,8 +2376,10 @@ struct macdrv_functions_t {
 
 @implementation MullionMetalHost
 - (instancetype)init {
-  if ((self = [super init]))
+  if ((self = [super init])) {
+    has_placement = false;
     WMTOcclusionStateInit(&occlusion);
+  }
   return self;
 }
 
