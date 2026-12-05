@@ -127,12 +127,12 @@ xcrun = find_program('xcrun')
 
 metalir_generator = generator(xcrun,
   output    : [ '@BASENAME@.air'],
-  arguments : [ '-toolchain', 'Metal', '-sdk', 'macosx', 'metal', '-o', '@OUTPUT@', '-c', '@INPUT@', '-std=metal4.0', '--target=air64-apple-macos27.2', '@EXTRA_ARGS@'],
+  arguments : [ '-sdk', 'macosx', 'metal', '-o', '@OUTPUT@', '-c', '@INPUT@', '-std=metal4.0', '--target=air64-apple-macos27.2', '@EXTRA_ARGS@'],
 )
 
 metallib_generator = generator(xcrun,
   output    : [ '@BASENAME@.metallib'],
-  arguments : [ '-toolchain', 'Metal', '-sdk', 'macosx', 'metallib', '-o', '@OUTPUT@', '@INPUT@'],
+  arguments : [ '-sdk', 'macosx', 'metallib', '-o', '@OUTPUT@', '@INPUT@'],
 )
 
 xxd = find_program('xxd')
