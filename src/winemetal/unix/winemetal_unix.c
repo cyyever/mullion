@@ -3636,18 +3636,29 @@ DisplayReconfigCallback(CGDirectDisplayID display, CGDisplayChangeSummaryFlags f
 }
 
 static void
+DisplayProfileChangeCallback(
+    CFNotificationCenterRef center, void *observer, CFNotificationName name, const void *object, CFDictionaryRef info
+) {
+  (void)center;
+  (void)observer;
+  (void)name;
+  (void)object;
+  (void)info;
+  WMTDisplayCacheInvalidate(&g_display_cache);
+}
+
+static void
 EnsureDisplayCacheInitialized(void) {
   dispatch_once(&g_display_cache_once, ^{
     WMTDisplayCacheInit(&g_display_cache);
     CGDisplayRegisterReconfigurationCallback(DisplayReconfigCallback, NULL);
+    if (kColorSyncDisplayDeviceProfilesNotification) {
+      CFNotificationCenterAddObserver(
+          CFNotificationCenterGetDistributedCenter(), &g_display_cache, DisplayProfileChangeCallback,
+          kColorSyncDisplayDeviceProfilesNotification, NULL, CFNotificationSuspensionBehaviorDeliverImmediately
+      );
+    }
   });
-}
-
-static uint64_t
-MonotonicNowNs(void) {
-  struct timespec ts;
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
 }
 
 static NTSTATUS
@@ -3726,18 +3737,18 @@ GetChromaticity_xy(ColorSyncProfileRef profile, CFStringRef tag, float *out_x, f
 }
 
 bool
-GetDisplayColorGamut(ColorSyncProfileRef profile, struct WMTDisplayDescription *desc_out) {
+GetDisplayColorGamut(ColorSyncProfileRef profile, struct WMTDisplayCachedProperties *props_out) {
   return GetChromaticity_xy(
-             profile, kColorSyncSigMediaWhitePointTag, &desc_out->white_points[0], &desc_out->white_points[1]
+             profile, kColorSyncSigMediaWhitePointTag, &props_out->white_points[0], &props_out->white_points[1]
          ) &&
          GetChromaticity_xy(
-             profile, kColorSyncSigRedColorantTag, &desc_out->red_primaries[0], &desc_out->red_primaries[1]
+             profile, kColorSyncSigRedColorantTag, &props_out->red_primaries[0], &props_out->red_primaries[1]
          ) &&
          GetChromaticity_xy(
-             profile, kColorSyncSigGreenColorantTag, &desc_out->green_primaries[0], &desc_out->green_primaries[1]
+             profile, kColorSyncSigGreenColorantTag, &props_out->green_primaries[0], &props_out->green_primaries[1]
          ) &&
          GetChromaticity_xy(
-             profile, kColorSyncSigBlueColorantTag, &desc_out->blue_primaries[0], &desc_out->blue_primaries[1]
+             profile, kColorSyncSigBlueColorantTag, &props_out->blue_primaries[0], &props_out->blue_primaries[1]
          );
 }
 
@@ -3759,41 +3770,45 @@ _WMTGetDisplayDescription(void *obj) {
   struct WMTDisplayDescription *desc_out = params->arg.ptr;
 
   EnsureDisplayCacheInitialized();
-  uint64_t now_ns = MonotonicNowNs();
+  struct WMTDisplayCachedProperties props = {0};
   uint64_t observed_gen = 0;
-  if (WMTDisplayCacheLookup(&g_display_cache, display_id, now_ns, WMT_DISPLAY_CACHE_TTL_NS, desc_out, &observed_gen))
-    return STATUS_SUCCESS;
-
-  struct WMTDisplayDescription fresh = {0};
-  @autoreleasepool {
+  if (!WMTDisplayCacheLookup(&g_display_cache, display_id, &props, &observed_gen)) {
     CGDisplayModeRef mode = CGDisplayCopyDisplayMode(display_id);
-    fresh.refresh_rate = mode ? CGDisplayModeGetRefreshRate(mode) : 0;
+    props.refresh_rate = mode ? CGDisplayModeGetRefreshRate(mode) : 0;
     CGDisplayModeRelease(mode);
     ColorSyncProfileRef profile = ColorSyncProfileCreateWithDisplayID(display_id);
-    if (!profile || !GetDisplayColorGamut(profile, &fresh)) {
+    if (!profile || !GetDisplayColorGamut(profile, &props)) {
       ColorSyncProfileRef fallback = ColorSyncProfileCreateWithName(kColorSyncGenericRGBProfile);
       if (fallback) {
-        GetDisplayColorGamut(fallback, &fresh);
+        GetDisplayColorGamut(fallback, &props);
         CFRelease(fallback);
       }
     }
     if (profile)
       CFRelease(profile);
+    WMTDisplayCacheStore(&g_display_cache, display_id, observed_gen, &props);
+  }
+
+  memcpy(desc_out->red_primaries, props.red_primaries, sizeof(props.red_primaries));
+  memcpy(desc_out->green_primaries, props.green_primaries, sizeof(props.green_primaries));
+  memcpy(desc_out->blue_primaries, props.blue_primaries, sizeof(props.blue_primaries));
+  memcpy(desc_out->white_points, props.white_points, sizeof(props.white_points));
+  desc_out->refresh_rate = props.refresh_rate;
+
+  @autoreleasepool {
     NSScreen *screen = GetNSScreenForDisplayID(display_id);
     if (screen) {
-      fresh.maximum_edr_color_component_value = [screen maximumExtendedDynamicRangeColorComponentValue];
-      fresh.maximum_reference_edr_color_component_value =
+      desc_out->maximum_edr_color_component_value = [screen maximumExtendedDynamicRangeColorComponentValue];
+      desc_out->maximum_reference_edr_color_component_value =
           [screen maximumReferenceExtendedDynamicRangeColorComponentValue];
-      fresh.maximum_potential_edr_color_component_value =
+      desc_out->maximum_potential_edr_color_component_value =
           [screen maximumPotentialExtendedDynamicRangeColorComponentValue];
     } else {
-      fresh.maximum_edr_color_component_value = 1.0;
-      fresh.maximum_reference_edr_color_component_value = 0.0;
-      fresh.maximum_potential_edr_color_component_value = 1.0;
+      desc_out->maximum_edr_color_component_value = 1.0;
+      desc_out->maximum_reference_edr_color_component_value = 0.0;
+      desc_out->maximum_potential_edr_color_component_value = 1.0;
     }
   }
-  WMTDisplayCacheStore(&g_display_cache, display_id, observed_gen, MonotonicNowNs(), &fresh);
-  *desc_out = fresh;
   return STATUS_SUCCESS;
 }
 

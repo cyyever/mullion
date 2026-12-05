@@ -927,6 +927,12 @@ public:
         std::max(preferred_max_frame_rate ? SyncInterval * 1.0 / preferred_max_frame_rate
                                           : PacedDuration(SyncInterval / init_refresh_rate_),
                  preferred_max_frame_rate ? 1.0 / preferred_max_frame_rate : 0);
+    uint32_t occluded_wait_ms = 0;
+    if (window_occluded) {
+      if (screen_refresh_rate_ < 0)
+        screen_refresh_rate_ = Presenter::screenRefreshRate(wsi::getWindowMonitor(hWnd) == wsi::getDefaultMonitor());
+      occluded_wait_ms = occludedPresentIntervalMs(screen_refresh_rate_ > 0 ? screen_refresh_rate_ : init_refresh_rate_);
+    }
 
     auto &cmd_queue = device_->GetMullionDevice().queue();
     auto chunk = cmd_queue.CurrentChunk();
@@ -1007,7 +1013,7 @@ public:
 
     cmd_queue.PresentBoundary();
     if (window_occluded) {
-      waitWindowVisible(hWnd, native_view_, kOccludedPresentIntervalMs);
+      waitWindowVisible(hWnd, native_view_, occluded_wait_ms);
     } else {
       // Pace on the game's Present() thread after PresentBoundary() so the
       // CommandChunk queue drains instead of backing up input-to-display latency.

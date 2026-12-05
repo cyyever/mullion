@@ -1049,8 +1049,14 @@ public:
 
     presentation_count_ += 1;
     current_buffer_ = (current_buffer_ + 1) % backbuffers_.size();
-    if (window_occluded)
-      waitWindowVisible(hWnd, native_view_, kOccludedPresentIntervalMs);
+    if (window_occluded) {
+      if (screen_refresh_rate_ < 0)
+        screen_refresh_rate_ = Presenter::screenRefreshRate(wsi::getWindowMonitor(hWnd) == wsi::getDefaultMonitor());
+      waitWindowVisible(
+          hWnd, native_view_,
+          occludedPresentIntervalMs(screen_refresh_rate_ > 0 ? screen_refresh_rate_ : init_refresh_rate_)
+      );
+    }
     if (began) {
       diag::Write(diag::Line("span", "present", "", GetCurrentThreadId(), began, diag::Now() - began));
       diag::LatencyPresented(present_semaphore_);

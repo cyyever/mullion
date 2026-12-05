@@ -2,6 +2,8 @@
 
 #include "Metal.hpp"
 #include "winemetal.h"
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <windows.h>
 
@@ -65,7 +67,12 @@ private:
   bool follows_ = false;
 };
 
-inline constexpr uint32_t kOccludedPresentIntervalMs = 500;
+inline uint32_t
+occludedPresentIntervalMs(double refresh_rate_hz) {
+  if (!(refresh_rate_hz >= 1.0 && refresh_rate_hz <= 1000.0))
+    return 16;
+  return std::clamp<uint32_t>(static_cast<uint32_t>(std::lround(1000.0 / refresh_rate_hz)), 1u, 100u);
+}
 
 inline bool
 isWindowPropOccluded(HWND hWindow) {
@@ -86,15 +93,17 @@ isWindowOccluded(HWND hWindow, WMT::Object view, bool minimized) {
 
 inline void
 waitWindowVisible(HWND hWindow, WMT::Object view, uint32_t timeout_ms) {
-  if (WMT::IsMetalViewOccluded(view)) {
+  if (view && WMT::IsMetalViewOccluded(view)) {
     WMT::WaitMetalViewVisible(view, timeout_ms);
     return;
   }
-  for (uint32_t waited = 0; waited < timeout_ms; waited += 16) {
+  for (uint32_t waited = 0; waited < timeout_ms;) {
     bool occluded = view ? WMT::IsMetalViewOccluded(view) : isWindowPropOccluded(hWindow);
     if ((!hWindow || !IsIconic(hWindow)) && !occluded)
       break;
-    Sleep(16);
+    uint32_t step = std::min<uint32_t>(timeout_ms - waited, 4);
+    Sleep(step);
+    waited += step;
   }
 }
 
