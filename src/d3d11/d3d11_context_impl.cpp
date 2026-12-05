@@ -3547,10 +3547,19 @@ public:
 
   void
   UnbindResource(ID3D11Resource *pResource) override {
-    std::lock_guard<mutex_t> lock(mutex);
-    for (auto &rtv : state_.OutputMerger.RTVs)
-      if (rtv && rtv->resource_.ptr() == pResource)
+    std::scoped_lock lock(mutex);
+    bool unbound_om = false;
+    for (auto &rtv : state_.OutputMerger.RTVs) {
+      if (rtv && rtv->resource_.ptr() == pResource) {
         rtv = nullptr;
+        unbound_om = true;
+      }
+    }
+    if (unbound_om)
+      InvalidateCurrentPass();
+    std::erase_if(state_.DeferredRTVs, [&](const auto &v) { return !v || v->resource_.ptr() == pResource; });
+    std::erase_if(state_.DeferredDSVs, [&](const auto &v) { return !v || v->resource_.ptr() == pResource; });
+    std::erase_if(state_.DeferredSRVs, [&](const auto &v) { return !v || v->resource_.ptr() == pResource; });
     auto unbind = [&]<PipelineStage Stage>(auto &uavs) {
       for (const auto &[slot, bound] : uavs) {
         if (bound.View->resource_.ptr() == pResource && uavs.unbind(slot))
@@ -3563,7 +3572,7 @@ public:
 
   void
   UnbindSampler(ID3D11SamplerState *pSampler) override {
-    std::lock_guard<mutex_t> lock(mutex);
+    std::scoped_lock lock(mutex);
     auto unbind = [&]<PipelineStage Stage>() {
       auto &samplers = state_.ShaderStages[Stage].Samplers;
       for (const auto &[slot, bound] : samplers) {
@@ -3581,12 +3590,18 @@ public:
 
   void
   UnbindShaderResourceView(ID3D11ShaderResourceView *pSRV) override {
-    std::lock_guard<mutex_t> lock(mutex);
+    std::scoped_lock lock(mutex);
     auto unbind = [&]<PipelineStage Stage>() {
       auto &srvs = state_.ShaderStages[Stage].SRVs;
       for (const auto &[slot, bound] : srvs) {
-        if (bound.RawPointer == pSRV && srvs.unbind(slot))
-          EmitST([=](ArgumentEncodingContext &enc) { enc.bindBuffer<Stage>(slot, {}, 0, {}); });
+        if (bound.RawPointer == pSRV) {
+          Com<D3D11ShaderResourceView, false> deferred = bound.SRV;
+          if (srvs.unbind(slot)) {
+            if (deferred)
+              state_.DeferredSRVs.push_back(std::move(deferred));
+            EmitST([=](ArgumentEncodingContext &enc) { enc.bindBuffer<Stage>(slot, {}, 0, {}); });
+          }
+        }
       }
     };
     unbind.template operator()<PipelineStage::Vertex>();
@@ -3599,17 +3614,25 @@ public:
 
   void
   UnbindRenderTargetView(ID3D11RenderTargetView *pRTV) override {
-    std::lock_guard<mutex_t> lock(mutex);
-    for (auto &rtv : state_.OutputMerger.RTVs)
-      if (rtv.ptr() == pRTV)
-        rtv = nullptr;
+    std::scoped_lock lock(mutex);
+    bool unbound = false;
+    for (auto &rtv : state_.OutputMerger.RTVs) {
+      if (rtv.ptr() == pRTV) {
+        state_.DeferredRTVs.push_back(std::move(rtv));
+        unbound = true;
+      }
+    }
+    if (unbound)
+      InvalidateCurrentPass();
   }
 
   void
   UnbindDepthStencilView(ID3D11DepthStencilView *pDSV) override {
-    std::lock_guard<mutex_t> lock(mutex);
-    if (state_.OutputMerger.DSV.ptr() == pDSV)
-      state_.OutputMerger.DSV = nullptr;
+    std::scoped_lock lock(mutex);
+    if (state_.OutputMerger.DSV.ptr() == pDSV) {
+      state_.DeferredDSVs.push_back(std::move(state_.OutputMerger.DSV));
+      InvalidateCurrentPass();
+    }
   }
 
   void
@@ -6876,6 +6899,12 @@ public:
 
   void ResetD3D11ContextState() {
     state_ = {};
+  }
+
+  void DrainDeferredViews() {
+    state_.DeferredRTVs.clear();
+    state_.DeferredDSVs.clear();
+    state_.DeferredSRVs.clear();
   }
 
 protected:

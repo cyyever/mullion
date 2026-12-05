@@ -9,6 +9,7 @@
 #include "wsi_window.hpp"
 #include "Metal.hpp"
 #include "mullion_format.hpp"
+#include <memory>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -51,7 +52,24 @@ public:
   }
 };
 
-class MTLDXGIFactory;
+struct WindowAssociationFlags {
+  mullion::mutex mutex;
+  std::unordered_map<HWND, UINT> flags;
+
+  void set(HWND window, UINT value) {
+    std::scoped_lock lock(mutex);
+    if (window)
+      flags[window] = value;
+    else
+      flags.clear();
+  }
+
+  UINT get(HWND window) {
+    std::scoped_lock lock(mutex);
+    auto it = flags.find(window);
+    return it != flags.end() ? it->second : 0;
+  }
+};
 
 // tracks window swap chains for Alt+Enter fullscreen toggling without modifying GWLP_WNDPROC.
 class SwapChainWindowHook final : public ComObjectWithInitialRef<IUnknown> {
@@ -64,7 +82,7 @@ class SwapChainWindowHook final : public ComObjectWithInitialRef<IUnknown> {
     uint32_t refs = 0;
   };
   struct Entry {
-    MTLDXGIFactory *factory;
+    std::shared_ptr<WindowAssociationFlags> window_flags;
     IDXGISwapChain *swapchain;
   };
   inline static mullion::mutex mutex_;
@@ -76,12 +94,14 @@ class SwapChainWindowHook final : public ComObjectWithInitialRef<IUnknown> {
 
   HWND window_;
   DWORD thread_id_;
-  Com<MTLDXGIFactory> factory_;
   IDXGISwapChain *swapchain_;
   Com<FlipWindow> flip_window_;
 
 public:
-  SwapChainWindowHook(HWND window, MTLDXGIFactory *factory, IDXGISwapChain *swapchain, Com<FlipWindow> flip_window);
+  SwapChainWindowHook(
+      HWND window, std::shared_ptr<WindowAssociationFlags> window_flags, IDXGISwapChain *swapchain,
+      Com<FlipWindow> flip_window
+  );
   ~SwapChainWindowHook() override;
 
   HRESULT STDMETHODCALLTYPE
@@ -367,7 +387,7 @@ public:
       if (hWnd) {
         Com<IMTLDXGISwapChain> owned;
         auto hook = Com<SwapChainWindowHook>::transfer(
-            new SwapChainWindowHook(hWnd, this, chain.ptr(), std::move(window))
+            new SwapChainWindowHook(hWnd, window_flags_, chain.ptr(), std::move(window))
         );
         if (FAILED(hr = chain->QueryInterface(IID_PPV_ARGS(&owned))) ||
             FAILED(hr = owned->SetWindowReservation(hook.ptr())))
@@ -468,18 +488,12 @@ public:
                                                   UINT Flags) final {
     if ((Flags & ~DXGI_MWA_VALID) || (WindowHandle && !wsi::isWindow(WindowHandle)))
       return FAIL(DXGI_ERROR_INVALID_CALL);
-    std::scoped_lock lock(window_flags_mutex_);
-    if (WindowHandle)
-      window_flags_[WindowHandle] = Flags;
-    else
-      window_flags_.clear();
+    window_flags_->set(WindowHandle, Flags);
     return S_OK;
   }
 
   UINT GetWindowAssociationFlags(HWND WindowHandle) {
-    std::scoped_lock lock(window_flags_mutex_);
-    auto it = window_flags_.find(WindowHandle);
-    return it != window_flags_.end() ? it->second : 0;
+    return window_flags_->get(WindowHandle);
   }
 
   BOOL STDMETHODCALLTYPE IsCurrent() final { return TRUE; }
@@ -544,7 +558,7 @@ public:
     switch (Feature) {
     case DXGI_FEATURE_PRESENT_ALLOW_TEARING: {
       if (!pFeatureSupportData || FeatureSupportDataSize != sizeof(BOOL))
-        return FAIL(E_INVALIDARG);
+        return FAIL(DXGI_ERROR_INVALID_CALL);
 
       auto info = static_cast<BOOL *>(pFeatureSupportData);
       *info = TRUE;
@@ -576,17 +590,17 @@ public:
 private:
   UINT flags_;
   bool extended_;
-  mullion::mutex window_flags_mutex_;
-  std::unordered_map<HWND, UINT> window_flags_;
+  std::shared_ptr<WindowAssociationFlags> window_flags_ = std::make_shared<WindowAssociationFlags>();
 };
 
 SwapChainWindowHook::SwapChainWindowHook(
-    HWND window, MTLDXGIFactory *factory, IDXGISwapChain *swapchain, Com<FlipWindow> flip_window
+    HWND window, std::shared_ptr<WindowAssociationFlags> window_flags, IDXGISwapChain *swapchain,
+    Com<FlipWindow> flip_window
 )
-    : window_(window), thread_id_(GetWindowThreadProcessId(window, nullptr)), factory_(factory),
-      swapchain_(swapchain), flip_window_(std::move(flip_window)) {
+    : window_(window), thread_id_(GetWindowThreadProcessId(window, nullptr)), swapchain_(swapchain),
+      flip_window_(std::move(flip_window)) {
   std::scoped_lock lock(mutex_);
-  windows_[window_].emplace_back(factory_.ptr(), swapchain_);
+  windows_[window_].emplace_back(std::move(window_flags), swapchain_);
   if (thread_id_) {
     auto &th = hooks_[thread_id_];
     if (!th.refs++)
@@ -621,7 +635,7 @@ SwapChainWindowHook::GetMsgProc(int code, WPARAM wparam, LPARAM lparam) {
         std::scoped_lock lock(mutex_);
         if (auto it = windows_.find(msg->hwnd); it != windows_.end() && !it->second.empty()) {
           auto &entry = it->second.back();
-          UINT flags = entry.factory->GetWindowAssociationFlags(msg->hwnd);
+          UINT flags = entry.window_flags->get(msg->hwnd);
           if (!(flags & (DXGI_MWA_NO_WINDOW_CHANGES | DXGI_MWA_NO_ALT_ENTER)))
             target = entry.swapchain;
         }

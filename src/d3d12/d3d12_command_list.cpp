@@ -4301,8 +4301,11 @@ public:
 
   void STDMETHODCALLTYPE
   BeginQuery(ID3D12QueryHeap *pHeap, D3D12_QUERY_TYPE Type, UINT Index) override {
-    if (!pHeap)
+    if (!pHeap) {
+      if (SUCCEEDED(recording_error_))
+        recording_error_ = E_INVALIDARG;
       return;
+    }
     // a bundle's query is the calling list's: it counts that list's draws, the bundle's among them
     if (Bundled() &&
         Record([=, heap = Com<ID3D12QueryHeap>(pHeap)](auto *l) { l->BeginQuery(heap.ptr(), Type, Index); }))
@@ -4348,8 +4351,11 @@ public:
 
   void STDMETHODCALLTYPE
   EndQuery(ID3D12QueryHeap *pHeap, D3D12_QUERY_TYPE Type, UINT Index) override {
-    if (!pHeap)
+    if (!pHeap) {
+      if (SUCCEEDED(recording_error_))
+        recording_error_ = E_INVALIDARG;
       return;
+    }
     if (Bundled() && Record([=, heap = Com<ID3D12QueryHeap>(pHeap)](auto *l) { l->EndQuery(heap.ptr(), Type, Index); }))
       return;
     OrderingPoint();
@@ -4432,8 +4438,11 @@ public:
       ID3D12QueryHeap *pHeap, D3D12_QUERY_TYPE Type, UINT StartIndex, UINT QueryCount, ID3D12Resource *pDstBuffer,
       UINT64 AlignedDstBufferOffset
   ) override {
-    if (!pHeap || !pDstBuffer)
+    if (!pHeap || !pDstBuffer) {
+      if (SUCCEEDED(recording_error_))
+        recording_error_ = E_INVALIDARG;
       return;
+    }
     OrderingPoint();
     auto heap = static_cast<MTLD3D12QueryHeap *>(pHeap);
     auto resource = static_cast<MTLD3D12Resource *>(pDstBuffer);

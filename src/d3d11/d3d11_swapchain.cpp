@@ -915,9 +915,25 @@ public:
               backbuffers_[0].ptr(), eye, to.left, to.top, 0, backbuffers_.back().ptr(), eye, &box
           );
       }
+    auto rotate_backbuffers = [&](CommandChunk *chunk) {
+      if (backbuffers_.size() > 1) {
+        std::vector<Rc<Texture>> textures(backbuffers_.size());
+        for (UINT i = 0; i < textures.size(); i++)
+          textures[i] = backbuffers_[i]->texture();
+        chunk->emitcc([textures = std::move(textures), retired_views = std::vector<TextureViewRef>{}]
+                      (ArgumentEncodingContext &) mutable {
+          Rc<TextureAllocation> allocation = textures[0]->current();
+          for (UINT i = 1; i < textures.size(); i++)
+            textures[i - 1]->rename(Rc<TextureAllocation>(textures[i]->current()), retired_views);
+          textures.back()->rename(std::move(allocation), retired_views);
+        });
+      }
+    };
     device_context_->PrepareFlush();
     if (hr == DXGI_STATUS_OCCLUDED) {
-      // flush commands without presenting
+      // flush commands without presenting, still rotating sequential backbuffers
+      if (!(PresentFlags & DXGI_PRESENT_DO_NOT_SEQUENCE))
+        rotate_backbuffers(device_->GetMullionDevice().queue().CurrentChunk());
       device_context_->Commit();
       return hr;
     }
@@ -994,18 +1010,7 @@ public:
     if (!(PresentFlags & DXGI_PRESENT_DO_NOT_SEQUENCE)) {
       if (desc_.SwapEffect >= DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL)
         device_context_->UnbindResource(backbuffers_[0].ptr());
-      if (backbuffers_.size() > 1) {
-        std::vector<Rc<Texture>> textures(backbuffers_.size());
-        for (UINT i = 0; i < textures.size(); i++)
-          textures[i] = backbuffers_[i]->texture();
-        chunk->emitcc([textures = std::move(textures), retired_views = std::vector<TextureViewRef>{}]
-                      (ArgumentEncodingContext &) mutable {
-          Rc<TextureAllocation> allocation = textures[0]->current();
-          for (UINT i = 1; i < textures.size(); i++)
-            textures[i - 1]->rename(Rc<TextureAllocation>(textures[i]->current()), retired_views);
-          textures.back()->rename(std::move(allocation), retired_views);
-        });
-      }
+      rotate_backbuffers(chunk);
     }
     device_context_->Commit();
 
