@@ -77,7 +77,11 @@ isWindowPropOccluded(HWND hWindow) {
 
 inline bool
 isWindowOccluded(HWND hWindow, WMT::Object view, bool minimized) {
-  return minimized || WMT::IsMetalViewOccluded(view) || isWindowPropOccluded(hWindow);
+  if (minimized)
+    return true;
+  if (view)
+    return WMT::IsMetalViewOccluded(view);
+  return isWindowPropOccluded(hWindow);
 }
 
 inline void
@@ -87,7 +91,8 @@ waitWindowVisible(HWND hWindow, WMT::Object view, uint32_t timeout_ms) {
     return;
   }
   for (uint32_t waited = 0; waited < timeout_ms; waited += 16) {
-    if ((!hWindow || !IsIconic(hWindow)) && !isWindowPropOccluded(hWindow))
+    bool occluded = view ? WMT::IsMetalViewOccluded(view) : isWindowPropOccluded(hWindow);
+    if ((!hWindow || !IsIconic(hWindow)) && !occluded)
       break;
     Sleep(16);
   }

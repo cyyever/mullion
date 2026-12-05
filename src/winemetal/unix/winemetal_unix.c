@@ -21,6 +21,7 @@
 #include "../winemetal_thunks.h"
 #include "../airconv_thunks.h"
 #include "mullion_placement.h"
+#include "display_cache.h"
 
 typedef int NTSTATUS;
 #define STATUS_SUCCESS 0
@@ -2634,6 +2635,8 @@ struct macdrv_functions_t {
 @public
   CAMetalLayer *layer;
   NSView *view;
+  macdrv_metal_view macdrv_metal;
+  bool is_macdrv_view;
   NSWindow *observed_window;
   id occlusion_observer;
   struct WMTWindowPlacement last_placement;
@@ -2648,6 +2651,8 @@ struct macdrv_functions_t {
 @implementation MullionMetalHost
 - (instancetype)init {
   if ((self = [super init])) {
+    macdrv_metal = NULL;
+    is_macdrv_view = false;
     has_placement = false;
     atomic_init(&occluded, false);
     atomic_init(&released, false);
@@ -2693,14 +2698,38 @@ MullionApplyPlacement(MullionMetalHost *host, NSWindow *window, struct WMTWindow
 
 static void
 MullionUpdateOcclusion(MullionMetalHost *host, NSWindow *window) {
+  if (atomic_load_explicit(&host->released, memory_order_acquire))
+    return;
   bool is_occluded = window && !(window.occlusionState & NSWindowOcclusionStateVisible);
   bool prev = atomic_exchange_explicit(&host->occluded, is_occluded, memory_order_acq_rel);
-  if (!is_occluded && host->has_placement && window)
+  if (!is_occluded && !host->is_macdrv_view && host->has_placement && window)
     MullionApplyPlacement(host, window, host->last_placement);
   if (prev && !is_occluded) {
     pthread_mutex_lock(&host->wake_mutex);
     pthread_cond_broadcast(&host->wake_cond);
     pthread_mutex_unlock(&host->wake_mutex);
+  }
+}
+
+static void
+MullionAttachOcclusionObserver(MullionMetalHost *host, NSWindow *window) {
+  if (!window || atomic_load_explicit(&host->released, memory_order_acquire))
+    return;
+  if (host->observed_window != window) {
+    if (host->occlusion_observer) {
+      [[NSNotificationCenter defaultCenter] removeObserver:host->occlusion_observer];
+      host->occlusion_observer = nil;
+    }
+    host->observed_window = window;
+    MullionMetalHost *unretained_host = host;
+    host->occlusion_observer = [[NSNotificationCenter defaultCenter]
+        addObserverForName:NSWindowDidChangeOcclusionStateNotification
+                    object:window
+                     queue:nil
+                usingBlock:^(NSNotification *note) {
+                  MullionUpdateOcclusion(unretained_host, (NSWindow *)note.object);
+                }];
+    MullionUpdateOcclusion(host, window);
   }
 }
 
@@ -2713,22 +2742,7 @@ MullionPlace(MullionMetalHost *host, struct WMTWindowPlacement placement) {
         (uint32_t)(uintptr_t)((void *(*)(id, SEL))objc_msgSend)(window, @selector(hwnd)) != (uint32_t)placement.top_level)
       continue;
     MullionApplyPlacement(host, window, placement);
-    if (host->observed_window != window) {
-      if (host->occlusion_observer) {
-        [[NSNotificationCenter defaultCenter] removeObserver:host->occlusion_observer];
-        host->occlusion_observer = nil;
-      }
-      host->observed_window = window;
-      MullionMetalHost *unretained_host = host;
-      host->occlusion_observer = [[NSNotificationCenter defaultCenter]
-          addObserverForName:NSWindowDidChangeOcclusionStateNotification
-                      object:window
-                       queue:nil
-                  usingBlock:^(NSNotification *note) {
-                    MullionUpdateOcclusion(unretained_host, (NSWindow *)note.object);
-                  }];
-      MullionUpdateOcclusion(host, window);
-    }
+    MullionAttachOcclusionObserver(host, window);
     return;
   }
   NSLog(@"winemetal: no window to present %#llx in", placement.top_level);
@@ -2761,9 +2775,22 @@ _CreateMetalViewFromHWND(void *obj) {
     struct macdrv_win_data *win_data = pfn_get_win_data((HWND)params->hwnd);
     macdrv_metal_view view =
         pfn_macdrv_view_create_metal_view(win_data->client_cocoa_view, (macdrv_metal_device)params->device);
-    params->ret_view = (obj_handle_t)view;
     if (view) {
+      MullionMetalHost *host = [[MullionMetalHost alloc] init];
+      host->macdrv_metal = view;
+      host->is_macdrv_view = true;
+      params->ret_view = (obj_handle_t)host;
       params->ret_layer = (obj_handle_t)pfn_macdrv_view_get_metal_layer(view);
+      MullionMetalHost *retained_host = [host retain];
+      NSView *retained_nsview = [(NSView *)view retain];
+      dispatch_async(dispatch_get_main_queue(), ^{
+        if (!atomic_load_explicit(&retained_host->released, memory_order_acquire))
+          MullionAttachOcclusionObserver(retained_host, retained_nsview.window);
+        [retained_nsview release];
+        [retained_host release];
+      });
+    } else {
+      params->ret_view = 0;
     }
     pfn_release_win_data(win_data);
   } else if (objc_getClass("WineWindow")) {
@@ -2792,9 +2819,16 @@ _CreateMetalViewFromHWND(void *obj) {
 static NTSTATUS
 _MetalView_setPlacement(void *obj) {
   struct unixcall_metal_view_set_placement *params = obj;
-  if (!(params->ret = [(id)params->view isKindOfClass:[MullionMetalHost class]]))
+  if (![(id)params->view isKindOfClass:[MullionMetalHost class]]) {
+    params->ret = 0;
     return STATUS_SUCCESS;
+  }
   MullionMetalHost *host = (MullionMetalHost *)params->view;
+  if (host->is_macdrv_view) {
+    params->ret = 0;
+    return STATUS_SUCCESS;
+  }
+  params->ret = 1;
   struct WMTWindowPlacement placement = params->placement;
   // the release of the host waits in the same queue, behind this
   dispatch_async(dispatch_get_main_queue(), ^{
@@ -2865,19 +2899,26 @@ _ReleaseMetalView(void *obj) {
 
   if ([(id)params->handle isKindOfClass:[MullionMetalHost class]]) {
     MullionMetalHost *host = (MullionMetalHost *)params->handle;
+    macdrv_metal_view mv = host->macdrv_metal;
+    host->macdrv_metal = NULL;
+    bool is_macdrv = host->is_macdrv_view;
     atomic_store_explicit(&host->released, true, memory_order_release);
     pthread_mutex_lock(&host->wake_mutex);
     pthread_cond_broadcast(&host->wake_cond);
     pthread_mutex_unlock(&host->wake_mutex);
+    if (mv && pfn_macdrv_view_release_metal_view)
+      pfn_macdrv_view_release_metal_view(mv);
     dispatch_async(dispatch_get_main_queue(), ^{
       if (host->occlusion_observer) {
         [[NSNotificationCenter defaultCenter] removeObserver:host->occlusion_observer];
         host->occlusion_observer = nil;
       }
       host->observed_window = nil;
-      [host->view removeFromSuperview];
-      [host->view release];
-      [host->layer release];
+      if (!is_macdrv) {
+        [host->view removeFromSuperview];
+        [host->view release];
+        [host->layer release];
+      }
       [host release];
     });
   } else if (pfn_macdrv_view_release_metal_view)
@@ -3565,15 +3606,31 @@ GetColorSpaceName(enum WMTColorSpace colorspace) {
 static NTSTATUS
 _CGColorSpace_checkColorSpaceSupported(void *obj) {
   struct unixcall_generic_obj_uint64_ret *params = obj;
-  params->ret = false;
-  CFStringRef name = GetColorSpaceName((enum WMTColorSpace)params->handle);
-  if (!name)
-    return STATUS_SUCCESS;
-  CGColorSpaceRef ref = CGColorSpaceCreateWithName(name);
-  if (!ref)
-    return STATUS_SUCCESS;
-  CGColorSpaceRelease(ref);
-  params->ret = true;
+  static uint8_t supported_mask = 0;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    static const enum WMTColorSpace kAllColorSpaces[] = {
+        WMTColorSpaceSRGB,
+        WMTColorSpaceSRGBLinear,
+        WMTColorSpaceBT2020,
+        WMTColorSpaceHDR_PQ,
+        WMTColorSpaceHDR_scRGB,
+    };
+    uint8_t mask = 0;
+    for (size_t i = 0; i < sizeof(kAllColorSpaces) / sizeof(kAllColorSpaces[0]); i++) {
+      CFStringRef name = GetColorSpaceName(kAllColorSpaces[i]);
+      if (!name)
+        continue;
+      CGColorSpaceRef ref = CGColorSpaceCreateWithName(name);
+      if (ref) {
+        CGColorSpaceRelease(ref);
+        mask |= (uint8_t)(1u << (uint64_t)kAllColorSpaces[i]);
+      }
+    }
+    supported_mask = mask;
+  });
+  uint64_t cs = params->handle;
+  params->ret = (cs < 8u) && ((supported_mask & (uint8_t)(1u << cs)) != 0);
   return STATUS_SUCCESS;
 }
 
@@ -3603,6 +3660,32 @@ _MetalLayer_setColorSpace(void *obj) {
   return STATUS_SUCCESS;
 }
 
+static struct WMTDisplayCache g_display_cache;
+static dispatch_once_t g_display_cache_once;
+
+static void
+DisplayReconfigCallback(CGDirectDisplayID display, CGDisplayChangeSummaryFlags flags, void *user_info) {
+  (void)display;
+  (void)user_info;
+  if (!(flags & kCGDisplayBeginConfigurationFlag))
+    WMTDisplayCacheInvalidate(&g_display_cache);
+}
+
+static void
+EnsureDisplayCacheInitialized(void) {
+  dispatch_once(&g_display_cache_once, ^{
+    WMTDisplayCacheInit(&g_display_cache);
+    CGDisplayRegisterReconfigurationCallback(DisplayReconfigCallback, NULL);
+  });
+}
+
+static uint64_t
+MonotonicNowNs(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+}
+
 static NTSTATUS
 _WMTGetPrimaryDisplayId(void *obj) {
   struct unixcall_generic_obj_ret *params = obj;
@@ -3613,28 +3696,37 @@ _WMTGetPrimaryDisplayId(void *obj) {
 static NTSTATUS
 _WMTGetSecondaryDisplayId(void *obj) {
   struct unixcall_generic_obj_ret *params = obj;
-  params->ret = kCGNullDirectDisplay;
+  EnsureDisplayCacheInitialized();
 
+  uint32_t cached_id = kCGNullDirectDisplay;
+  uint64_t observed_gen = 0;
+  if (WMTDisplayCacheLookupSecondary(&g_display_cache, &cached_id, &observed_gen)) {
+    params->ret = cached_id;
+    return STATUS_SUCCESS;
+  }
+
+  CGDirectDisplayID result = kCGNullDirectDisplay;
   uint32_t count = 0;
   CGGetOnlineDisplayList(0, NULL, &count);
 
-  if (count == 0)
-    return STATUS_SUCCESS;
+  if (count > 0) {
+    CGDirectDisplayID main_display = CGMainDisplayID();
+    CGDirectDisplayID displays[count];
+    CGGetOnlineDisplayList(count, displays, &count);
 
-  CGDirectDisplayID main_display = CGMainDisplayID();
-  CGDirectDisplayID displays[count];
-  CGGetOnlineDisplayList(count, displays, &count);
-
-  for (uint32_t i = 0; i < count; i++) {
-    CGDirectDisplayID id = displays[i];
-    if (id == main_display)
-      continue;
-    if (CGDisplayMirrorsDisplay(id) != kCGNullDirectDisplay)
-      continue;
-    params->ret = id;
-    break;
+    for (uint32_t i = 0; i < count; i++) {
+      CGDirectDisplayID id = displays[i];
+      if (id == main_display)
+        continue;
+      if (CGDisplayMirrorsDisplay(id) != kCGNullDirectDisplay)
+        continue;
+      result = id;
+      break;
+    }
   }
 
+  WMTDisplayCacheStoreSecondary(&g_display_cache, observed_gen, result);
+  params->ret = result;
   return STATUS_SUCCESS;
 }
 
@@ -3701,31 +3793,43 @@ _WMTGetDisplayDescription(void *obj) {
   struct unixcall_generic_obj_ptr_noret *params = obj;
   CGDirectDisplayID display_id = params->handle;
   struct WMTDisplayDescription *desc_out = params->arg.ptr;
-  CGDisplayModeRef mode = CGDisplayCopyDisplayMode(display_id);
-  desc_out->refresh_rate = mode ? CGDisplayModeGetRefreshRate(mode) : 0;
-  CGDisplayModeRelease(mode);
-  ColorSyncProfileRef profile = ColorSyncProfileCreateWithDisplayID(display_id);
-  if (!profile || !GetDisplayColorGamut(profile, desc_out)) {
-    ColorSyncProfileRef fallback = ColorSyncProfileCreateWithName(kColorSyncGenericRGBProfile);
-    if (fallback) {
-      GetDisplayColorGamut(fallback, desc_out);
-      CFRelease(fallback);
+
+  EnsureDisplayCacheInitialized();
+  uint64_t now_ns = MonotonicNowNs();
+  uint64_t observed_gen = 0;
+  if (WMTDisplayCacheLookup(&g_display_cache, display_id, now_ns, WMT_DISPLAY_CACHE_TTL_NS, desc_out, &observed_gen))
+    return STATUS_SUCCESS;
+
+  struct WMTDisplayDescription fresh = {0};
+  @autoreleasepool {
+    CGDisplayModeRef mode = CGDisplayCopyDisplayMode(display_id);
+    fresh.refresh_rate = mode ? CGDisplayModeGetRefreshRate(mode) : 0;
+    CGDisplayModeRelease(mode);
+    ColorSyncProfileRef profile = ColorSyncProfileCreateWithDisplayID(display_id);
+    if (!profile || !GetDisplayColorGamut(profile, &fresh)) {
+      ColorSyncProfileRef fallback = ColorSyncProfileCreateWithName(kColorSyncGenericRGBProfile);
+      if (fallback) {
+        GetDisplayColorGamut(fallback, &fresh);
+        CFRelease(fallback);
+      }
+    }
+    if (profile)
+      CFRelease(profile);
+    NSScreen *screen = GetNSScreenForDisplayID(display_id);
+    if (screen) {
+      fresh.maximum_edr_color_component_value = [screen maximumExtendedDynamicRangeColorComponentValue];
+      fresh.maximum_reference_edr_color_component_value =
+          [screen maximumReferenceExtendedDynamicRangeColorComponentValue];
+      fresh.maximum_potential_edr_color_component_value =
+          [screen maximumPotentialExtendedDynamicRangeColorComponentValue];
+    } else {
+      fresh.maximum_edr_color_component_value = 1.0;
+      fresh.maximum_reference_edr_color_component_value = 0.0;
+      fresh.maximum_potential_edr_color_component_value = 1.0;
     }
   }
-  if (profile)
-    CFRelease(profile);
-  NSScreen *screen = GetNSScreenForDisplayID(display_id);
-  if (screen) {
-    desc_out->maximum_edr_color_component_value = [screen maximumExtendedDynamicRangeColorComponentValue];
-    desc_out->maximum_reference_edr_color_component_value =
-        [screen maximumReferenceExtendedDynamicRangeColorComponentValue];
-    desc_out->maximum_potential_edr_color_component_value =
-        [screen maximumPotentialExtendedDynamicRangeColorComponentValue];
-  } else {
-    desc_out->maximum_edr_color_component_value = 1.0;
-    desc_out->maximum_reference_edr_color_component_value = 0.0;
-    desc_out->maximum_potential_edr_color_component_value = 1.0;
-  }
+  WMTDisplayCacheStore(&g_display_cache, display_id, observed_gen, MonotonicNowNs(), &fresh);
+  *desc_out = fresh;
   return STATUS_SUCCESS;
 }
 
@@ -4144,7 +4248,11 @@ _WMTGetMemoryState(void *obj) {
 static NTSTATUS
 _WMTGetOSVersion(void *obj) {
   struct unixcall_get_os_version *params = obj;
-  NSOperatingSystemVersion version = [NSProcessInfo processInfo].operatingSystemVersion;
+  static NSOperatingSystemVersion version;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    version = [NSProcessInfo processInfo].operatingSystemVersion;
+  });
   params->ret_major = version.majorVersion;
   params->ret_minor = version.minorVersion;
   params->ret_patch = version.patchVersion;
@@ -4866,18 +4974,53 @@ _MTL4CommandQueue_event(void *obj) {
 static NTSTATUS
 _MTLDevice_gpuCoreCount(void *obj) {
   struct unixcall_generic_obj_uint64_ret *params = obj;
+  uint64_t registry_id = [(id<MTLDevice>)params->handle registryID];
+
+  struct GpuCoreCountEntry {
+    uint64_t registry_id;
+    uint64_t core_count;
+    bool valid;
+  };
+  static struct GpuCoreCountEntry cache[8];
+  static pthread_mutex_t cache_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+  pthread_mutex_lock(&cache_mutex);
+  for (size_t i = 0; i < sizeof(cache) / sizeof(cache[0]); i++) {
+    if (cache[i].valid && cache[i].registry_id == registry_id) {
+      params->ret = cache[i].core_count;
+      pthread_mutex_unlock(&cache_mutex);
+      return STATUS_SUCCESS;
+    }
+  }
+  pthread_mutex_unlock(&cache_mutex);
+
   // the device's own IORegistry entry says how many GPU cores it has; Metal does not
   io_service_t entry = IOServiceGetMatchingService(
-      kIOMainPortDefault, IORegistryEntryIDMatching([(id<MTLDevice>)params->handle registryID])
+      kIOMainPortDefault, IORegistryEntryIDMatching(registry_id)
   );
   CFTypeRef count = entry ? IORegistryEntryCreateCFProperty(entry, CFSTR("gpu-core-count"), kCFAllocatorDefault, 0) : NULL;
-  params->ret = 0;
+  uint64_t cores = 0;
   if (count && CFGetTypeID(count) == CFNumberGetTypeID())
-    CFNumberGetValue(count, kCFNumberSInt64Type, &params->ret);
+    CFNumberGetValue(count, kCFNumberSInt64Type, &cores);
   if (count)
     CFRelease(count);
   if (entry)
     IOObjectRelease(entry);
+
+  pthread_mutex_lock(&cache_mutex);
+  size_t slot = 0;
+  for (size_t i = 0; i < sizeof(cache) / sizeof(cache[0]); i++) {
+    if (!cache[i].valid || cache[i].registry_id == registry_id) {
+      slot = i;
+      break;
+    }
+  }
+  cache[slot].registry_id = registry_id;
+  cache[slot].core_count = cores;
+  cache[slot].valid = true;
+  pthread_mutex_unlock(&cache_mutex);
+
+  params->ret = cores;
   return STATUS_SUCCESS;
 }
 
