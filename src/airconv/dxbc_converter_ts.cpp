@@ -1095,7 +1095,7 @@ convert_dxbc_vertex_hull_shader(
       // the draw's object threadgroups are its instances' patch groups
       auto targets = function->getArg(so_idx);
       auto warps = builder.CreateLoad(
-          types._int, builder.CreateStructGEP(targets->getType()->getNonOpaquePointerElementType(), targets, 4)
+          types._int, builder.CreateStructGEP(stream_output_targets_type(context, types), targets, 4)
       );
       auto group = builder.CreateAdd(
           builder.CreateMul(instance_id, warps), builder.CreateExtractElement(function->getArg(tg_id_idx), (uint64_t)0)

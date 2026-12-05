@@ -845,6 +845,7 @@ llvm::Error tessellation_stream_output(
     llvm::Value *targets, uint32_t per_primitive, llvm::Value *group, llvm::Value *first_part, llvm::Value *before
 );
 // the stream output targets a stage reads (SM50_BINDING_INDEX_STREAM_OUTPUT0)
+llvm::StructType *stream_output_targets_type(llvm::LLVMContext &context, air::AirType &types);
 uint32_t stream_output_input(air::FunctionSignatureBuilder &signature, llvm::LLVMContext &context, air::AirType &types);
 
 llvm::Value *setup_domain_stage(

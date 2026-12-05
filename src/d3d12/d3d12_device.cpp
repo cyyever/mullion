@@ -320,8 +320,8 @@ class MTLD3D12DeviceImpl : public MTLD3D12Object<ComObject<MTLD3D12Device, ID3DD
   RemoveResidency(WMT::Allocation allocation) {
     {
       std::unique_lock<mullion::mutex> lock(residency_changes_lock_);
-      auto listed = std::find_if(residency_additions_.begin(), residency_additions_.end(),
-                                 [&](auto &added) { return added.handle == allocation.handle; });
+      auto listed = std::ranges::find_if(residency_additions_,
+                                         [&](auto &added) { return added.handle == allocation.handle; });
       if (listed != residency_additions_.end()) {
         residency_additions_.erase(listed);
         return;
@@ -595,10 +595,10 @@ public:
   }
 
   obj_handle_t
-  GetTessellationTemplates() {
+  GetTessellationTemplates() override {
     std::call_once(tessellation_templates_made_, [&] {
       auto &words = mullion::TessellationTemplates();
-      WMTBufferInfo info{words.size() * sizeof(uint32_t), WMTResourceStorageModeShared};
+      WMTBufferInfo info{.length = words.size() * sizeof(uint32_t), .options = WMTResourceStorageModeShared};
       if (!(tessellation_templates_ = GetMTLDevice().newBuffer(info))) {
         ERR("Failed to create the tessellation templates");
         return;
@@ -2570,9 +2570,9 @@ public:
     if (!ResourceDesc(pDesc, desc))
       return FAIL(E_INVALIDARG);
     if (!IsSamplerFeedback(pDesc->Format) || !ppResource)
-      return create(&desc, riid, ppResource);
+      return std::forward<Create>(create)(&desc, riid, ppResource);
     Com<ID3D12Resource> map;
-    HRESULT hr = create(&desc, IID_PPV_ARGS(&map));
+    HRESULT hr = std::forward<Create>(create)(&desc, IID_PPV_ARGS(&map));
     if (FAILED(hr))
       return hr;
     auto asked = *pDesc;
@@ -2778,8 +2778,8 @@ public:
     if (ResourceDestCount && !pDescs)
       goto invalid;
 
-    for (const auto &desc_ref : std::span(pDescs, ResourceDestCount)) {
-      const D3D12_RESOURCE_DESC *desc = &desc_ref;
+    for (UINT i = 0; i < ResourceDestCount; i++) {
+      const D3D12_RESOURCE_DESC *desc = &pDescs[i];
       has_msaa_resource |= desc->SampleDesc.Count > 1;
 
       if (desc->Dimension == D3D12_RESOURCE_DIMENSION_BUFFER) {
@@ -3106,7 +3106,7 @@ public:
       memcpy(&words[first], &header, sizeof(header));
       words.insert(words.end(), tiles.begin(), tiles.end());
     }
-    WMTBufferInfo info{words.size() * sizeof(words[0]), WMTResourceStorageModeShared};
+    WMTBufferInfo info{.length = words.size() * sizeof(words[0]), .options = WMTResourceStorageModeShared};
     auto buf = GetMTLDevice().newBuffer(info);
     if (!buf)
       return {};
@@ -3138,7 +3138,7 @@ public:
     if (free_compacted_sizes_.empty()) {
       // a block of them, to not pay a page for each
       constexpr uint64_t block = 1 << 16;
-      WMTBufferInfo info{block, WMTResourceStorageModeShared};
+      WMTBufferInfo info{.length = block, .options = WMTResourceStorageModeShared};
       auto made = GetMTLDevice().newBuffer(info);
       if (!made)
         return false;
@@ -3483,7 +3483,7 @@ AccelerationStructure::AccelerationStructure(MTLD3D12Device *device, uint64_t si
   device->RegisterResidency(structure);
   if (!instance_count)
     return;
-  WMTBufferInfo info{instance_count * kAccelerationStructureInstanceSize, WMTResourceStorageModePrivate};
+  WMTBufferInfo info{.length = instance_count * kAccelerationStructureInstanceSize, .options = WMTResourceStorageModePrivate};
   if (!(instances = device->GetMTLDevice().newBuffer(info)))
     return;
   header.instances = info.gpu_address;
