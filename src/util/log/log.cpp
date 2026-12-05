@@ -25,7 +25,7 @@
 namespace mullion {
 
 Logger::Logger(std::string fileName)
-    : m_minLevel(getMinLogLevel()), m_fileName(std::move(fileName)) {}
+    : m_fileName(std::move(fileName)) {}
 
 Logger::~Logger() = default;
 
@@ -103,8 +103,19 @@ template <typename F> void Lines(std::string_view text, const F &consume) {
 }
 } // namespace
 
+LogLevel Logger::resolveMinLevel() {
+  if (m_levelResolved.load(std::memory_order_acquire))
+    return m_minLevel.load(std::memory_order_relaxed);
+  std::scoped_lock lock(m_mutex);
+  if (!m_levelResolved.load(std::memory_order_relaxed)) {
+    m_minLevel.store(getMinLogLevel(), std::memory_order_relaxed);
+    m_levelResolved.store(true, std::memory_order_release);
+  }
+  return m_minLevel.load(std::memory_order_relaxed);
+}
+
 bool Logger::enabled(LogLevel level) {
-  return level < LogLevel::None && (level >= s_instance.m_minLevel || Traced(level));
+  return level < LogLevel::None && (level >= s_instance.resolveMinLevel() || Traced(level));
 }
 
 void Logger::emitMsg(LogLevel level, const std::string &message) {
@@ -119,7 +130,8 @@ void Logger::emitMsg(LogLevel level, const std::string &message) {
     });
     trace::WriteLine(traced);
   }
-  if (level < m_minLevel)
+  const LogLevel minLevel = resolveMinLevel();
+  if (level < minLevel)
     return;
 
   std::scoped_lock lock(m_mutex);
@@ -143,7 +155,7 @@ void Logger::emitMsg(LogLevel level, const std::string &message) {
       }
     }
     auto backend = std::make_unique<spdlog::logger>(m_fileName, sinks.begin(), sinks.end());
-    backend->set_level(levels[static_cast<size_t>(m_minLevel)]);
+    backend->set_level(levels[static_cast<size_t>(minLevel)]);
     // Keep the existing text format and newline on both Windows and native builds.
     backend->set_formatter(std::make_unique<spdlog::pattern_formatter>("%v", spdlog::pattern_time_type::local, "\n"));
     backend->flush_on(spdlog::level::trace);
@@ -192,6 +204,10 @@ LogLevel Logger::getMinLogLevel() {
     if (logLevelStr == pair.first)
       return pair.second;
   }
+
+  const std::string logPath = env::getEnvVar("MULLION_LOG_PATH");
+  if (!logPath.empty() && logPath != "none")
+    return LogLevel::Info;
 
   return LogLevel::Warn;
 }
