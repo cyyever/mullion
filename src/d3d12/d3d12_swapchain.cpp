@@ -1050,7 +1050,7 @@ public:
     presentation_count_ += 1;
     current_buffer_ = (current_buffer_ + 1) % backbuffers_.size();
     if (window_occluded)
-      waitWindowVisible(hWnd, native_view_, 100);
+      waitWindowVisible(hWnd, native_view_, kOccludedPresentIntervalMs);
     if (began) {
       diag::Write(diag::Line("span", "present", "", GetCurrentThreadId(), began, diag::Now() - began));
       diag::LatencyPresented(present_semaphore_);

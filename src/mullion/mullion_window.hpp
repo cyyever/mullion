@@ -65,6 +65,8 @@ private:
   bool follows_ = false;
 };
 
+inline constexpr uint32_t kOccludedPresentIntervalMs = 500;
+
 inline bool
 isWindowPropOccluded(HWND hWindow) {
   if (!hWindow)

@@ -1007,7 +1007,7 @@ public:
 
     cmd_queue.PresentBoundary();
     if (window_occluded) {
-      waitWindowVisible(hWnd, native_view_, 100);
+      waitWindowVisible(hWnd, native_view_, kOccludedPresentIntervalMs);
     } else {
       // Pace on the game's Present() thread after PresentBoundary() so the
       // CommandChunk queue drains instead of backing up input-to-display latency.
