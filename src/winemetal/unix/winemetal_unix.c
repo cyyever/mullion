@@ -20,6 +20,7 @@
 #define WINEMETAL_API
 #include "../winemetal_thunks.h"
 #include "../airconv_thunks.h"
+#include "mullion_occlusion.h"
 #include "mullion_placement.h"
 #include "display_cache.h"
 
@@ -2641,10 +2642,7 @@ struct macdrv_functions_t {
   id occlusion_observer;
   struct WMTWindowPlacement last_placement;
   bool has_placement;
-  _Atomic bool occluded;
-  _Atomic bool released;
-  pthread_mutex_t wake_mutex;
-  pthread_cond_t wake_cond;
+  struct WMTOcclusionState occlusion;
 }
 @end
 
@@ -2654,17 +2652,13 @@ struct macdrv_functions_t {
     macdrv_metal = NULL;
     is_macdrv_view = false;
     has_placement = false;
-    atomic_init(&occluded, false);
-    atomic_init(&released, false);
-    pthread_mutex_init(&wake_mutex, NULL);
-    pthread_cond_init(&wake_cond, NULL);
+    WMTOcclusionStateInit(&occlusion);
   }
   return self;
 }
 
 - (void)dealloc {
-  pthread_cond_destroy(&wake_cond);
-  pthread_mutex_destroy(&wake_mutex);
+  WMTOcclusionStateDestroy(&occlusion);
   [super dealloc];
 }
 @end
@@ -2698,37 +2692,33 @@ MullionApplyPlacement(MullionMetalHost *host, NSWindow *window, struct WMTWindow
 
 static void
 MullionUpdateOcclusion(MullionMetalHost *host, NSWindow *window) {
-  if (atomic_load_explicit(&host->released, memory_order_acquire))
+  if (WMTOcclusionStateIsReleased(&host->occlusion))
     return;
   bool is_occluded = window && !(window.occlusionState & NSWindowOcclusionStateVisible);
-  bool prev = atomic_exchange_explicit(&host->occluded, is_occluded, memory_order_acq_rel);
+  WMTOcclusionStateSet(&host->occlusion, is_occluded);
   if (!is_occluded && !host->is_macdrv_view && host->has_placement && window)
     MullionApplyPlacement(host, window, host->last_placement);
-  if (prev && !is_occluded) {
-    pthread_mutex_lock(&host->wake_mutex);
-    pthread_cond_broadcast(&host->wake_cond);
-    pthread_mutex_unlock(&host->wake_mutex);
-  }
 }
 
 static void
 MullionAttachOcclusionObserver(MullionMetalHost *host, NSWindow *window) {
-  if (!window || atomic_load_explicit(&host->released, memory_order_acquire))
+  if (!window || WMTOcclusionStateIsReleased(&host->occlusion))
     return;
   if (host->observed_window != window) {
     if (host->occlusion_observer) {
       [[NSNotificationCenter defaultCenter] removeObserver:host->occlusion_observer];
+      [host->occlusion_observer release];
       host->occlusion_observer = nil;
     }
     host->observed_window = window;
     MullionMetalHost *unretained_host = host;
-    host->occlusion_observer = [[NSNotificationCenter defaultCenter]
+    host->occlusion_observer = [[[NSNotificationCenter defaultCenter]
         addObserverForName:NSWindowDidChangeOcclusionStateNotification
                     object:window
                      queue:nil
                 usingBlock:^(NSNotification *note) {
                   MullionUpdateOcclusion(unretained_host, (NSWindow *)note.object);
-                }];
+                }] retain];
     MullionUpdateOcclusion(host, window);
   }
 }
@@ -2843,7 +2833,7 @@ _MetalView_isOccluded(void *obj) {
   params->ret = 0;
   if (params->view && [(id)params->view isKindOfClass:[MullionMetalHost class]]) {
     MullionMetalHost *host = (MullionMetalHost *)params->view;
-    params->ret = atomic_load_explicit(&host->occluded, memory_order_acquire) ? 1 : 0;
+    params->ret = WMTOcclusionStateIsOccluded(&host->occlusion) ? 1 : 0;
   }
   return STATUS_SUCCESS;
 }
@@ -2855,31 +2845,7 @@ _MetalView_waitUntilVisible(void *obj) {
   if (!params->view || ![(id)params->view isKindOfClass:[MullionMetalHost class]])
     return STATUS_SUCCESS;
   MullionMetalHost *host = [(MullionMetalHost *)params->view retain];
-  if (params->timeout_ms > 0 &&
-      atomic_load_explicit(&host->occluded, memory_order_acquire) &&
-      !atomic_load_explicit(&host->released, memory_order_acquire)) {
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
-    uint64_t deadline_ns = (uint64_t)now.tv_sec * 1000000000ULL + (uint64_t)now.tv_nsec +
-                           (uint64_t)params->timeout_ms * 1000000ULL;
-    pthread_mutex_lock(&host->wake_mutex);
-    while (atomic_load_explicit(&host->occluded, memory_order_acquire) &&
-           !atomic_load_explicit(&host->released, memory_order_acquire)) {
-      clock_gettime(CLOCK_MONOTONIC, &now);
-      uint64_t cur_ns = (uint64_t)now.tv_sec * 1000000000ULL + (uint64_t)now.tv_nsec;
-      if (cur_ns >= deadline_ns)
-        break;
-      uint64_t rem_ns = deadline_ns - cur_ns;
-      struct timespec rel = {
-          .tv_sec = (time_t)(rem_ns / 1000000000ULL),
-          .tv_nsec = (long)(rem_ns % 1000000000ULL),
-      };
-      if (pthread_cond_timedwait_relative_np(&host->wake_cond, &host->wake_mutex, &rel) == ETIMEDOUT)
-        break;
-    }
-    pthread_mutex_unlock(&host->wake_mutex);
-  }
-  params->ret = atomic_load_explicit(&host->occluded, memory_order_acquire) ? 0 : 1;
+  params->ret = WMTOcclusionStateWaitUntilVisible(&host->occlusion, params->timeout_ms) ? 1 : 0;
   [host release];
   return STATUS_SUCCESS;
 }
@@ -2902,15 +2868,13 @@ _ReleaseMetalView(void *obj) {
     macdrv_metal_view mv = host->macdrv_metal;
     host->macdrv_metal = NULL;
     bool is_macdrv = host->is_macdrv_view;
-    atomic_store_explicit(&host->released, true, memory_order_release);
-    pthread_mutex_lock(&host->wake_mutex);
-    pthread_cond_broadcast(&host->wake_cond);
-    pthread_mutex_unlock(&host->wake_mutex);
+    WMTOcclusionStateRelease(&host->occlusion);
     if (mv && pfn_macdrv_view_release_metal_view)
       pfn_macdrv_view_release_metal_view(mv);
     dispatch_async(dispatch_get_main_queue(), ^{
       if (host->occlusion_observer) {
         [[NSNotificationCenter defaultCenter] removeObserver:host->occlusion_observer];
+        [host->occlusion_observer release];
         host->occlusion_observer = nil;
       }
       host->observed_window = nil;
