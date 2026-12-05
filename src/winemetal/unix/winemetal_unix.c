@@ -2403,6 +2403,7 @@ static void MullionUpdateOcclusion(MullionMetalHost *host, NSWindow *window);
 - (instancetype)init {
   if ((self = [super init])) {
     atomic_init(&display_id, 0);
+    has_placement = false;
     WMTOcclusionStateInit(&occlusion);
   }
   return self;
