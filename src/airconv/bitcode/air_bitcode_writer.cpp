@@ -224,6 +224,14 @@ writeTypedBitcode(const llvm::Module &module, llvm::SmallVectorImpl<char> &outpu
     call->eraseFromParent();
     if (original->use_empty()) original->eraseFromParent();
   }
+  // Drop unused intrinsic declarations (e.g. dead 1-arg llvm.lifetime.{start,end}.p0 left after
+  // optimization) whose LLVM 23 signatures crash Apple's AIR bitcode reader during intrinsic upgrade.
+  llvm::SmallVector<llvm::Function *> deadIntrinsics;
+  for (auto &f : *m)
+    if (f.isDeclaration() && f.use_empty() && f.isIntrinsic())
+      deadIntrinsics.push_back(&f);
+  for (auto *f : deadIntrinsics)
+    f->eraseFromParent();
 
   llvm::SmallVector<llvm::Instruction *> insts;
   // Remove unsupported optimization promises before enumerating attribute groups,
