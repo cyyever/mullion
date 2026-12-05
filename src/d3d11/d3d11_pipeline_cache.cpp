@@ -427,16 +427,18 @@ class PipelineCache : public MTLD3D11PipelineCacheBase {
     if (!ppInputLayout)
       return S_FALSE;
     buffer.resize(num_metal_ia_elements);
-    if (!input_layouts.contains(buffer)) {
+    auto it = input_layouts.find(buffer);
+    if (it == input_layouts.end()) {
       uint32_t input_slot_mask = 0;
       for (auto &element : buffer) {
         input_slot_mask |= (1u << element.Slot);
       }
-      input_layouts.emplace(buffer, std::make_unique<CachedInputLayout>(
-                                        std::move(buffer), input_slot_mask));
+      auto key = buffer;
+      it = input_layouts
+               .emplace(std::move(key), std::make_unique<CachedInputLayout>(std::move(buffer), input_slot_mask))
+               .first;
     }
-    *ppInputLayout =
-        ref(new MTLD3D11InputLayout(device, input_layouts.at(buffer).get()));
+    *ppInputLayout = ref(new MTLD3D11InputLayout(device, it->second.get()));
     return hr;
   }
 

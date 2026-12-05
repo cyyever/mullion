@@ -182,8 +182,23 @@ convert_and_disassemble(const std::vector<uint8_t> &bytecode, SM50_SHADER_METAL_
         found.pop_back();
       return found;
     };
-    std::string found = ask("xcrun -sdk macosx -f metal-opt 2>/dev/null"),
-                sdk = ask("xcrun -sdk macosx --show-sdk-path 2>/dev/null");
+    auto run_xcrun = [&](const char *args) {
+      std::string out = ask((std::string("xcrun ") + args + " 2>/dev/null").c_str());
+      if (out.empty())
+        out = ask((std::string("arch -arm64 xcrun ") + args + " 2>/dev/null").c_str());
+      return out;
+    };
+    std::string found = run_xcrun("-sdk macosx -f metal-opt");
+    if (found.empty()) {
+      std::string metal = run_xcrun("-sdk macosx -f metal");
+      auto slash = metal.rfind('/');
+      if (slash != std::string::npos) {
+        std::string sibling = metal.substr(0, slash + 1) + "metal-opt";
+        if (access(sibling.c_str(), X_OK) == 0)
+          found = sibling;
+      }
+    }
+    std::string sdk = run_xcrun("-sdk macosx --show-sdk-path");
     if (found.empty() || sdk.empty())
       return std::string("xcrun -sdk macosx metal-opt");
     return "SDKROOT='" + sdk + "' '" + found + "'";

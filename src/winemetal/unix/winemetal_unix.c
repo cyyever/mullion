@@ -2774,7 +2774,7 @@ _CreateMetalViewFromHWND(void *obj) {
       MullionMetalHost *retained_host = [host retain];
       NSView *retained_nsview = [(NSView *)view retain];
       dispatch_async(dispatch_get_main_queue(), ^{
-        if (!atomic_load_explicit(&retained_host->released, memory_order_acquire))
+        if (!WMTOcclusionStateIsReleased(&retained_host->occlusion))
           MullionAttachOcclusionObserver(retained_host, retained_nsview.window);
         [retained_nsview release];
         [retained_host release];
