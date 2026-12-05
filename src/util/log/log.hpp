@@ -10,6 +10,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <memory>
 #include <string>
 
@@ -52,7 +53,7 @@ public:
 
   static bool enabled(LogLevel level);
 
-  static LogLevel logLevel() { return s_instance.m_minLevel; }
+  static LogLevel logLevel() { return s_instance.resolveMinLevel(); }
 
   // a failure an entry point returns, said where it is decided: the function, the code, and the source line whose
   // condition is the reason
@@ -65,7 +66,8 @@ public:
 private:
   static Logger s_instance;
 
-  const LogLevel m_minLevel;
+  std::atomic<LogLevel> m_minLevel{LogLevel::Warn};
+  std::atomic<bool> m_levelResolved{false};
   const std::string m_fileName;
 
   mullion::mutex m_mutex;
@@ -73,6 +75,8 @@ private:
 
   bool m_initialized = false;
   PFN_wineLogOutput m_wineLogOutput = nullptr;
+
+  LogLevel resolveMinLevel();
 
   void emitMsg(LogLevel level, const std::string &message);
 
