@@ -20,7 +20,7 @@ D3D10CoreCreateDevice(
   InitReturnPtr(ppDevice);
 
   // the level the request names is part of what the record says the title asked for
-  if (!router::offered(router::Request{router::Api::D3D10, false, false, uint32_t(FeatureLevel)}))
+  if (!router::offered(router::Request{.api=router::Api::D3D10, .extended=false, .on12=false, .feature_level=uint32_t(FeatureLevel)}))
     return E_NOINTERFACE;
 
   Com<ID3D11Device> d3d11_device;

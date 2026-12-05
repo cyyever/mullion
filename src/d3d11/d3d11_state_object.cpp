@@ -498,7 +498,7 @@ public:
     // desc_.ForcedSampleCount : handled outside
   }
 
-  mullion::MetalDepthBias DepthBias(mullion::DepthBiasFormat format, bool biased) {
+  mullion::MetalDepthBias DepthBias(mullion::DepthBiasFormat format, bool biased) override {
     return mullion::ToMetalDepthBias(float(desc_.DepthBias), desc_.SlopeScaledDepthBias, desc_.DepthBiasClamp, format,
                                      biased, !desc_.DepthClipEnable);
   }
@@ -509,8 +509,8 @@ public:
 
   bool QuadrilateralLines() override { return desc_.MultisampleEnable; }
 
-  bool Wireframe() { return desc_.FillMode == D3D11_FILL_WIREFRAME; }
-  bool Biased() { return desc_.DepthBias != 0 || desc_.SlopeScaledDepthBias != 0; }
+  bool Wireframe() override { return desc_.FillMode == D3D11_FILL_WIREFRAME; }
+  bool Biased() override { return desc_.DepthBias != 0 || desc_.SlopeScaledDepthBias != 0; }
 
   [[nodiscard]] bool HasReferences() const { return m_refPrivate.load() != 0; }
 
@@ -828,7 +828,7 @@ StateObjectCache<D3D11_SAMPLER_DESC, D3D11SamplerState>::CreateStateObject(
   // d3d11.samplerLodBias (mullion.conf, DXVK's name) is added to each sampler's own bias, within the range a bias has
   // (D3D11_MIP_LOD_BIAS_MIN and _MAX, -16 and 15.99, which the toolchain's d3d11.h lacks); the description GetDesc
   // gives is the application's
-  static const float lod_bias = Config::getInstance().getOption<float>("d3d11.samplerLodBias", 0.0f);
+  static const auto lod_bias = Config::getInstance().getOption<float>("d3d11.samplerLodBias", 0.0f);
   auto sampler = Sampler::createSampler(
       device->GetMTLDevice(), info, lod_bias ? std::clamp(desc.MipLODBias + lod_bias, -16.0f, 15.99f) : desc.MipLODBias,
       nullptr,

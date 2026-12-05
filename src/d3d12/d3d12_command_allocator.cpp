@@ -683,9 +683,13 @@ MTLD3D12CommandAllocatorImpl::EncodeIndirectRenderCommand(
     }
   }
 
-  auto &zeros = *device_->recording.zeros;
-  data->zeros = each > 1 ? gpu_heap_buffer_address_ + zeros.offset : 0;
-  data->zero_count = zeros.length / sizeof(uint16_t);
+  if (auto &zeros = device_->recording.zeros; zeros) {
+    data->zeros = each > 1 ? gpu_heap_buffer_address_ + zeros->offset : 0;
+    data->zero_count = zeros->length / sizeof(uint16_t);
+  } else {
+    data->zeros = 0;
+    data->zero_count = 0;
+  }
   // the resolver's last thread runs the extras an execution claims, and leaves the counts at zero for the next
   data->extras_claimed = data->extras_done = 0;
   data->draws = 0;
@@ -1174,9 +1178,9 @@ MTLD3D12CommandAllocatorImpl::SyncPlanes(const Rc<Texture> &texture, UINT first,
   // where Metal has half of D3D's samples, each of its samples stands for two (RasterSampleCount)
   struct {
     uint32_t samples, shift, first_slice;
-  } args{planes->plane_count, planes->plane_count > texture->sampleCount(), first};
-  TextureViewDescriptor samples_desc{format, WMTTextureType2DMultisampleArray, 0, 1, first, count};
-  TextureViewDescriptor planes_desc{format, WMTTextureType2DArray, 0, 1, 0, planes->arrayLength()};
+  } args{.samples=planes->plane_count, .shift=planes->plane_count > texture->sampleCount(), .first_slice=first};
+  TextureViewDescriptor samples_desc{.format=format, .type=WMTTextureType2DMultisampleArray, .firstMiplevel=0, .miplevelCount=1, .firstArraySlice=first, .arraySize=count};
+  TextureViewDescriptor planes_desc{.format=format, .type=WMTTextureType2DArray, .firstMiplevel=0, .miplevelCount=1, .firstArraySlice=0, .arraySize=planes->arrayLength()};
   auto samples = texture->createView(samples_desc), layers = planes->createView(planes_desc);
   if (to_samples) {
     auto pso = device_->GetLib().PlanesPipeline(format, texture->sampleCount());
@@ -1187,7 +1191,7 @@ MTLD3D12CommandAllocatorImpl::SyncPlanes(const Rc<Texture> &texture, UINT first,
     ctx.startRenderPass();
     ctx.setColorAttachment(0, texture, samples, 0);
     ctx.setRenderPSO(pso);
-    ctx.setViewport({0.0, 0.0, (double)texture->width(), (double)texture->height(), 0.0, 1.0});
+    ctx.setViewport({.originX=0.0, .originY=0.0, .width=(double)texture->width(), .height=(double)texture->height(), .znear=0.0, .zfar=1.0});
     ctx.setFragmentTexture(0, planes, layers);
     memcpy(ctx.setFragmentBytes(kCustomBufferArgumentIndex0, sizeof(args)), &args, sizeof(args));
     ctx.draw(WMTPrimitiveTypeTriangle, 0, 3, 0, count);
@@ -1198,11 +1202,11 @@ MTLD3D12CommandAllocatorImpl::SyncPlanes(const Rc<Texture> &texture, UINT first,
       return;
     }
     ctx.startComputePass();
-    ctx.setComputePSO(pso, {8, 8, 1});
+    ctx.setComputePSO(pso, {.width=8, .height=8, .depth=1});
     ctx.setComputeTexture(0, texture, samples, 0);
     ctx.setComputeTexture(1, planes, layers, 0);
     memcpy(ctx.setComputeBytes(0, sizeof(args)), &args, sizeof(args));
-    ctx.dispatch({texture->width(), texture->height(), count * planes->plane_count});
+    ctx.dispatch({.width=texture->width(), .height=texture->height(), .depth=count * planes->plane_count});
   }
   ctx.endPass();
 }
@@ -1219,14 +1223,14 @@ MTLD3D12CommandAllocatorImpl::NextStatisticsSlot() {
     if (records_)
       RecordGPUHeap(mapped, size, "draw statistics", 0, size);
     auto made = new (AllocateCPUHeap(sizeof(StatisticsBlock), alignof(StatisticsBlock)))
-        StatisticsBlock{obj_handle_t(gpu_heap_buffer_), offset, gpu_heap_buffer_address_ + offset, 0, capacity, nullptr};
+        StatisticsBlock{.buffer=obj_handle_t(gpu_heap_buffer_), .offset=offset, .address=gpu_heap_buffer_address_ + offset, .used=0, .capacity=capacity, .next=nullptr};
     (block ? block->next : render->statistics) = made;
     render->statistics_last = block = made;
     first = true;
   }
   auto index = block->used++;
   auto at = sizeof(PipelineStatisticsResult) * index;
-  return {block->buffer, block->offset + at, block->address + at, first};
+  return {.buffer=block->buffer, .offset=block->offset + at, .address=block->address + at, .first_in_block=first};
 }
 
 // a pass's draws' statistics counters start at zero when it runs, whether the list is run once or again: the kernels
@@ -1238,7 +1242,7 @@ MTLD3D12CommandAllocatorImpl::FinishStatistics(RenderEncoderData *Render) {
     auto &set = EncodeBeforeRender<wmtcmd_compute_setpso>();
     set.type = WMTComputeCommandSetPSO;
     set.pso = pipeline;
-    set.threadgroup_size = {64, 1, 1};
+    set.threadgroup_size = {.width=64, .height=1, .depth=1};
     auto &buffer = EncodeBeforeRender<wmtcmd_compute_setbuffer>();
     buffer.type = WMTComputeCommandSetBuffer;
     buffer.buffer = block->buffer;
@@ -1246,7 +1250,7 @@ MTLD3D12CommandAllocatorImpl::FinishStatistics(RenderEncoderData *Render) {
     buffer.index = 0;
     auto &zero = EncodeBeforeRender<wmtcmd_compute_dispatch>();
     zero.type = WMTComputeCommandDispatchThreads;
-    zero.size = {block->used, 1, 1};
+    zero.size = {.width=block->used, .height=1, .depth=1};
   }
   Render->statistics_last = nullptr;
   auto &barrier = EncodeBeforeRender<wmtcmd_compute_memory_barrier>();

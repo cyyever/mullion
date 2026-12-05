@@ -242,7 +242,7 @@ public:
 
   const Metadata *getDXILMetadata(const Metadata *M) const;
 
-  const Value &getDXILValue(const Value &V) const;
+  const Value *getDXILValue(const Value *V) const;
 
   /// incorporateFunction/purgeFunction - If you'd like to deal with a function,
   /// use these two methods to get its data into the ValueEnumerator!

@@ -630,7 +630,7 @@ class MTLD3D12GraphicsCommandListImpl : public MTLD3D12DeviceChild<MTLD3D12Graph
     visibility_slots_.push_back(address);
     if (visibility_runs_.empty() || visibility_runs_.back().buffer != window.handle ||
         visibility_runs_.back().end != offset)
-      visibility_runs_.push_back({window.handle, offset, offset});
+      visibility_runs_.push_back({.buffer=window.handle, .begin=offset, .end=offset});
     visibility_runs_.back().end = offset + sizeof(uint64_t);
     render->visibility_buffer = window;
     cmd.mode = WMTVisibilityResultModeCounting;
@@ -1872,7 +1872,7 @@ public:
     std::vector<std::pair<uint64_t, uint32_t>> parts;
     // 64 bits: a 32-bit `first` wraps to 0 past 2^32 - step instances and the loop never ends
     for (uint64_t first = 0; first < Args.InstanceCount; first += step) {
-      TessellationInputs inputs{View, ControlPoints, uint32_t(first)};
+      TessellationInputs inputs{.view=View, .control_points=ControlPoints, .instance_origin=uint32_t(first)};
       auto part = Args;
       part.InstanceCount = uint32_t(std::min<uint64_t>(step, Args.InstanceCount - first));
       auto [Mapped, Offset] = allocator_->AllocateGPUHeap(sizeof(inputs) + sizeof(part), 16);
@@ -1883,7 +1883,7 @@ public:
       memcpy(reinterpret_cast<char *>(Mapped) + sizeof(inputs), &part, sizeof(part));
       // the object stage counts patches from the arguments' first word, so a skipped draw has none
       if (predication_region_)
-        predicated_.push_back({uint32_t((Offset + sizeof(inputs)) / 4), reinterpret_cast<const uint32_t *>(&part)[0], 0});
+        predicated_.push_back({.word=uint32_t((Offset + sizeof(inputs)) / 4), .value=reinterpret_cast<const uint32_t *>(&part)[0], .skipped=0});
       if (pso_graphics_->stream_output)
         parts.emplace_back(Offset, part.InstanceCount);
       else
@@ -1915,7 +1915,7 @@ public:
     memcpy(Targets, &targets, sizeof(targets));
     StreamOut(TargetsOffset, ScratchOffset, draw, [&] {
       auto &cmd = allocator_->EncodeRenderCommand<wmtcmd_render_draw>();
-      cmd = {WMTRenderCommandDraw};
+      cmd = {.type=WMTRenderCommandDraw};
       cmd.primitive_type = WMTPrimitiveTypePoint;
       cmd.vertex_count = SM50StreamOutputTessellationZeroed(object_groups, pso_graphics_->so_workloads) / sizeof(uint32_t);
       cmd.instance_count = 1;
@@ -2511,14 +2511,14 @@ public:
     for (auto &copy : base->twins)
       UsedTexture(copy.ptr());
     for (UINT m = mip; m < mip + mips; m++) {
-      D3D12_BOX extent{0, 0, 0, std::max<UINT>(UINT(desc.Width >> m), 1), std::max<UINT>(desc.Height >> m, 1), 1};
-      WMTSize size{extent.right, extent.bottom, 1};
+      D3D12_BOX extent{.left=0, .top=0, .front=0, .right=std::max<UINT>(UINT(desc.Width >> m), 1), .bottom=std::max<UINT>(desc.Height >> m, 1), .back=1};
+      WMTSize size{.width=extent.right, .height=extent.bottom, .depth=1};
       for (UINT s = slice; s < slice + slices; s++) {
         if (!base->blocks.empty()) {
           auto blocks = base->blocks[m].ptr();
-          D3D12_BOX grid{0, 0, 0, blocks->width(), blocks->height(), 1};
+          D3D12_BOX grid{.left=0, .top=0, .front=0, .right=blocks->width(), .bottom=blocks->height(), .back=1};
           if (written)
-            CopyTexels(blocks, block, 0, s, {}, {grid.right, grid.bottom, 1}, base.ptr(), own, m, s, {}, extent);
+            CopyTexels(blocks, block, 0, s, {}, {.width=grid.right, .height=grid.bottom, .depth=1}, base.ptr(), own, m, s, {}, extent);
           else
             CopyTexels(base.ptr(), own, m, s, {}, size, blocks, block, 0, s, {}, grid);
         }
@@ -5260,7 +5260,7 @@ public:
   // where the pipeline has no views, and inside the loop, where the draw runs as one view's
   template <typename Draw>
   bool
-  EachView(Draw &&draw) {
+  EachView(const Draw &draw) {
     if (each_view_ || !pso_graphics_ || !pso_graphics_->view_count)
       return false;
     UINT mask = pso_graphics_->view_masking ? view_mask_ : ~0u;
@@ -5448,8 +5448,8 @@ public:
       };
       bool depth = planes & 1, stencil = planes & 2;
       // DISCARD is both access types' 0: the texture keeps its contents unless both planes are discarded
-      D3D12_RENDER_PASS_BEGINNING_ACCESS begin{D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_PRESERVE};
-      D3D12_RENDER_PASS_ENDING_ACCESS end{D3D12_RENDER_PASS_ENDING_ACCESS_TYPE_PRESERVE};
+      D3D12_RENDER_PASS_BEGINNING_ACCESS begin{.Type=D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_PRESERVE};
+      D3D12_RENDER_PASS_ENDING_ACCESS end{.Type=D3D12_RENDER_PASS_ENDING_ACCESS_TYPE_PRESERVE};
       if ((!depth || discarding_begin(db)) && (!stencil || discarding_begin(sb)) && planes)
         begin.Type = D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_DISCARD;
       if ((!depth || discarding_end(de)) && (!stencil || discarding_end(se)) && planes)

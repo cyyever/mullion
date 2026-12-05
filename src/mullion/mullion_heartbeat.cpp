@@ -54,7 +54,7 @@ void
 Apply(Kept &k) {
   std::vector<WMT::Reference<WMT::Allocation>> additions;
   {
-    std::lock_guard lock(k.changes_mutex);
+    std::scoped_lock lock(k.changes_mutex);
     additions.swap(k.additions);
   }
   if (additions.empty())
@@ -74,7 +74,7 @@ kept_set() {
 void
 Settle(bool idle) {
   auto &k = kept_set();
-  std::lock_guard lock(k.mutex);
+  std::scoped_lock lock(k.mutex);
   if (!k.set)
     return;
   Apply(k);
@@ -86,7 +86,7 @@ Settle(bool idle) {
 
 State &
 state() {
-  static State *instance = new State; // left for the process's end, as its thread may still run then
+  static auto *instance = new State; // left for the process's end, as its thread may still run then
   return *instance;
 }
 
@@ -142,7 +142,7 @@ Watch(std::function<void()> keep_resident) {
   if (!enabled())
     return 0;
   auto &s = state();
-  std::lock_guard lock(s.mutex);
+  std::scoped_lock lock(s.mutex);
   if (!last_submission.load(std::memory_order_relaxed))
     Submitted();
   uint64_t id = ++s.next;
@@ -161,7 +161,7 @@ Forget(uint64_t id) {
   if (!id)
     return;
   auto &s = state();
-  std::lock_guard lock(s.mutex);
+  std::scoped_lock lock(s.mutex);
   s.watched.erase(id);
   s.changed.notify_all();
 }
@@ -172,7 +172,7 @@ KeepAllocations(WMT::Device device) {
     return;
   auto &k = kept_set();
   {
-    std::lock_guard lock(k.mutex);
+    std::scoped_lock lock(k.mutex);
     if (k.set)
       return;
     WMT::Reference<WMT::Error> error;
@@ -194,7 +194,7 @@ Keep(WMT::Allocation allocation, uint64_t bytes) {
   auto &k = kept_set();
   if (!k.ready)
     return false;
-  std::lock_guard lock(k.changes_mutex);
+  std::scoped_lock lock(k.changes_mutex);
   k.additions.emplace_back(allocation);
   k.count++;
   return true;
@@ -209,15 +209,15 @@ Release(WMT::Allocation allocation) {
   // an addition still listed is taken back; otherwise the allocation leaves the set at once, so that nothing released
   // is kept until the next Settle
   {
-    std::lock_guard lock(k.changes_mutex);
-    auto listed = std::find_if(k.additions.begin(), k.additions.end(),
-                               [&](auto &added) { return added.handle == allocation.handle; });
+    std::scoped_lock lock(k.changes_mutex);
+    auto listed = std::ranges::find_if(k.additions,
+                                       [&](auto &added) { return added.handle == allocation.handle; });
     if (listed != k.additions.end()) {
       k.additions.erase(listed);
       return;
     }
   }
-  std::lock_guard lock(k.mutex);
+  std::scoped_lock lock(k.mutex);
   k.set.removeAllocations(&allocation, 1);
   k.dirty = true;
 }

@@ -182,7 +182,7 @@ class PipelineCache : public MTLD3D11PipelineCacheBase {
     CachedInputLayout(
         std::vector<MTL_SHADER_INPUT_LAYOUT_ELEMENT_DESC> &&attributes,
         uint32_t input_slot_mask)
-        : attributes_(attributes), input_slot_mask_(input_slot_mask) {
+        : attributes_(std::move(attributes)), input_slot_mask_(input_slot_mask) {
       Sha1HashState h;
       h.update(input_slot_mask);
       h.update(attributes_.size());

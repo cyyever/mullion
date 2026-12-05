@@ -823,7 +823,7 @@ public:
     return S_OK;
   }
 
-  HRESULT ReturnResource(ID3D11Resource *Resource, std::function<void(ArgumentEncodingContext &)> &&Before) override {
+  HRESULT ReturnResource(ID3D11Resource *Resource, std::function<void(ArgumentEncodingContext &)> Before) override {
     std::scoped_lock lock(mutex);
     InvalidateCurrentPass();
     auto texture = GetTexture(Resource);

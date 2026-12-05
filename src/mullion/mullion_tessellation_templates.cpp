@@ -6,6 +6,7 @@
 #include <cstring>
 #include <cstdio>
 #include <mutex>
+#include <print>
 #include <vector>
 // first: it names Metal's address spaces away
 #include "metal_stdlib"
@@ -22,7 +23,7 @@ namespace {
 template <typename Patch>
 bool
 uniform_patch(Patch &patch, int n) {
-  float f = float(n - 1);
+  auto f = float(n - 1);
   bool made;
   if constexpr (Patch::sides == 4)
     made = make_patch(patch, partitioning::integer, f, f, f, f, f, f);
@@ -101,7 +102,7 @@ build(const Patch &patch, bool interior, built &out, int &meshlet_count) {
   for (int f = interior ? Patch::sides : 0; f < frame_count(patch); f++) {
     tess_along along;
     tess_frame frame = nth_frame(patch, f, along);
-    tess_zip zip = {frame.inner, frame.outer, 0, 0, 0};
+    tess_zip zip = {.inner=frame.inner, .outer=frame.outer, .slot=0, .i=0, .o=0};
     short inner = frame.inner.segments + 1;
     for (short3 t(0, 0, 0); zip.next(t, 0, inner);) {
       std::array<int, 3> numbers;
@@ -123,7 +124,7 @@ build(const Patch &patch, bool interior, built &out, int &meshlet_count) {
       x += uint(at.x * 1024);
       y += uint(at.y * 1024);
     }
-    order.push_back({morton(x / 3, y / 3), t});
+    order.emplace_back(morton(x / 3, y / 3), t);
   }
   std::stable_sort(order.begin(), order.end(), [](auto &a, auto &b) { return a.first < b.first; });
   std::vector<int> local(codes.size(), -1);
@@ -189,8 +190,8 @@ make() {
       }
       if (!made) {
         // its meshlets so far are left unnamed
-        fprintf(stderr, "mullion: no tessellation template of %d points a side (%s%s)\n", n, quad ? "quad" : "triangle",
-                interior ? ", interior" : "");
+        std::println(stderr, "mullion: no tessellation template of {} points a side ({}{})", n, quad ? "quad" : "triangle",
+                     interior ? ", interior" : "");
         continue;
       }
       int at = 2 + 2 * ((interior * 2 + quad) * (template_most_points + 1) + n);

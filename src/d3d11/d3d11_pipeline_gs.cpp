@@ -59,8 +59,11 @@ public:
     if (pDesc->ForcedSamples) {
       auto &ps = pDesc->PixelShader->reflection().PixelShader;
       conservative = {
-          true, pDesc->InputPrimitive == microsoft::D3D10_SB_PRIMITIVE_POINT || !ps.VertexValues, bool(ps.Barycentrics),
-          ps.FlatInputs, ps.NoPerspectiveInputs
+          .on = true,
+          .hull = pDesc->InputPrimitive == microsoft::D3D10_SB_PRIMITIVE_POINT || !ps.VertexValues,
+          .barycentrics = bool(ps.Barycentrics),
+          .flat_inputs = ps.FlatInputs,
+          .noperspective_inputs = ps.NoPerspectiveInputs
       };
     }
     GeometryInstances = pDesc->GeometryShader ? pDesc->GeometryShader->reflection().GeometryShader.InstanceCount : 1;
@@ -90,8 +93,12 @@ public:
           .input_layout_handle=pDesc->InputLayout, .geometry_shader_handle=pDesc->GeometryShader, .index_buffer_format=pDesc->IndexBufferFormat, .strip_topology=pDesc->GSStripTopology, .stream_output=so});
       GeometryShader[counting] =
           owner->get_shader(ShaderVariantGeometry{
-          pDesc->VertexShader, pDesc->GSStripTopology, so, pDesc->PipelineStatistics, pDesc->ClipDistances != 0,
-          counting ? ShaderVariantConservative{} : conservative});
+          .vertex_shader_handle = pDesc->VertexShader,
+          .strip_topology = pDesc->GSStripTopology,
+          .stream_output = so,
+          .pipeline_statistics = pDesc->PipelineStatistics,
+          .clip_distance_varyings = pDesc->ClipDistances != 0,
+          .conservative = counting ? ShaderVariantConservative{} : conservative});
     }
 
     if (pDesc->PixelShader) {

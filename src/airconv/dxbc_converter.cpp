@@ -1117,7 +1117,7 @@ llvm::Error convert_dxbc_pixel_shader(
       air.CreateDiscard();
       builder.CreateBr(live);
       builder.SetInsertPoint(live);
-      conservative_inputs.push_back({function->getArg(input_coverage), covered});
+      conservative_inputs.emplace_back(function->getArg(input_coverage), covered);
     } else if (~conservative_coverage) {
       // a covered pixel has all its samples (D3D11.3 15.17.5), where Metal gives a shader that writes memory, which it
       // runs once a sample, that sample's alone
@@ -2379,8 +2379,8 @@ static int SM50InitializeUncached(
           mullion::dxbc::mesh_size(3 * triangles, vertex_size, triangles * 4) <= mullion::dxbc::mesh_size_limit;
       pRefl->GeometryShader.OutputTopology = sm50_shader->gs_output_topology;
       bool strip_lines = sm50_shader->gs_output_topology == microsoft::D3D10_SB_PRIMITIVE_TOPOLOGY_LINESTRIP;
-      uint32_t emitted = sm50_shader->gs_max_vertex_output >= (strip_lines ? 2 : 3)
-                             ? sm50_shader->gs_max_vertex_output - (strip_lines ? 1 : 2)
+      uint32_t emitted = sm50_shader->gs_max_vertex_output >= (strip_lines ? 2u : 3u)
+                             ? sm50_shader->gs_max_vertex_output - (strip_lines ? 1u : 2u)
                              : 0;
       uint32_t quads = emitted * (strip_lines ? 1 : 3);
       pRefl->GeometryShader.DiamondFits =
@@ -2393,7 +2393,7 @@ static int SM50InitializeUncached(
     if (sm50_shader->shader_type == microsoft::D3D10_SB_PIXEL_SHADER) {
       pRefl->PixelShader = {.ValidRenderTargets=sm50_shader->pso_valid_output_reg_mask, .HasCoverageOutput=sm50_shader->ps_has_coverage_output, .SintRenderTargets=0, .UintRenderTargets=0,
                             .HasCoverageInput=sm50_shader->ps_has_coverage_input, .FlatInputs=sm50_shader->ps_flat_input_mask,
-                            .NoPerspectiveInputs=sm50_shader->ps_noperspective_input_mask, .FineShading=0, .Barycentrics=0, .PrimitiveID=0, .DepthOutput=0, .EarlyTests=0, .Discards=0, .VertexValues=0, .InnerCoverage=0};
+                            .NoPerspectiveInputs=sm50_shader->ps_noperspective_input_mask, .FineShading=0, .Barycentrics=0, .PrimitiveID=0, .DepthOutput=0, .EarlyTests=0, .Discards=0, .VertexValues=0, .InnerCoverage=0, .PositionDepth=0};
       // EvaluateAttribute* evaluates where the shader chooses, which coarse shading does not move
       pRefl->PixelShader.FineShading = sm50_shader->ps_fine_shading || sm50_shader->shader_info.pull_mode_reg_mask;
       pRefl->PixelShader.PrimitiveID = sm50_shader->ps_primitive_id;

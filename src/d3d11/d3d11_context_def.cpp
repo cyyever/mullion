@@ -420,7 +420,7 @@ public:
       EmitST([list = ctx_state.current_cmdlist.ptr(), query_id](ArgumentEncodingContext &enc) {
         auto query = enc.currentDeferredVisibilityQuery(query_id);
         if (list->issued_visibility_query[query_id].second) {
-          enc.endVisibilityResultQuery(std::move(query));
+          enc.endVisibilityResultQuery(query);
         } else {
           query->begin(enc.currentSeqId(), 0);
           query->end(enc.currentSeqId(), 0);
@@ -567,7 +567,7 @@ public:
 
   HRESULT WaitEvent(WMT::SharedEvent, UINT64, ID3D12Fence *) override { return DXGI_ERROR_INVALID_CALL; }
   HRESULT SignalFence(ID3D12Fence *, UINT64) override { return DXGI_ERROR_INVALID_CALL; }
-  HRESULT ReturnResource(ID3D11Resource *, std::function<void(ArgumentEncodingContext &)> &&) override {
+  HRESULT ReturnResource(ID3D11Resource *, std::function<void(ArgumentEncodingContext &)>) override {
     return DXGI_ERROR_INVALID_CALL;
   }
 

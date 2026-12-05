@@ -270,7 +270,7 @@ struct Association {
   const void *collection;
   // an unresolved library subobject (DXR "Explicit associations": the subobject need not "be visible yet")
   std::wstring subobject;
-  std::pair<uint32_t, uint32_t> values{};
+  std::pair<uint32_t, uint32_t> values;
 };
 
 // a shader compiled with its root signatures: the device's one of its key (MTLD3D12Device::ray_functions), whose
@@ -810,7 +810,7 @@ public:
     }
     // as does a subobject that no association gives exports
     for (auto &subobject : subobjects)
-      if (auto of = kind(subobject.Type); of >= 0 && !associated.count(&subobject)) {
+      if (auto of = kind(subobject.Type); of >= 0 && !associated.contains(&subobject)) {
         auto made = definition(&subobject);
         made.strength = Declared;
         associations.push_back(made);
@@ -855,7 +855,7 @@ public:
     // subobject no library defines here waits under its name
     auto associate = [&](const RayLibrary *library, const std::wstring &name, std::span<const std::wstring> exports) {
       auto found = library_definitions.find(name);
-      if (found == library_definitions.end() && library_names_.count(name))
+      if (found == library_definitions.end() && library_names_.contains(name))
         return;
       auto made = found == library_definitions.end() ? Association{.kind=SubobjectKinds} : found->second;
       made.library = library;
@@ -878,7 +878,7 @@ public:
           library_associated.insert(subobject.names[0]);
       }
     for (auto &[library, subobject] : library_subobjects)
-      if (auto of = kind(subobject.type); of >= 0 && !library_associated.count(subobject.name))
+      if (auto of = kind(subobject.type); of >= 0 && !library_associated.contains(subobject.name))
         associations.push_back(library_definitions[subobject.name]);
     for (auto &subobject : subobjects)
       if (subobject.Type == D3D12_STATE_SUBOBJECT_TYPE_DXIL_SUBOBJECT_TO_EXPORTS_ASSOCIATION) {
@@ -895,7 +895,7 @@ public:
         association.root = found->second.root;
         association.values = found->second.values;
         association.subobject.clear();
-      } else if (library_names_.count(association.subobject)) {
+      } else if (library_names_.contains(association.subobject)) {
         association.subobject.clear();
       } else if (type_ == D3D12_STATE_OBJECT_TYPE_RAYTRACING_PIPELINE) {
         ERR("CreateStateObject: an association names a subobject that no DXIL library defines");
@@ -995,7 +995,7 @@ public:
         return false;
       }
       unresolved = false;
-      validate(name, shader->second, group, configured.count(shader->second.library.get()));
+      validate(name, shader->second, group, configured.contains(shader->second.library.get()));
       if (failed)
         return false;
       auto global_association = resolve(Global, name, shader->second, group),
@@ -1025,17 +1025,17 @@ public:
     for (auto &[name, shader] : shaders_) {
       auto of = shader.info.kind;
       bool named = of == SM50_RAY_SHADER_RAY_GENERATION || of == SM50_RAY_SHADER_MISS || of == SM50_RAY_SHADER_CALLABLE;
-      if (named && (!pParent || !pParent->shaders_.count(name))) {
-        RayExport to = exports_.count(name) ? exports_.at(name) : RayExport{};
+      if (named && (!pParent || !pParent->shaders_.contains(name))) {
+        RayExport to = exports_.contains(name) ? exports_.at(name) : RayExport{};
         if (function(to, 0, name, nullptr))
           exports_.insert_or_assign(name, std::move(to));
-      } else if ((!pParent || !pParent->shaders_.count(name)) &&
+      } else if ((!pParent || !pParent->shaders_.contains(name)) &&
                std::ranges::none_of(hit_groups, [&](const HitGroup &group) {
                  return std::ranges::find(group.imports, name) != std::end(group.imports);
                })) {
-        if (configured.count(shader.library.get())) {
+        if (configured.contains(shader.library.get())) {
           unresolved = false;
-          validate(name, shader, nullptr, configured.count(shader.library.get()));
+          validate(name, shader, nullptr, configured.contains(shader.library.get()));
           failed |= unresolved && !deferred_;
         } else {
           RayExport checked;
@@ -1044,7 +1044,7 @@ public:
       }
     }
     for (auto &group : hit_groups) {
-      if (exports_.count(group.name)) {
+      if (exports_.contains(group.name)) {
         ERR("CreateStateObject: two exports have a hit group's name");
         return E_INVALIDARG;
       }
@@ -1164,7 +1164,7 @@ public:
     {
       std::unique_lock<mullion::mutex> lock(pipeline_lock_);
       stack_size_ = PipelineStackSizeInBytes;
-      known = pipelines_.count(CallDepth());
+      known = pipelines_.contains(CallDepth());
     }
     if (type_ != D3D12_STATE_OBJECT_TYPE_RAYTRACING_PIPELINE || known)
       return;

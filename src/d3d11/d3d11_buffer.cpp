@@ -67,10 +67,10 @@ MapSharedBufferContents(HANDLE mapping, uint64_t length) {
     CloseHandle(mapping);
     return {};
   }
-  return std::shared_ptr<void>(contents, [mapping](void *view) {
+  return {contents, [mapping](void *view) {
     UnmapViewOfFile(view);
     CloseHandle(mapping);
-  });
+  }};
 }
 
 #pragma endregion
@@ -225,7 +225,7 @@ public:
       return TResourceBase<tag_buffer>::GetSharedHandle(pSharedHandle);
     if (!pSharedHandle)
       return E_INVALIDARG;
-    *pSharedHandle = reinterpret_cast<HANDLE>(static_cast<uintptr_t>(share_id_ | shared_buffer_handle_marker));
+    *pSharedHandle = reinterpret_cast<HANDLE>(static_cast<uintptr_t>(share_id_ | shared_buffer_handle_marker)); // NOLINT(performance-no-int-to-ptr)
     return S_OK;
   }
 
