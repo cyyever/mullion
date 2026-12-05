@@ -326,7 +326,8 @@ public:
     if (FAILED(device_->RemovedReason()))
       return FAIL(DXGI_ERROR_DEVICE_REMOVED);
     follower_.follow(hWnd, native_view_);
-    bool window_occluded = isWindowOccluded(native_view_, wsi::isMinimized(hWnd));
+    bool window_minimized = wsi::isMinimized(hWnd);
+    bool window_occluded = isWindowOccluded(hWnd, native_view_, window_minimized);
     if (PresentFlags & DXGI_PRESENT_TEST)
       return S_OK;
     auto began = diag::profile ? diag::Now() : 0;
