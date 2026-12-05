@@ -1968,7 +1968,7 @@ Converter::WriteTexel(
     auto From = ir.GetInsertBlock();
     auto Done = ir.GetInsertPoint() == From->end() ? llvm::BasicBlock::Create(ctx.llvm, "", From->getParent())
                                                    : llvm::SplitBlock(From, &*ir.GetInsertPoint());
-    if (auto Branch = From->getTerminator())
+    if (auto Branch = From->getTerminatorOrNull())
       Branch->eraseFromParent();
     auto SparseBB = llvm::BasicBlock::Create(ctx.llvm, "", From->getParent(), Done);
     auto HWBB = llvm::BasicBlock::Create(ctx.llvm, "", From->getParent(), Done);
@@ -1998,7 +1998,7 @@ Converter::ReadTexel(
     auto From = ir.GetInsertBlock();
     auto Done = ir.GetInsertPoint() == From->end() ? llvm::BasicBlock::Create(ctx.llvm, "", From->getParent())
                                                    : llvm::SplitBlock(From, &*ir.GetInsertPoint());
-    if (auto Branch = From->getTerminator())
+    if (auto Branch = From->getTerminatorOrNull())
       Branch->eraseFromParent();
     auto SparseBB = llvm::BasicBlock::Create(ctx.llvm, "", From->getParent(), Done);
     auto HWBB = llvm::BasicBlock::Create(ctx.llvm, "", From->getParent(), Done);
@@ -4290,7 +4290,7 @@ Converter::operator()(const InstAtomicImmIncrement &atomic) {
   auto *orig_bb = ir.GetInsertBlock();
   auto *merge_bb = ir.GetInsertPoint() == orig_bb->end() ? llvm::BasicBlock::Create(ctx.llvm, "", ctx.function)
                                                          : llvm::SplitBlock(orig_bb, &*ir.GetInsertPoint());
-  if (auto *term = orig_bb->getTerminator())
+  if (auto *term = orig_bb->getTerminatorOrNull())
     term->eraseFromParent();
   auto *then_bb = llvm::BasicBlock::Create(ctx.llvm, "", ctx.function, merge_bb);
   ir.SetInsertPoint(orig_bb);
@@ -4317,7 +4317,7 @@ Converter::operator()(const InstAtomicImmDecrement &atomic) {
   auto *orig_bb = ir.GetInsertBlock();
   auto *merge_bb = ir.GetInsertPoint() == orig_bb->end() ? llvm::BasicBlock::Create(ctx.llvm, "", ctx.function)
                                                          : llvm::SplitBlock(orig_bb, &*ir.GetInsertPoint());
-  if (auto *term = orig_bb->getTerminator())
+  if (auto *term = orig_bb->getTerminatorOrNull())
     term->eraseFromParent();
   auto *then_bb = llvm::BasicBlock::Create(ctx.llvm, "", ctx.function, merge_bb);
   ir.SetInsertPoint(orig_bb);
