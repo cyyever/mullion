@@ -2634,38 +2634,101 @@ struct macdrv_functions_t {
 @public
   CAMetalLayer *layer;
   NSView *view;
+  NSWindow *observed_window;
+  id occlusion_observer;
+  struct WMTWindowPlacement last_placement;
+  bool has_placement;
+  _Atomic bool occluded;
+  _Atomic bool released;
+  pthread_mutex_t wake_mutex;
+  pthread_cond_t wake_cond;
 }
 @end
 
 @implementation MullionMetalHost
+- (instancetype)init {
+  if ((self = [super init])) {
+    has_placement = false;
+    atomic_init(&occluded, false);
+    atomic_init(&released, false);
+    pthread_mutex_init(&wake_mutex, NULL);
+    pthread_cond_init(&wake_cond, NULL);
+  }
+  return self;
+}
+
+- (void)dealloc {
+  pthread_cond_destroy(&wake_cond);
+  pthread_mutex_destroy(&wake_mutex);
+  [super dealloc];
+}
 @end
+
+static void
+MullionApplyPlacement(MullionMetalHost *host, NSWindow *window, struct WMTWindowPlacement placement) {
+  NSScreen *primary = NSScreen.screens.firstObject;
+  if (!primary || primary.frame.size.width <= 0 || primary.frame.size.height <= 0)
+    return;
+  NSView *content = window.contentView;
+  if (!content || content.bounds.size.width <= 0 || content.bounds.size.height <= 0)
+    return;
+  struct WMTPlacementRect rect = WMTComputeWindowPlacementRect(
+      placement, primary.frame.size.width, primary.frame.size.height, content.bounds.size.width,
+      content.bounds.size.height, content.isFlipped
+  );
+  NSRect area = NSMakeRect(rect.x, rect.y, rect.width, rect.height);
+  if (!host->view) {
+    host->view = [[MullionMetalView alloc] initWithFrame:area];
+    host->view.layer = host->layer;
+    host->view.wantsLayer = YES;
+  }
+  // a window given another parent takes its view along
+  if (host->view.superview != content)
+    [content addSubview:host->view positioned:NSWindowAbove relativeTo:nil];
+  if (!NSEqualRects(host->view.frame, area))
+    host->view.frame = area;
+  host->last_placement = placement;
+  host->has_placement = true;
+}
+
+static void
+MullionUpdateOcclusion(MullionMetalHost *host, NSWindow *window) {
+  bool is_occluded = window && !(window.occlusionState & NSWindowOcclusionStateVisible);
+  bool prev = atomic_exchange_explicit(&host->occluded, is_occluded, memory_order_acq_rel);
+  if (!is_occluded && host->has_placement && window)
+    MullionApplyPlacement(host, window, host->last_placement);
+  if (prev && !is_occluded) {
+    pthread_mutex_lock(&host->wake_mutex);
+    pthread_cond_broadcast(&host->wake_cond);
+    pthread_mutex_unlock(&host->wake_mutex);
+  }
+}
 
 // puts a host's view over its window's client area, making it when it is not there yet. on the main thread
 static void
 MullionPlace(MullionMetalHost *host, struct WMTWindowPlacement placement) {
-  NSScreen *primary = NSScreen.screens.firstObject;
-  if (!primary || primary.frame.size.width <= 0 || primary.frame.size.height <= 0)
-    return;
   for (NSWindow *window in [NSApp windows]) {
     // a 32-bit program's handle is the low half of Wine's
     if (![window respondsToSelector:@selector(hwnd)] ||
         (uint32_t)(uintptr_t)((void *(*)(id, SEL))objc_msgSend)(window, @selector(hwnd)) != (uint32_t)placement.top_level)
       continue;
-    NSView *content = window.contentView;
-    struct WMTPlacementRect rect = WMTComputeWindowPlacementRect(
-        placement, primary.frame.size.width, primary.frame.size.height, content.bounds.size.width,
-        content.bounds.size.height, content.isFlipped
-    );
-    NSRect area = NSMakeRect(rect.x, rect.y, rect.width, rect.height);
-    if (!host->view) {
-      host->view = [[MullionMetalView alloc] initWithFrame:area];
-      host->view.layer = host->layer;
-      host->view.wantsLayer = YES;
+    MullionApplyPlacement(host, window, placement);
+    if (host->observed_window != window) {
+      if (host->occlusion_observer) {
+        [[NSNotificationCenter defaultCenter] removeObserver:host->occlusion_observer];
+        host->occlusion_observer = nil;
+      }
+      host->observed_window = window;
+      MullionMetalHost *unretained_host = host;
+      host->occlusion_observer = [[NSNotificationCenter defaultCenter]
+          addObserverForName:NSWindowDidChangeOcclusionStateNotification
+                      object:window
+                       queue:nil
+                  usingBlock:^(NSNotification *note) {
+                    MullionUpdateOcclusion(unretained_host, (NSWindow *)note.object);
+                  }];
+      MullionUpdateOcclusion(host, window);
     }
-    // a window given another parent takes its view along
-    if (host->view.superview != content)
-      [content addSubview:host->view positioned:NSWindowAbove relativeTo:nil];
-    host->view.frame = area;
     return;
   }
   NSLog(@"winemetal: no window to present %#llx in", placement.top_level);
@@ -2741,6 +2804,53 @@ _MetalView_setPlacement(void *obj) {
 }
 
 static NTSTATUS
+_MetalView_isOccluded(void *obj) {
+  struct unixcall_metal_view_is_occluded *params = obj;
+  params->ret = 0;
+  if (params->view && [(id)params->view isKindOfClass:[MullionMetalHost class]]) {
+    MullionMetalHost *host = (MullionMetalHost *)params->view;
+    params->ret = atomic_load_explicit(&host->occluded, memory_order_acquire) ? 1 : 0;
+  }
+  return STATUS_SUCCESS;
+}
+
+static NTSTATUS
+_MetalView_waitUntilVisible(void *obj) {
+  struct unixcall_metal_view_wait_visible *params = obj;
+  params->ret = 1;
+  if (!params->view || ![(id)params->view isKindOfClass:[MullionMetalHost class]])
+    return STATUS_SUCCESS;
+  MullionMetalHost *host = [(MullionMetalHost *)params->view retain];
+  if (params->timeout_ms > 0 &&
+      atomic_load_explicit(&host->occluded, memory_order_acquire) &&
+      !atomic_load_explicit(&host->released, memory_order_acquire)) {
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    uint64_t deadline_ns = (uint64_t)now.tv_sec * 1000000000ULL + (uint64_t)now.tv_nsec +
+                           (uint64_t)params->timeout_ms * 1000000ULL;
+    pthread_mutex_lock(&host->wake_mutex);
+    while (atomic_load_explicit(&host->occluded, memory_order_acquire) &&
+           !atomic_load_explicit(&host->released, memory_order_acquire)) {
+      clock_gettime(CLOCK_MONOTONIC, &now);
+      uint64_t cur_ns = (uint64_t)now.tv_sec * 1000000000ULL + (uint64_t)now.tv_nsec;
+      if (cur_ns >= deadline_ns)
+        break;
+      uint64_t rem_ns = deadline_ns - cur_ns;
+      struct timespec rel = {
+          .tv_sec = (time_t)(rem_ns / 1000000000ULL),
+          .tv_nsec = (long)(rem_ns % 1000000000ULL),
+      };
+      if (pthread_cond_timedwait_relative_np(&host->wake_cond, &host->wake_mutex, &rel) == ETIMEDOUT)
+        break;
+    }
+    pthread_mutex_unlock(&host->wake_mutex);
+  }
+  params->ret = atomic_load_explicit(&host->occluded, memory_order_acquire) ? 0 : 1;
+  [host release];
+  return STATUS_SUCCESS;
+}
+
+static NTSTATUS
 _ReleaseMetalView(void *obj) {
   struct unixcall_generic_obj_noret *params = obj;
 
@@ -2755,7 +2865,16 @@ _ReleaseMetalView(void *obj) {
 
   if ([(id)params->handle isKindOfClass:[MullionMetalHost class]]) {
     MullionMetalHost *host = (MullionMetalHost *)params->handle;
+    atomic_store_explicit(&host->released, true, memory_order_release);
+    pthread_mutex_lock(&host->wake_mutex);
+    pthread_cond_broadcast(&host->wake_cond);
+    pthread_mutex_unlock(&host->wake_mutex);
     dispatch_async(dispatch_get_main_queue(), ^{
+      if (host->occlusion_observer) {
+        [[NSNotificationCenter defaultCenter] removeObserver:host->occlusion_observer];
+        host->occlusion_observer = nil;
+      }
+      host->observed_window = nil;
       [host->view removeFromSuperview];
       [host->view release];
       [host->layer release];
@@ -8015,6 +8134,8 @@ const void *__wine_unix_call_funcs[] = {
     &_WMTVideoDecoder_destroy,
     &_WMTVideoDecoder_decode,
     &_WMTVideoProcessor_blt,
+    &_MetalView_isOccluded,
+    &_MetalView_waitUntilVisible,
 };
 
 #ifndef MULLION_NATIVE
@@ -8243,6 +8364,8 @@ const void *__wine_unix_call_wow64_funcs[] = {
     &_WMTVideoDecoder_destroy,
     &_WMTVideoDecoder_decode,
     &_WMTVideoProcessor_blt,
+    &_MetalView_isOccluded,
+    &_MetalView_waitUntilVisible,
 };
 _Static_assert(sizeof(__wine_unix_call_wow64_funcs) / sizeof(__wine_unix_call_wow64_funcs[0]) == WMTUnixCallCount,
                "32-bit bridge call count");

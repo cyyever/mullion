@@ -49,7 +49,11 @@ public:
       follows_ = view && WMT::SetMetalViewPlacement(view, placement_);
     if (!follows_)
       return;
+    if (IsIconic(hWindow))
+      return;
     auto now = windowPlacement(hWindow);
+    if (now.width <= 0 || now.height <= 0)
+      return;
     if (!memcmp(&now, &placement_, sizeof(now)))
       return;
     placement_ = now;
@@ -60,5 +64,31 @@ private:
   WMTWindowPlacement placement_{};
   bool follows_ = false;
 };
+
+inline bool
+isWindowPropOccluded(HWND hWindow) {
+  if (!hWindow)
+    return false;
+  HWND top_level = GetAncestor(hWindow, GA_ROOT);
+  return GetPropW(top_level ? top_level : hWindow, L"__wine_mac_occluded") != nullptr;
+}
+
+inline bool
+isWindowOccluded(HWND hWindow, WMT::Object view, bool minimized) {
+  return minimized || WMT::IsMetalViewOccluded(view) || isWindowPropOccluded(hWindow);
+}
+
+inline void
+waitWindowVisible(HWND hWindow, WMT::Object view, uint32_t timeout_ms) {
+  if (WMT::IsMetalViewOccluded(view)) {
+    WMT::WaitMetalViewVisible(view, timeout_ms);
+    return;
+  }
+  for (uint32_t waited = 0; waited < timeout_ms; waited += 16) {
+    if ((!hWindow || !IsIconic(hWindow)) && !isWindowPropOccluded(hWindow))
+      break;
+    Sleep(16);
+  }
+}
 
 } // namespace mullion

@@ -2703,7 +2703,7 @@ public:
   Present(
       IUnknown *swapchain, Presenter *presenter, ID3D12Resource *backbuffer, TextureViewKey view,
       HANDLE hLantecyWaitable, double after, uint64_t id, uint64_t number, ID3D12Resource *previous,
-      std::vector<PresentCopy> copies, SpatialScaler *scaler, WMT::Texture upscaled
+      std::vector<PresentCopy> copies, SpatialScaler *scaler, WMT::Texture upscaled, bool occluded
   ) override {
     if (device_->NamesPasses()) {
       std::chrono::steady_clock::time_point unset;
@@ -2716,15 +2716,16 @@ public:
               backbuffer = Com<MTLD3D12Resource, false>(static_cast<MTLD3D12Resource *>(backbuffer)), view,
               hLantecyWaitable, after, id, number, state,
               previous = Com<MTLD3D12Resource, false>(static_cast<MTLD3D12Resource *>(previous)), copies,
-              scaler = Rc(scaler), upscaled = WMT::Reference<WMT::Texture>(upscaled)] {
+              scaler = Rc(scaler), upscaled = WMT::Reference<WMT::Texture>(upscaled), occluded] {
           Commit(
               presenter, backbuffer.ptr(), view, state, hLantecyWaitable, after, id, number, previous.ptr(), copies,
-              scaler.ptr(), upscaled
+              scaler.ptr(), upscaled, occluded
           );
         }))
       return S_OK;
     return Commit(
-        presenter, backbuffer, view, state, hLantecyWaitable, after, id, number, previous, copies, scaler, upscaled
+        presenter, backbuffer, view, state, hLantecyWaitable, after, id, number, previous, copies, scaler, upscaled,
+        occluded
     );
   }
 
@@ -2811,7 +2812,7 @@ public:
   Commit(
       Presenter *presenter, ID3D12Resource *backbuffer, TextureViewKey shown, const Presenter::PresentState &state,
       HANDLE hLantecyWaitable, double after, uint64_t id, uint64_t number, ID3D12Resource *previous,
-      const std::vector<PresentCopy> &copies, SpatialScaler *scaler, WMT::Texture upscaled
+      const std::vector<PresentCopy> &copies, SpatialScaler *scaler, WMT::Texture upscaled, bool occluded
   ) {
     Trace("Present");
     FLIGHT_HEAVY(Present, "queue %p: Present %llu", this, number);
@@ -2850,47 +2851,49 @@ public:
     }
 
     // MetalFX: the shown view, upscaled after all the work before it, and presented from `upscaled` once the scaler
-    // is done (as the D3D11 swap chain does)
-    WMT::Texture source = g->texture->view(shown).texture;
-    if (scaler && upscaled) {
-      auto begin = cmdbuf.blitCommandEncoder();
-      WaitAll([&](WMT::Fence fence) { begin.waitForFence(fence); });
-      begin.updateFence(scaler->fence());
-      begin.endEncoding();
-      cmdbuf.encodeSpatialScale(scaler->scaler(), source, upscaled, scaler->fence());
-      source = upscaled;
-    }
+    // is done (as the D3D11 swap chain does). Skip presentation passes while the host window is occluded.
+    if (!occluded) {
+      WMT::Texture source = g->texture->view(shown).texture;
+      if (scaler && upscaled) {
+        auto begin = cmdbuf.blitCommandEncoder();
+        WaitAll([&](WMT::Fence fence) { begin.waitForFence(fence); });
+        begin.updateFence(scaler->fence());
+        begin.endEncoding();
+        cmdbuf.encodeSpatialScale(scaler->scaler(), source, upscaled, scaler->fence());
+        source = upscaled;
+      }
 
-    unsigned present_encoders = 0;
-    auto drawable = presenter->encodeCommands(
-        MetalCommandBuffer(cmdbuf), source, state,
-        [&](auto encoder) {
-          WaitAll([&](WMT::Fence fence) { encoder.waitForFence(fence, WMTRenderStageFragment); });
-          if (scaler && upscaled)
-            encoder.waitForFence(scaler->fence(), WMTRenderStageFragment);
-        },
-        [&](auto encoder) { encoder.updateFence(fence_, WMTRenderStageFragment); }, inflight_cmdbuf_seq_.load(),
-        diag::trace_encoders ? &present_encoders : nullptr
-    );
-    if (diag::trace_encoders && present_encoders) {
-      scope.inflight->physical[WMTMetal4Render]++;
-      scope.inflight->physical[WMTMetal4Blit] += present_encoders - 1;
-    }
+      unsigned present_encoders = 0;
+      auto drawable = presenter->encodeCommands(
+          MetalCommandBuffer(cmdbuf), source, state,
+          [&](auto encoder) {
+            WaitAll([&](WMT::Fence fence) { encoder.waitForFence(fence, WMTRenderStageFragment); });
+            if (scaler && upscaled)
+              encoder.waitForFence(scaler->fence(), WMTRenderStageFragment);
+          },
+          [&](auto encoder) { encoder.updateFence(fence_, WMTRenderStageFragment); }, inflight_cmdbuf_seq_.load(),
+          diag::trace_encoders ? &present_encoders : nullptr
+      );
+      if (diag::trace_encoders && present_encoders) {
+        scope.inflight->physical[WMTMetal4Render]++;
+        scope.inflight->physical[WMTMetal4Blit] += present_encoders - 1;
+      }
 
-    if (!drawable)
-      scope.inflight->completed = [presenter = Rc(presenter), after] { presenter->drawToWindow(after); };
-    else if (after > 0)
-      cmdbuf.presentDrawableAfterMinimumDuration(drawable, after);
-    else
-      cmdbuf.presentDrawable(drawable);
-    // a swap chain makes a new scaler when its layer's size changes (FollowLayerSize): the one this frame upscales
-    // with, and its texture, last until the GPU is done with them
-    if (scaler && upscaled)
-      scope.inflight->completed = [then = std::move(scope.inflight->completed), scaler = Rc(scaler),
-                                   upscaled = WMT::Reference<WMT::Texture>(upscaled)] {
-        if (then)
-          then();
-      };
+      if (!drawable)
+        scope.inflight->completed = [presenter = Rc(presenter), after] { presenter->drawToWindow(after); };
+      else if (after > 0)
+        cmdbuf.presentDrawableAfterMinimumDuration(drawable, after);
+      else
+        cmdbuf.presentDrawable(drawable);
+      // a swap chain makes a new scaler when its layer's size changes (FollowLayerSize): the one this frame upscales
+      // with, and its texture, last until the GPU is done with them
+      if (scaler && upscaled)
+        scope.inflight->completed = [then = std::move(scope.inflight->completed), scaler = Rc(scaler),
+                                     upscaled = WMT::Reference<WMT::Texture>(upscaled)] {
+          if (then)
+            then();
+        };
+    }
     if (!dump_frames.empty()) {
       DumpFrame(backbuffer, *scope.inflight, id, number);
       scope.inflight->settles = true;

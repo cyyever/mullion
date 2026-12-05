@@ -884,7 +884,8 @@ public:
     HRESULT hr = S_OK;
     follower_.follow(hWnd, native_view_);
     bool window_minimized = wsi::isMinimized(hWnd);
-    if ((window_minimized || desc_.Width == 0 || desc_.Height == 0)
+    bool window_occluded = isWindowOccluded(hWnd, native_view_, window_minimized);
+    if ((window_occluded || desc_.Width == 0 || desc_.Height == 0)
         // MSDN: You will not receive DXGI_STATUS_OCCLUDED if you're using a flip model swap chain.
         && desc_.SwapEffect <= DXGI_SWAP_EFFECT_SEQUENTIAL)
       hr = DXGI_STATUS_OCCLUDED;
@@ -930,7 +931,7 @@ public:
     auto &cmd_queue = device_->GetMullionDevice().queue();
     auto chunk = cmd_queue.CurrentChunk();
     chunk->signal_frame_latency_fence_ = cmd_queue.CurrentFrameSeq();
-    if (!native_view_)
+    if (!native_view_ && !window_occluded)
       chunk->completed = [presenter = presenter, vsync_duration] { presenter->drawToWindow(vsync_duration); };
     if (target_) {
       auto output = static_cast<MTLDXGIOutput *>(target_.ptr());
@@ -946,16 +947,19 @@ public:
         this, vsync_duration, backbuffer = backbuffers_[0]->texture(), eye,
         sync_state = SyncFrame(++presentation_count_),
         upscaled = upscaled_backbuffer_->texture(),
-        scaler = this->metalfx_scaler, state = presenter->synchronizeLayerProperties()
+        scaler = this->metalfx_scaler, state = presenter->synchronizeLayerProperties(),
+        occluded = window_occluded
       ](ArgumentEncodingContext &ctx) mutable {
-        auto &scaler_info = ctx.currentFrameStatistics().last_scaler_info;
-        scaler_info.type = ScalerType::Spatial;
-        scaler_info.input_width = backbuffer->width();
-        scaler_info.input_height = backbuffer->height();
-        scaler_info.output_width = upscaled->width();
-        scaler_info.output_height = upscaled->height();
-        ctx.upscale(backbuffer, eye, upscaled, scaler);
-        ctx.present(upscaled, upscaled->fullView, presenter, vsync_duration, std::move(state));
+        if (!occluded) {
+          auto &scaler_info = ctx.currentFrameStatistics().last_scaler_info;
+          scaler_info.type = ScalerType::Spatial;
+          scaler_info.input_width = backbuffer->width();
+          scaler_info.input_height = backbuffer->height();
+          scaler_info.output_width = upscaled->width();
+          scaler_info.output_height = upscaled->height();
+          ctx.upscale(backbuffer, eye, upscaled, scaler);
+          ctx.present(upscaled, upscaled->fullView, presenter, vsync_duration, std::move(state));
+        }
         if (present_semaphore_) {
           if (diag::profile)
             diag::LatencyReleased(present_semaphore_);
@@ -967,10 +971,11 @@ public:
       chunk->emitcc([
         this, vsync_duration, state = presenter->synchronizeLayerProperties(),
         sync_state = SyncFrame(++presentation_count_),
-        backbuffer = backbuffers_[0]->texture(), eye
+        backbuffer = backbuffers_[0]->texture(), eye,
+        occluded = window_occluded
       ](ArgumentEncodingContext &ctx) mutable {
         // a composition swap chain's frame is its buffer, which a compositor reads
-        if (hWnd)
+        if (hWnd && !occluded)
           ctx.present(backbuffer, eye, presenter, vsync_duration, std::move(state));
         if (present_semaphore_) {
           if (diag::profile)
@@ -1001,7 +1006,9 @@ public:
     lock.unlock(); // since PresentBoundary() will and should only stall current thread
 
     cmd_queue.PresentBoundary();
-    {
+    if (window_occluded) {
+      waitWindowVisible(hWnd, native_view_, 100);
+    } else {
       // Pace on the game's Present() thread after PresentBoundary() so the
       // CommandChunk queue drains instead of backing up input-to-display latency.
       // When MULLION_MAX_FPS is unset, default to 60 FPS only for uncapped
