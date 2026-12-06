@@ -58,7 +58,8 @@ def makefile(path):
 def wine_suite(dll, source, objects, out):
     """Wine's tests of one library: the program, its test functions, and how one of them is run"""
     tests, made = source / "dlls" / dll / "tests", makefile(objects / "Makefile")
-    rules, arch = makefile(tests / "Makefile.in"), made["PE_ARCHS"][0]
+    rules = makefile(tests / "Makefile.in")
+    arch = "x86_64" if "x86_64" in made["PE_ARCHS"] else made["PE_ARCHS"][0]
     cc, flags = made[f"{arch}_CC"], made[f"{arch}_EXTRACFLAGS"] + made[f"{arch}_CFLAGS"]
     includes = [f"-I{objects / 'include'}", f"-I{source / 'include'}", f"-I{source / 'include' / 'msvcrt'}"]
     # the test's main() queues or calls its test functions by name: each such statement of its body goes behind a
@@ -84,9 +85,17 @@ def wine_suite(dll, source, objects, out):
                          *includes, tests / rc])
     build(commands)
     # the import libraries of the build tree: the test's own, then what every test of Wine's links
-    libraries = [next(objects.glob(f"dlls/*/{arch}-windows/lib{name}.a")) for name in rules["IMPORTS"]]
-    libraries += [objects / where / f"{arch}-windows" / f"lib{Path(where).name}.a" for where in
+    import shutil
+    syslib = Path(shutil.which(cc[0])).resolve().parents[1] / f"{arch}-w64-mingw32" / "lib"
+    libraries = [next(objects.glob(f"dlls/*/{arch}-windows/lib{name}.a"),
+                      syslib / f"lib{name}_47.a" if (syslib / f"lib{name}_47.a").exists() else syslib / f"lib{name}.a")
+                 for name in rules["IMPORTS"]]
+    libraries += [next((objects / p for p in (f"{where}/{arch}-windows/lib{Path(where).name}.a",
+                                               f"dlls/{Path(where).name}/{arch}-windows/lib{Path(where).name}.a")
+                        if (objects / p).exists())) for where in
                   ("libs/winecrt0", "libs/compiler-rt", "dlls/msvcrt", "dlls/kernel32", "dlls/ntdll")]
+    if builtins := next(syslib.parents[1].glob(f"lib/clang/*/lib/windows/libclang_rt.builtins-{arch}.a"), None):
+        libraries.append(builtins)
     exe = out / f"{dll}_test.exe"
     build([[objects / "tools" / "winegcc" / "winegcc", "-o", exe, "--wine-objdir", objects, f"--cc-cmd={' '.join(cc)}",
             "-b", f"{arch}-windows", *rules.get("EXTRADLLFLAGS", []), *compiled, *libraries, *made[f"{arch}_LDFLAGS"]]])
@@ -96,8 +105,10 @@ def wine_suite(dll, source, objects, out):
 def vkd3d_suite(checkout, builds, binary, env, out):
     """vkd3d-proton's Direct3D 12 tests: the program, its tests, and how one of them is run"""
     # the build's compiler, and the IDL compiler of its toolchain
+    import shutil
     cc = run.compiler(builds)
-    widl = cc[0].rsplit("-", 1)[0] + "-widl"
+    widl_candidate = cc[0].rsplit("-", 1)[0] + "-widl"
+    widl = widl_candidate if Path(widl_candidate).is_file() else (shutil.which(Path(widl_candidate).name) or shutil.which("widl") or widl_candidate)
     meson = lambda path, name: re.findall(r"'(\w+\.\w+)'", re.search(rf"{name} = \[(.*?)\]", path.read_text(), re.S)[1])
     (out / "include").mkdir(parents=True, exist_ok=True)
     build([[widl, "-h", "-o", out / "include" / f"{Path(idl).stem}.h", checkout / "include" / idl]

@@ -2492,6 +2492,10 @@ public:
       return;
     if (Bundled() && Record([=](auto *l) { l->Dispatch(X, Y, Z); }))
       return;
+    // Match NVIDIA & D3D12 spec when reporting an NVIDIA adapter (vkd3d-proton test_dispatch_huge_groups).
+    if (device_->nvidia_adapter &&
+        (Y > D3D12_CS_DISPATCH_MAX_THREAD_GROUPS_PER_DIMENSION || Z > D3D12_CS_DISPATCH_MAX_THREAD_GROUPS_PER_DIMENSION))
+      return;
     if (pso_compute_ && pso_compute_->groups_work_together) {
       PredicatedPasses predicated(this);
       auto parts = static_cast<ComputePartsEncoderData *>(StartComputePass(true));

@@ -122,7 +122,7 @@ public:
         B.CreateStructGEP(RootArgumentsType, Arg, Index),
         llvm::PointerType::get(AIR.getContext(), Arg->getType()->getPointerAddressSpace())
     );
-    return {Pointer, nullptr, RootArgumentsType->getElementType(Index)->isIntegerTy(64)};
+    return {.Pointer = Pointer, .Metadata = nullptr, .Fields = RootArgumentsType->getElementType(Index)->isIntegerTy(64)};
   };
 
   std::optional<ConstantBufferDescriptor>
