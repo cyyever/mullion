@@ -110,7 +110,8 @@ Converter::LoadConstantBuffer(const ConstantBufferDescriptor &Buffer, llvm::Valu
     // as its own 32 bits, Apple's compiler crashed making an object function that also writes its payload first
     // (vkd3d-proton's test_amplification_shader_execute_indirect_state), or made one that drew nothing
     auto Field = ir.CreateLoad(
-        ir.getInt64Ty(), ir.CreatePointerCast(Pointer, ir.getInt64Ty()->getPointerTo(Pointer->getType()->getPointerAddressSpace()))
+        ir.getInt64Ty(),
+        ir.CreatePointerCast(Pointer, llvm::PointerType::get(ir.getInt64Ty()->getContext(), Pointer->getType()->getPointerAddressSpace()))
     );
     return ir.CreateTrunc(Dword & 1 ? ir.CreateLShr(Field, 32) : Field, air.getIntTy());
   };

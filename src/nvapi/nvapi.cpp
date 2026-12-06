@@ -1190,13 +1190,24 @@ static void *QueryInterfaceImpl(NvU32 id) {
 
 }; // namespace mullion
 
+static bool
+IsSteamClientProcess() {
+  auto exe = mullion::env::getExeName();
+  std::ranges::transform(exe, exe.begin(), [](unsigned char c) { return std::tolower(c); });
+  return exe == "steam.exe" || exe == "steamwebhelper.exe" || exe == "steamservice.exe" ||
+         exe == "gameoverlayui.exe" || exe == "steamerrorreporter.exe";
+}
+
 // NVAPI answers programs Mullion shows an NVIDIA GPU to (NvidiaExtensionRequested in dxgi.cpp: enabled by default
 // unless MULLION_ENABLE_NVEXT=0 or dxgi.customVendorId explicitly selects a non-NVIDIA vendor).
 // Avoid Config::getInstance() under the PE loader lock; NvAPI_Initialize() checks DXGI's NVEXT state for config gating.
+// Steam's own processes hang when nvapi64.dll is loaded (src/nvngx/signing/README.md), so refuse attach for them.
 extern "C" BOOL WINAPI
 DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved) {
   if (reason != DLL_PROCESS_ATTACH)
     return TRUE;
+  if (IsSteamClientProcess())
+    return FALSE;
   if (mullion::env::getEnvVar("MULLION_ENABLE_NVEXT") == "0")
     return FALSE;
   DisableThreadLibraryCalls(instance);

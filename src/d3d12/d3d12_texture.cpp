@@ -91,11 +91,11 @@ FormatsAllow(MTLD3D12Device *Device, const D3D12_RESOURCE_DESC &Desc, std::span<
   for (auto [flag, need] : {std::pair{D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_FORMAT_SUPPORT1_RENDER_TARGET},
                             std::pair{D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL, D3D12_FORMAT_SUPPORT1_DEPTH_STENCIL}}) {
     auto has = [&](uint32_t format) {
-      D3D12_FEATURE_DATA_FORMAT_SUPPORT support{DXGI_FORMAT(format)};
+      D3D12_FEATURE_DATA_FORMAT_SUPPORT support{.Format = DXGI_FORMAT(format)};
       return SUCCEEDED(Device->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof(support))) &&
              (support.Support1 & need);
     };
-    if (!(Desc.Flags & flag) || has(Desc.Format) || std::any_of(Castable.begin(), Castable.end(), has))
+    if (!(Desc.Flags & flag) || has(Desc.Format) || std::ranges::any_of(Castable, has))
       continue;
     uint32_t type = DXGIFormatType(Desc.Format), member = type;
     while (DXGIFormatType(member) == type && !has(member))

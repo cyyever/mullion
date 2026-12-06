@@ -441,6 +441,9 @@ public:
       : adapter_(adapter), command_library(adapter_->GetMTLDevice()),
         metal_version_(SM50_SHADER_METAL_VERSION(ShaderMetalVersion(adapter_->GetMTLDevice()))),
         shader_flags_(GPUShaderFlags(adapter_->GetMTLDevice())) {
+    DXGI_ADAPTER_DESC adapter_desc{};
+    if (SUCCEEDED(adapter_->GetDesc(&adapter_desc)))
+      nvidia_adapter = adapter_desc.VendorId == 0x10DE;
     mesh_bytes_per_draw = MeshBytesPerDraw(adapter_->GetMTLDevice());
     if (GetMTLDevice().supportsPlacementSparse())
       for (auto page : {WMTSparsePageSize16, WMTSparsePageSize64, WMTSparsePageSize256})
@@ -2687,7 +2690,7 @@ public:
   BufferMisused(D3D12_RESOURCE_DIMENSION Dimension, D3D12_BARRIER_LAYOUT Layout, std::span<const DXGI_FORMAT> Castable) {
     return Dimension == D3D12_RESOURCE_DIMENSION_BUFFER &&
            (Layout != D3D12_BARRIER_LAYOUT_UNDEFINED ||
-            std::any_of(Castable.begin(), Castable.end(), [](auto format) { return format != DXGI_FORMAT_UNKNOWN; }));
+            std::ranges::any_of(Castable, [](auto format) { return format != DXGI_FORMAT_UNKNOWN; }));
   }
 
   HRESULT STDMETHODCALLTYPE

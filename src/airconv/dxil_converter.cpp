@@ -1525,7 +1525,7 @@ read_dxil(
   if (shader->shader_type == D3D10_SB_PIXEL_SHADER && info.discards &&
       (used({IsHelperLane, WaveAllBitCount, WavePrefixBitCount, WriteSamplerFeedback, WriteSamplerFeedbackBias,
              WriteSamplerFeedbackLevel, WriteSamplerFeedbackGrad, AtomicBinOp, AtomicCompareExchange}) ||
-       llvm::any_of(used_ops, [](uint32_t op) {
+       std::ranges::any_of(used_ops, [](uint32_t op) {
          return (op >= WaveIsFirstLane && op <= WavePrefixOp) || (op >= WaveMatch && op <= WaveMultiPrefixBitCount);
        })))
     shader->func_signature.DefineInput(air::InputInputCoverage{});
@@ -3498,7 +3498,7 @@ convert_dxil(
             ir.CreateAnd(offset, ir.getInt64(~7ull))
         );
         Value *field = ir.CreateLoad(ir.getInt64Ty(), ir.CreatePointerCast(at, PointerType::get(ir.getContext(), space)));
-        auto bits = ty->getPrimitiveSizeInBits().getFixedSize();
+        auto bits = ty->getPrimitiveSizeInBits().getFixedValue();
         field = ir.CreateTrunc(ir.CreateLShr(field, ir.CreateShl(ir.CreateAnd(offset, ir.getInt64(7)), 3)), ir.getIntNTy(bits));
         ret = ir.CreateBitCast(field, ty);
         break;
