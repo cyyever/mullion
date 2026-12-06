@@ -2170,7 +2170,7 @@ public:
         if (ppSOTargets)
           state_.StreamOutput.Targets[i].Buffer->QueryInterface(riid, &ppSOTargets[i]);
         if (pOffsets)
-          pOffsets[i] = ~0u;
+          pOffsets[i] = state_.StreamOutput.Targets[i].Offset;
       } else {
         if (ppSOTargets)
           ppSOTargets[i] = nullptr;
@@ -5298,8 +5298,10 @@ public:
   FragmentDepthBiasState
   GetFragmentDepthBiasState(UINT sample_count, bool triangle_topology) const {
     FragmentDepthBiasState out;
-    if (auto &gs = state_.ShaderStages[PipelineStage::Geometry].Shader)
-      triangle_topology = gs->GetManagedShader()->reflection().OutputPrimitive == D3D_PRIMITIVE_TRIANGLE;
+    if (auto &gs = state_.ShaderStages[PipelineStage::Geometry].Shader) {
+      if (auto *managed = gs->GetManagedShader())
+        triangle_topology = managed->reflection().OutputPrimitive == D3D_PRIMITIVE_TRIANGLE;
+    }
     if (state_.ShaderStages[PipelineStage::Pixel].Shader ||
         state_.ShaderStages[PipelineStage::Hull].Shader || !state_.OutputMerger.DSV || sample_count != 1 ||
         state_.OutputMerger.SampleMask != ~0u || !triangle_topology)

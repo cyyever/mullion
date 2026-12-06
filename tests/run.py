@@ -436,7 +436,15 @@ def symbolizer(builds):
     """the build's toolchain's symbolizer, or one on the PATH: a Mac that only runs the tests has no toolchain, and
     names a hung test's places by offset"""
     found = shutil.which(compiler(builds)[0])
-    return Path(found).resolve().parent / "llvm-symbolizer" if found else shutil.which("llvm-symbolizer")
+    if found:
+        sibling = Path(found).resolve().parent / "llvm-symbolizer"
+        if sibling.is_file():
+            return sibling
+    on_path = shutil.which("llvm-symbolizer")
+    if on_path:
+        return on_path
+    homebrew = Path("/opt/homebrew/opt/llvm/bin/llvm-symbolizer")
+    return homebrew if homebrew.is_file() else None
 
 
 def named(file, offset):

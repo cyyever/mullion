@@ -23,6 +23,7 @@ enum class AirAttribute {
   MustProgress,
   NoFree,
   NoSync,
+  NoMerge,
 };
 
 // a function that reads and writes no memory: ReadNone up to LLVM 15, memory(none) after, whose verifier rejects
@@ -739,6 +740,9 @@ public:
         break;
       case AirAttribute::NoSync:
         Add(Attribute::NoSync);
+        break;
+      case AirAttribute::NoMerge:
+        Add(Attribute::NoMerge);
         break;
       }
     }

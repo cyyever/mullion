@@ -80,7 +80,7 @@ llvm::Error verifyMeshOutputs(const llvm::Module &module) {
 template <typename T> llvm::Error prepareAIRAttributes(T &value) {
   // These promises may be discarded after optimization. Keep semantic and ABI
   // attributes, including convergent and the memory effects translated by AIR.
-  for (auto kind : {llvm::Attribute::NoCreateUndefOrPoison, llvm::Attribute::NoDivergenceSource})
+  for (auto kind : {llvm::Attribute::NoCreateUndefOrPoison, llvm::Attribute::NoDivergenceSource, llvm::Attribute::NoMerge})
     value.removeFnAttr(kind);
   // Value constraints only add optimization assumptions. Removing them from
   // the output does not change the defined executions of an optimized shader.

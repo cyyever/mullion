@@ -561,17 +561,10 @@ runOptimizationPasses(llvm::Module &M, llvm::raw_ostream &Error) {
       PB.buildFunctionSimplificationPipeline(OptimizationLevel::O2, ThinOrFullLTOPhase::None)
   ));
 
-  // loads move ahead of what uses them, at most 32 registers of values ahead
-  if (auto skip = getenv("MULLION_AIRCONV_SKIP"); !skip || !strstr(skip, "hoist-loads")) {
-    FunctionPassManager HoistPM;
-    HoistPM.addPass(air::HoistLoadsPass(32));
-    MPM.addPass(createModuleToFunctionPassAdaptor(std::move(HoistPM), true));
-  }
-
   // Optimize the IR!
   MPM.run(M, MAM);
 
-  // Inline mullion.get_domain_primitive_location only if still live after ADCE:
+  // Inline mullion.get_domain_primitive_location only if still live after O2:
   // in stream-output counting passes its dead calls are eliminated before inlining,
   // avoiding dead nested tess_zip loops that crash Apple's AGX backend.
   if (auto *F = M.getFunction("mullion.get_domain_primitive_location"); F && !F->isDeclaration()) {
@@ -581,7 +574,7 @@ runOptimizationPasses(llvm::Module &M, llvm::raw_ostream &Error) {
       ModulePassManager InlinePM;
       InlinePM.addPass(AlwaysInlinerPass());
       FunctionPassManager PostInlineFPM;
-      PostInlineFPM.addPass(SROAPass());
+      PostInlineFPM.addPass(SROAPass(SROAOptions()));
       PostInlineFPM.addPass(InstCombinePass());
       PostInlineFPM.addPass(SimplifyCFGPass(SimplifyCFGOptions().convertSwitchRangeToICmp(true)));
       PostInlineFPM.addPass(createFunctionToLoopPassAdaptor(LICMPass(LICMOptions()), /*UseMemorySSA=*/true));
@@ -596,6 +589,15 @@ runOptimizationPasses(llvm::Module &M, llvm::raw_ostream &Error) {
     }
   }
 
+  // loads move ahead of what uses them, at most 32 registers of values ahead
+  if (auto skip = getenv("MULLION_AIRCONV_SKIP"); !skip || !strstr(skip, "hoist-loads")) {
+    MAM.invalidate(M, PreservedAnalyses::none());
+    ModulePassManager HoistMPM;
+    FunctionPassManager HoistPM;
+    HoistPM.addPass(air::HoistLoadsPass(32));
+    HoistMPM.addPass(createModuleToFunctionPassAdaptor(std::move(HoistPM), true));
+    HoistMPM.run(M, MAM);
+  }
   ContractOutsidePosition(M);
   AvoidNarrowedSignBitCounts(M);
   AvoidConstantDividends(M);
@@ -701,8 +703,7 @@ linkTessellation(llvm::Module &M) {
     F->removeFnAttr(Attribute::Convergent);
     F->addFnAttr(Attribute::NoUnwind);
     F->addFnAttr(Attribute::WillReturn);
-    F->addFnAttr(Attribute::ReadOnly);
-    F->addFnAttr(Attribute::ArgMemOnly);
+    F->addFnAttr(Attribute::getWithMemoryEffects(M.getContext(), MemoryEffects::argMemOnly(ModRefInfo::Ref)));
   }
 }
 
