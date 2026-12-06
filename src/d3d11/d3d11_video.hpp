@@ -181,7 +181,6 @@ public:
     pic_params_size_ = 0;
     qmatrix_size_ = 0;
     slice_size_ = 0;
-    slice_count_ = 0;
     bitstream_size_ = 0;
     return S_OK;
   }
@@ -227,7 +226,6 @@ public:
         break;
       case D3D11_VIDEO_DECODER_BUFFER_SLICE_CONTROL:
         slice_size_ = d.DataSize;
-        slice_count_ = d.NumMBsInBuffer;
         break;
       case D3D11_VIDEO_DECODER_BUFFER_BITSTREAM:
         bitstream_size_ = d.DataSize;
@@ -353,7 +351,6 @@ private:
   uint32_t pic_params_size_ = 0;
   uint32_t qmatrix_size_ = 0;
   uint32_t slice_size_ = 0;
-  uint32_t slice_count_ = 0;
   uint32_t bitstream_size_ = 0;
 };
 
@@ -674,6 +671,24 @@ public:
   D3D11_VIDEO_PROCESSOR_COLOR_SPACE OutputColorSpace() const { return output_cs_; }
   DXGI_COLOR_SPACE_TYPE StreamColorSpace1() const { return stream_cs1_; }
   DXGI_COLOR_SPACE_TYPE OutputColorSpace1() const { return output_cs1_; }
+  void GetOutputTargetRect(WINBOOL *enabled, RECT *rect) const {
+    if (enabled)
+      *enabled = has_target_rect_ ? TRUE : FALSE;
+    if (rect)
+      *rect = has_target_rect_ ? target_rect_ : RECT{};
+  }
+  void GetStreamSourceRect(WINBOOL *enabled, RECT *rect) const {
+    if (enabled)
+      *enabled = has_src_rect_ ? TRUE : FALSE;
+    if (rect)
+      *rect = has_src_rect_ ? src_rect_ : RECT{};
+  }
+  void GetStreamDestRect(WINBOOL *enabled, RECT *rect) const {
+    if (enabled)
+      *enabled = has_dst_rect_ ? TRUE : FALSE;
+    if (rect)
+      *rect = has_dst_rect_ ? dst_rect_ : RECT{};
+  }
 
   HRESULT Blt(
       ID3D11DeviceContext *context, D3D11VideoProcessorOutputView *out_view, UINT stream_count,
@@ -720,26 +735,28 @@ public:
       D3D11_TEXTURE2D_DESC src_desc{};
       src_tex->GetDesc(&src_desc);
 
+      auto clamp_rect = [](const RECT &r, uint32_t &x, uint32_t &y, uint32_t &w, uint32_t &h) {
+        if (r.right <= r.left || r.bottom <= r.top)
+          return;
+        LONG left = r.left > 0 ? r.left : 0;
+        LONG top = r.top > 0 ? r.top : 0;
+        if (r.right <= left || r.bottom <= top)
+          return;
+        x = static_cast<uint32_t>(left);
+        y = static_cast<uint32_t>(top);
+        w = static_cast<uint32_t>(r.right - left);
+        h = static_cast<uint32_t>(r.bottom - top);
+      };
+
       uint32_t sx = 0, sy = 0, sw = src_desc.Width, sh = src_desc.Height;
-      if (has_src_rect_ && src_rect_.right > src_rect_.left && src_rect_.bottom > src_rect_.top) {
-        sx = static_cast<uint32_t>(src_rect_.left > 0 ? src_rect_.left : 0);
-        sy = static_cast<uint32_t>(src_rect_.top > 0 ? src_rect_.top : 0);
-        sw = static_cast<uint32_t>(src_rect_.right - src_rect_.left);
-        sh = static_cast<uint32_t>(src_rect_.bottom - src_rect_.top);
-      }
+      if (has_src_rect_)
+        clamp_rect(src_rect_, sx, sy, sw, sh);
 
       uint32_t dx = 0, dy = 0, dw = dst_desc.Width, dh = dst_desc.Height;
-      if (has_dst_rect_ && dst_rect_.right > dst_rect_.left && dst_rect_.bottom > dst_rect_.top) {
-        dx = static_cast<uint32_t>(dst_rect_.left > 0 ? dst_rect_.left : 0);
-        dy = static_cast<uint32_t>(dst_rect_.top > 0 ? dst_rect_.top : 0);
-        dw = static_cast<uint32_t>(dst_rect_.right - dst_rect_.left);
-        dh = static_cast<uint32_t>(dst_rect_.bottom - dst_rect_.top);
-      } else if (has_target_rect_ && target_rect_.right > target_rect_.left && target_rect_.bottom > target_rect_.top) {
-        dx = static_cast<uint32_t>(target_rect_.left > 0 ? target_rect_.left : 0);
-        dy = static_cast<uint32_t>(target_rect_.top > 0 ? target_rect_.top : 0);
-        dw = static_cast<uint32_t>(target_rect_.right - target_rect_.left);
-        dh = static_cast<uint32_t>(target_rect_.bottom - target_rect_.top);
-      }
+      if (has_dst_rect_)
+        clamp_rect(dst_rect_, dx, dy, dw, dh);
+      else if (has_target_rect_)
+        clamp_rect(target_rect_, dx, dy, dw, dh);
 
       uint32_t flags = (bt709_ ? 1u : 0u) | (full_range_ ? 2u : 0u);
       int32_t rc = WMTVideoProcessorBlt(
