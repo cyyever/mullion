@@ -443,8 +443,11 @@ def symbolizer(builds):
     on_path = shutil.which("llvm-symbolizer")
     if on_path:
         return on_path
-    homebrew = Path("/opt/homebrew/opt/llvm/bin/llvm-symbolizer")
-    return homebrew if homebrew.is_file() else None
+    repo = Path(__file__).resolve().parents[1]
+    for candidate in (repo / "vendor/llvm23-host/bin/llvm-symbolizer", repo.parent / "llvm23-host/bin/llvm-symbolizer"):
+        if candidate.is_file():
+            return candidate
+    return None
 
 
 def named(file, offset):
