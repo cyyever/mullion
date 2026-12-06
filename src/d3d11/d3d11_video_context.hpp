@@ -125,7 +125,10 @@ public:
 
   void STDMETHODCALLTYPE
   VideoProcessorGetOutputTargetRect(ID3D11VideoProcessor *processor, WINBOOL *enabled, RECT *rect) final {
-    (void)processor;
+    if (auto *vp = static_cast<D3D11VideoProcessor *>(processor)) {
+      vp->GetOutputTargetRect(enabled, rect);
+      return;
+    }
     if (enabled)
       *enabled = FALSE;
     if (rect)
@@ -271,7 +274,9 @@ public:
 
   void STDMETHODCALLTYPE
   VideoProcessorGetStreamColorSpace(ID3D11VideoProcessor *processor, UINT stream_idx, D3D11_VIDEO_PROCESSOR_COLOR_SPACE *color_space) final {
-    WARN("D3D11VideoContext::VideoProcessorGetStreamColorSpace: video is not implemented");
+    (void)stream_idx;
+    if (auto *vp = static_cast<D3D11VideoProcessor *>(processor); vp && color_space)
+      *color_space = vp->StreamColorSpace();
   }
 
   void STDMETHODCALLTYPE
@@ -281,12 +286,28 @@ public:
 
   void STDMETHODCALLTYPE
   VideoProcessorGetStreamSourceRect(ID3D11VideoProcessor *processor, UINT stream_idx, WINBOOL *enabled, RECT *rect) final {
-    WARN("D3D11VideoContext::VideoProcessorGetStreamSourceRect: video is not implemented");
+    (void)stream_idx;
+    if (auto *vp = static_cast<D3D11VideoProcessor *>(processor)) {
+      vp->GetStreamSourceRect(enabled, rect);
+      return;
+    }
+    if (enabled)
+      *enabled = FALSE;
+    if (rect)
+      std::memset(rect, 0, sizeof(*rect));
   }
 
   void STDMETHODCALLTYPE
   VideoProcessorGetStreamDestRect(ID3D11VideoProcessor *processor, UINT stream_idx, WINBOOL *enabled, RECT *rect) final {
-    WARN("D3D11VideoContext::VideoProcessorGetStreamDestRect: video is not implemented");
+    (void)stream_idx;
+    if (auto *vp = static_cast<D3D11VideoProcessor *>(processor)) {
+      vp->GetStreamDestRect(enabled, rect);
+      return;
+    }
+    if (enabled)
+      *enabled = FALSE;
+    if (rect)
+      std::memset(rect, 0, sizeof(*rect));
   }
 
   void STDMETHODCALLTYPE
