@@ -271,7 +271,8 @@ static size_t build_h264_sps(
   bw_put_ue(&bw, pp->wFrameWidthInMbsMinus1);
 
   uint32_t height_in_map_units_minus1 =
-      frame_mbs_only ? pp->wFrameHeightInMbsMinus1 : ((pp->wFrameHeightInMbsMinus1 + 1u) / 2u - 1u);
+      frame_mbs_only ? pp->wFrameHeightInMbsMinus1
+                     : (pp->wFrameHeightInMbsMinus1 >= 1u ? ((pp->wFrameHeightInMbsMinus1 + 1u) / 2u - 1u) : 0u);
   bw_put_ue(&bw, height_in_map_units_minus1);
   bw_put_bit(&bw, frame_mbs_only);
   if (!frame_mbs_only)
@@ -435,7 +436,8 @@ static size_t build_hevc_sps(
   uint32_t bit_depth_chroma_m8 = (fseq >> 6) & 7u;
   uint32_t log2_max_poc_lsb_m4 = (fseq >> 9) & 0xFu;
 
-  uint32_t min_cb_size = 1u << (pp->log2_min_luma_coding_block_size_minus3 + 3u);
+  uint32_t min_cb_m3 = pp->log2_min_luma_coding_block_size_minus3 > 3u ? 3u : pp->log2_min_luma_coding_block_size_minus3;
+  uint32_t min_cb_size = 1u << (min_cb_m3 + 3u);
   uint32_t coded_w = (uint32_t)pp->PicWidthInMinCbsY * min_cb_size;
   uint32_t coded_h = (uint32_t)pp->PicHeightInMinCbsY * min_cb_size;
 
@@ -480,7 +482,7 @@ static size_t build_hevc_sps(
   bw_put_ue(&bw, max_buf);
   bw_put_ue(&bw, max_buf);
   bw_put_ue(&bw, 0);
-  bw_put_ue(&bw, pp->log2_min_luma_coding_block_size_minus3);
+  bw_put_ue(&bw, min_cb_m3);
   bw_put_ue(&bw, pp->log2_diff_max_min_luma_coding_block_size);
   bw_put_ue(&bw, pp->log2_min_transform_block_size_minus2);
   bw_put_ue(&bw, pp->log2_diff_max_min_transform_block_size);
@@ -665,9 +667,10 @@ static OSStatus vt_decoder_ensure_vp9_session(struct wmt_vt_decoder *dec, uint32
 
   vt_decoder_reset_session(dec);
 
-  static pthread_once_t vp9_reg_once = PTHREAD_ONCE_INIT;
-  (void)vp9_reg_once;
-  VTRegisterSupplementalVideoDecoderIfAvailable(kCMVideoCodecType_VP9);
+  static dispatch_once_t vp9_reg_once;
+  dispatch_once(&vp9_reg_once, ^{
+    VTRegisterSupplementalVideoDecoderIfAvailable(kCMVideoCodecType_VP9);
+  });
 
   /* ISO/IEC 14496-12 vpcC fullbox (version=1, profile=0, level=41, 8-bit 4:2:0, BT.709) */
   uint8_t vpcc[12] = {0x01, 0x00, 0x00, 0x00, 0x00, 0x29, 0x82, 0x01, 0x01, 0x01, 0x00, 0x00};
@@ -820,7 +823,6 @@ static void vt_resolve_device_and_queue(obj_handle_t handle, id<MTLDevice> *out_
 }
 
 static pthread_mutex_t g_vt_sync_mutex = PTHREAD_MUTEX_INITIALIZER;
-static id<MTLDevice> g_vt_sync_device = nil;
 static id<MTLCommandQueue> g_vt_sync_queue = nil;
 static id<MTLEvent> g_vt_sync_event = nil;
 static uint64_t g_vt_sync_seq_next = 0;
@@ -828,10 +830,9 @@ static uint64_t g_vt_sync_seq_committed = 0;
 
 static uint64_t vt_sync_begin(id<MTLDevice> dev, id<MTLCommandQueue> queue, id<MTLCommandBuffer> cmdBuf) {
   pthread_mutex_lock(&g_vt_sync_mutex);
-  if (!g_vt_sync_event || g_vt_sync_device != dev) {
+  if (!g_vt_sync_event || g_vt_sync_event.device != dev) {
     [g_vt_sync_event release];
     g_vt_sync_event = [dev newEvent];
-    g_vt_sync_device = dev;
     g_vt_sync_seq_next = 0;
     __atomic_store_n(&g_vt_sync_seq_committed, 0, __ATOMIC_RELEASE);
   }
@@ -885,6 +886,8 @@ static int vt_blit_iosurface_to_metal(
   @autoreleasepool {
     id<MTLTexture> dstY = (id<MTLTexture>)(uintptr_t)dst_y_handle;
     id<MTLTexture> dstUV = (id<MTLTexture>)(uintptr_t)dst_uv_handle;
+    if (dst_slice >= dstY.arrayLength || dst_slice >= dstUV.arrayLength)
+      return 0;
 
     size_t srcYW = IOSurfaceGetWidthOfPlane(surface, 0);
     size_t srcYH = IOSurfaceGetHeightOfPlane(surface, 0);
@@ -1080,7 +1083,53 @@ int32_t wmt_vt_video_decoder_decode(struct unixcall_wmtvideodecoder_decode *p) {
       return (int32_t)st;
   }
 
-  size_t needed = (size_t)p->bitstream_size + (size_t)p->slice_count * 4u + 16u;
+  const uint8_t *bs = (const uint8_t *)p->bitstream.ptr;
+  const uint8_t *slice_base = (const uint8_t *)p->slices.ptr;
+  size_t needed = 0;
+
+  if (dec->codec == 2) {
+    needed = (size_t)p->bitstream_size;
+  } else {
+    for (uint32_t i = 0; i < p->slice_count; i++) {
+      const struct wmt_dxva_slice_short *sl =
+          (const struct wmt_dxva_slice_short *)(slice_base + (size_t)i * p->slice_stride);
+      uint32_t off = sl->BSNALunitDataLocation;
+      uint32_t len = sl->SliceBytesInBuffer;
+      if (len == 0 || off >= p->bitstream_size)
+        continue;
+      if (len > p->bitstream_size - off)
+        len = p->bitstream_size - off;
+
+      const uint8_t *nal = bs + off;
+      if (len >= 4 && nal[0] == 0 && nal[1] == 0 && nal[2] == 0 && nal[3] == 1) {
+        nal += 4;
+        len -= 4;
+      } else if (len >= 3 && nal[0] == 0 && nal[1] == 0 && nal[2] == 1) {
+        nal += 3;
+        len -= 3;
+      }
+      if (len == 0)
+        continue;
+
+      if (dec->codec == 1) {
+        uint8_t nal_type = (nal[0] >> 1) & 0x3Fu;
+        if (nal_type > 21)
+          continue;
+      } else {
+        uint8_t nal_type = nal[0] & 0x1Fu;
+        if (nal_type < 1 || nal_type > 5)
+          continue;
+      }
+      size_t add = (size_t)len + 4u;
+      if (add > SIZE_MAX - needed)
+        return -3;
+      needed += add;
+    }
+  }
+
+  if (needed == 0)
+    return -4;
+
   if (needed > dec->avcc_cap) {
     uint8_t *nb = (uint8_t *)realloc(dec->avcc_buf, needed);
     if (!nb)
@@ -1089,8 +1138,6 @@ int32_t wmt_vt_video_decoder_decode(struct unixcall_wmtvideodecoder_decode *p) {
     dec->avcc_cap = needed;
   }
 
-  const uint8_t *bs = (const uint8_t *)p->bitstream.ptr;
-  const uint8_t *slice_base = (const uint8_t *)p->slices.ptr;
   size_t avcc_len = 0;
 
   if (dec->codec == 2) {

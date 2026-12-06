@@ -444,7 +444,7 @@ def symbolizer(builds):
     if on_path:
         return on_path
     repo = Path(__file__).resolve().parents[1]
-    for candidate in (repo / "vendor/llvm23-host/bin/llvm-symbolizer", repo.parent / "llvm23-host/bin/llvm-symbolizer"):
+    for candidate in (repo / "vendor/llvm23/bin/llvm-symbolizer", repo.parent / "llvm23/bin/llvm-symbolizer"):
         if candidate.is_file():
             return candidate
     return None
