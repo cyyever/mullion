@@ -1838,8 +1838,7 @@ MTLQueryDXGIFormatSupport(
     MTLQueryDXGIFormat(device, Format, metal_format, 1);
     capability = capability & GetMTLPixelFormatCapability(metal_format.PixelFormat);
     Support1 = D3D11_FORMAT_SUPPORT_TEXTURE2D | D3D11_FORMAT_SUPPORT_SHADER_LOAD |
-               D3D11_FORMAT_SUPPORT_SHADER_GATHER | D3D11_FORMAT_SUPPORT_CPU_LOCKABLE |
-               D3D11_FORMAT_SUPPORT_DECODER_OUTPUT;
+               D3D11_FORMAT_SUPPORT_SHADER_GATHER | D3D11_FORMAT_SUPPORT_CPU_LOCKABLE;
     if (any_bit_set(capability & FormatCapability::Filter))
       Support1 |= D3D11_FORMAT_SUPPORT_SHADER_SAMPLE;
     if (any_bit_set(capability & FormatCapability::Color))

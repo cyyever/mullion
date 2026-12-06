@@ -263,6 +263,8 @@ struct PipelineTargets {
 std::unique_ptr<MTLCompiledGraphicsPipeline>
 CreateGraphicsPipeline(MTLD3D11Device *pDevice, MTL_GRAPHICS_PIPELINE_DESC *pDesc);
 
+WMT::Reference<WMT::Function> GetFragmentDepthBiasFunction(WMT::Device device);
+
 std::unique_ptr<MTLCompiledComputePipeline> CreateComputePipeline(MTLD3D11Device *pDevice, ManagedShader ComputeShader);
 
 std::unique_ptr<MTLCompiledGeometryPipeline>

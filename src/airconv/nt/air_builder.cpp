@@ -1397,14 +1397,14 @@ AIRBuilder::CreateSetMeshPosition(Value *Vertex, Value *Position) {
 
 CallInst *
 AIRBuilder::CreateSetMeshClipDistance(Value *Vertex, Value *Index, Value *Value) {
-  auto Attrs = AirAttributes({{1, AirAttribute::NoCapture}, {~0U, AirAttribute::ArgMemOnly}});
+  auto Attrs = AirAttributes({{1, AirAttribute::NoCapture}, {~0U, AirAttribute::ArgMemOnly}, {~0U, AirAttribute::NoMerge}});
 
   return AirCall("air.set_clip_distance_mesh", getVoidTy(), {getMeshHandle(), Index, Vertex, Value}, Attrs);
 }
 
 CallInst *
 AIRBuilder::CreateSetMeshVertexData(Value *Vertex, Value *DataIndex, Value *DataValue) {
-  auto Attrs = AirAttributes({{1, AirAttribute::NoCapture}, {~0U, AirAttribute::ArgMemOnly}});
+  auto Attrs = AirAttributes({{1, AirAttribute::NoCapture}, {~0U, AirAttribute::ArgMemOnly}, {~0U, AirAttribute::NoMerge}});
 
   std::string FnName = "air.set_vertex_data_mesh";
   FnName += getTypeOverloadSuffix(DataValue->getType());
@@ -1414,7 +1414,7 @@ AIRBuilder::CreateSetMeshVertexData(Value *Vertex, Value *DataIndex, Value *Data
 
 CallInst *
 AIRBuilder::CreateSetMeshPrimitiveData(Value *Primitive, Value *DataIndex, Value *DataValue) {
-  auto Attrs = AirAttributes({{1, AirAttribute::NoCapture}, {~0U, AirAttribute::ArgMemOnly}});
+  auto Attrs = AirAttributes({{1, AirAttribute::NoCapture}, {~0U, AirAttribute::ArgMemOnly}, {~0U, AirAttribute::NoMerge}});
 
   std::string FnName = "air.set_primitive_data_mesh";
   FnName += getTypeOverloadSuffix(DataValue->getType());

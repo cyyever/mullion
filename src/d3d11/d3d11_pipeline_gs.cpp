@@ -157,6 +157,8 @@ public:
 
     if (targets.PixelShader && RasterizationEnabled) {
       info.fragment_function = ps.Function;
+    } else if (description->FragmentDepthBias && RasterizationEnabled) {
+      info.fragment_function = GetFragmentDepthBiasFunction(device_->GetMTLDevice());
     }
     info.rasterization_enabled = RasterizationEnabled;
 

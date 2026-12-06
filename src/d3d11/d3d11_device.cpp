@@ -926,6 +926,8 @@ public:
         support1 &= ~D3D11_FORMAT_SUPPORT_SHADER_GATHER;
       }
     }
+    if (SUCCEEDED(hr) && Format == DXGI_FORMAT_NV12)
+      support1 |= D3D11_FORMAT_SUPPORT_DECODER_OUTPUT;
     if (pFormatSupport && SUCCEEDED(hr))
       *pFormatSupport = support1;
     return hr;
