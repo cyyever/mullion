@@ -139,14 +139,6 @@ class MTLD3D12GraphicsCommandListImpl : public MTLD3D12DeviceChild<MTLD3D12Graph
   D3D12_COMMAND_LIST_TYPE type_;
   HRESULT recording_error_ = S_OK;
   bool in_render_pass_ = false;
-  bool
-  RejectInRenderPass() {
-    if (!in_render_pass_)
-      return false;
-    if (SUCCEEDED(recording_error_))
-      recording_error_ = E_FAIL;
-    return true;
-  }
   // the resolves the render pass runs when it ends
   std::vector<std::pair<D3D12_RENDER_PASS_ENDING_ACCESS_RESOLVE_PARAMETERS, D3D12_RENDER_PASS_ENDING_ACCESS_RESOLVE_SUBRESOURCE_PARAMETERS>>
       pass_resolves_;
