@@ -138,7 +138,7 @@ public:
       // specialized root constants: a constant of the module, which loads at constant offsets fold into
       auto Global = SpecializedConstants.at(Range);
       auto Pointer = Builder.builder.CreateBitCast(Global, llvm::PointerType::get(Builder.getContext(), 2));
-      return ConstantBufferDescriptor{Pointer, nullptr};
+      return ConstantBufferDescriptor{.Pointer = Pointer, .Metadata = nullptr};
     }
     if (DescriptorOffset == ~0u - 1) {
       return GetRootConstants(Builder, CBuf.arg_index);

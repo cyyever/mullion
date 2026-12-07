@@ -1807,7 +1807,7 @@ temporal_scaler_warm_inputs(id<MTLDevice> device, id object, const struct WMTFXT
   textures[3] =
       warm_texture(device, info->output_format, info->output_width, info->output_height, scaler.outputTextureUsage);
   textures[4] = warm_texture(device, info->reactive_mask_format, info->input_width, info->input_height,
-                             scaler.reactiveTextureUsage);
+                             scaler.reactiveMaskTextureUsage);
   if (!textures[0] || !textures[1] || !textures[2] || !textures[3])
     return false;
   scaler.colorTexture = textures[0];
@@ -3091,6 +3091,17 @@ sm50_compilation_argument32_convert(
       data->type = args32->type;
       data->libraries = UInt32ToPtr(src[2]);
       data->count = src[3];
+      last_arg->next = data;
+      last_arg = (void *)data;
+      break;
+    }
+    case SM50_SHADER_ROOT_CONSTANTS: {
+      const uint32_t *src = (const uint32_t *)args32;
+      struct SM50_SHADER_ROOT_CONSTANTS_DATA *data = calloc(1, sizeof(*data));
+      data->type = args32->type;
+      data->parameter = src[2];
+      data->count = src[3];
+      data->values = UInt32ToPtr(src[4]);
       last_arg->next = data;
       last_arg = (void *)data;
       break;
