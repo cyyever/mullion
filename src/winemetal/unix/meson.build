@@ -24,7 +24,7 @@ winemetal_unix_ld_args = [
   '-weak_framework', 'CoreFoundation', '-weak_framework', 'Metal',
   '-framework', 'MetalFX', '-weak_framework', 'Foundation',
   '-weak_framework', 'CoreGraphics', '-weak_framework', 'QuartzCore',
-  '-weak_framework', 'ColorSync',  '-weak_framework', 'Cocoa', '-weak_framework', 'IOKit',
+  '-weak_framework', 'ColorSync',  '-weak_framework', 'AppKit', '-weak_framework', 'IOKit',
   '-weak_framework', 'VideoToolbox', '-weak_framework', 'CoreMedia', '-weak_framework', 'CoreVideo',
   '-weak_framework', 'IOSurface',
   '-lsqlite3',
