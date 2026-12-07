@@ -81,7 +81,7 @@ if mullion_crossbuild
     test('logger_' + level, logger_test, args: [level],
          env: ['MULLION_LOG_LEVEL=' + level], timeout: 30)
   endforeach
-  test('logger_default', logger_test, args: ['warn'],
+  test('logger_default', logger_test, args: ['info'],
        env: ['MULLION_LOG_LEVEL='], timeout: 30)
   test('logger_trace', logger_test, args: ['trace'],
        env: ['MULLION_LOG_LEVEL=none', 'MULLION_TRACE_API=1'], timeout: 30)
