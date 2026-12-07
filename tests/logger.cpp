@@ -1,4 +1,5 @@
 #include "log/log.hpp"
+#include "util_env.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -16,6 +17,18 @@ int main(int argc, char **argv) {
   using namespace mullion;
   if (argc != 2)
     return 1;
+  for (const auto &name : {"game.exe", "game.EXE", "game.eXe"}) {
+    if (env::matchFileExtension(name, "exe") != 4) {
+      std::cerr << "failed: executable extension was not recognized: " << name << '\n';
+      return 1;
+    }
+  }
+  for (const auto &name : {"game", "game.", "game.e", "game.ex", "game.exe.bak", "game.executed"}) {
+    if (env::matchFileExtension(name, "exe") != std::string::npos) {
+      std::cerr << "failed: incomplete or different extension was accepted: " << name << '\n';
+      return 1;
+    }
+  }
   char temp[MAX_PATH], name[MAX_PATH];
   if (!GetTempPathA(MAX_PATH, temp) || !GetTempFileNameA(temp, "log", 0, name))
     return 1;
