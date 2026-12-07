@@ -17,9 +17,10 @@ endif
 winemetal_unix_ld_args = [
   '-Wl,-install_name,@rpath/winemetal.so',
   '-Wl,-dead_strip',
+  '-Wl,-dead_strip_dylibs',
   '-Wl,-exported_symbol,___wine_unix_call_funcs',
   '-Wl,-exported_symbol,___wine_unix_call_wow64_funcs',
-  winemac_so, ntdll_so,
+  '-Wl,-needed_library,' + winemac_so, ntdll_so,
   '-weak_framework', 'CoreFoundation', '-weak_framework', 'Metal',
   '-framework', 'MetalFX', '-weak_framework', 'Foundation',
   '-weak_framework', 'CoreGraphics', '-weak_framework', 'QuartzCore',
