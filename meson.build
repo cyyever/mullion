@@ -214,7 +214,7 @@ add_project_arguments(cc.get_supported_arguments(compiler_args), language: 'c')
 add_project_arguments(clang.get_supported_arguments(native_compiler_args), language: 'c', native: true)
 add_project_link_arguments(cpp.get_supported_link_arguments(link_args), language: 'cpp')
 add_project_link_arguments(cc.get_supported_link_arguments(link_args), language: 'c')
-# Match the deployment target of the Whisky Wine runtime and embedded Metal libraries.
+# Match the deployment target of the Flagon Wine runtime and embedded Metal libraries.
 macos_min = '-mmacosx-version-min=27.2'
 if mullion_crossbuild
   add_project_arguments(['-arch', native_compiler_arch], language: 'c',  native: true)
