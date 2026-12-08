@@ -16,8 +16,6 @@ endif
 
 winemetal_unix_ld_args = [
   '-Wl,-install_name,@rpath/winemetal.so',
-  '-Wl,-dead_strip',
-  '-Wl,-dead_strip_dylibs',
   '-Wl,-exported_symbol,___wine_unix_call_funcs',
   '-Wl,-exported_symbol,___wine_unix_call_wow64_funcs',
   '-Wl,-needed_library,' + winemac_so, ntdll_so,

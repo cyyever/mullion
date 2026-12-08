@@ -107,7 +107,7 @@ test('host_metallib_header',
      suite : 'host', timeout : 120)
 # which DXIL operations shaders use, for tests/coverage.py; it reads DXIL with the LLVM the converter is built with
 executable('dxilops', ['dxilops.cpp'], include_directories : llvm_include_path_darwin,
-           link_args : [ '-Wl,-dead_strip', llvm_ld_flags_darwin, llvm_deps ], cpp_args : ['-w'], native : true)
+           link_args : [ llvm_ld_flags_darwin, llvm_deps ], cpp_args : ['-w'], native : true)
 # the tests' own container hash against the hashes real shaders carry; it wants directories of them (MULLION_HASHED)
 test('host_dxbc_hash', executable('host_dxbc_hash', ['dxbchash.cpp'], native : true),
      suite : 'host')
