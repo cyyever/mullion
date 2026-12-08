@@ -1,9 +1,11 @@
 // contract: a program's pipeline archive holds the pipelines of the converter version that runs and of no other. no
 // version finds a pipeline another one archived, and a device reads every file of the archive when it starts and
 // keeps what Metal loads of it: so its files name the version that wrote them (AIRCONV_VERSION), and a device removes
-// the files of other versions, those named before versions had their own among them, before it reads any. it then
-// opens only its own version's files, and finds its pipeline in them. the files of the other versions here are
-// copies of this version's own, which Metal would read as well as the originals.
+// older versions' files, those named before versions had their own among them, before it reads any. newer versions'
+// files stay for a newer runtime that shares the cache. it opens only its own version's files, and finds its pipeline
+// in them. the files of the other versions here are copies of this version's own, which Metal would read as well as
+// the originals. binary archive reuse requires shader validation to be disabled: its live instrumentation is
+// incompatible with binary archives (Apple, "Validating your app's Metal shader usage"). API validation may stay on.
 #include "d3d12_test.hpp"
 #include "../../src/airconv/airconv_public.h"
 #include "../../src/winemetal/winemetal.h"
@@ -22,7 +24,7 @@ archive_files(const std::string &directory) {
   WIN32_FIND_DATAA found;
   auto first = FindFirstFileA((directory + "\\pipelines_*").c_str(), &found);
   for (bool more = first != INVALID_HANDLE_VALUE; more; more = FindNextFileA(first, &found))
-    names.push_back(found.cFileName);
+    names.emplace_back(found.cFileName);
   FindClose(first);
   return names;
 }
@@ -55,7 +57,7 @@ main(int argc, char **argv) {
   D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{.VS = bytecode(vs), .PS = bytecode(ps)};
   desc.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
   desc.SampleMask = UINT_MAX;
-  desc.RasterizerState = {D3D12_FILL_MODE_SOLID, D3D12_CULL_MODE_NONE};
+  desc.RasterizerState = {.FillMode = D3D12_FILL_MODE_SOLID, .CullMode = D3D12_CULL_MODE_NONE};
   desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
   desc.NumRenderTargets = 1;
   desc.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -94,7 +96,7 @@ main(int argc, char **argv) {
   if (!expect(!own.empty(), "no archive file written"))
     return verdict();
   // what the files of other versions are called, after those of this one
-  std::vector<std::string> others;
+  std::vector<std::string> older, newer;
   auto named = [](unsigned metal, const char *version, unsigned shard) {
     char name[64];
     snprintf(name, sizeof(name), "pipelines_%u_%s%u.metallib", metal, version, shard);
@@ -107,12 +109,16 @@ main(int argc, char **argv) {
                 "%s names no converter version", name.c_str()) ||
         !expect(version == AIRCONV_VERSION, "%s is of version %u, want %u", name.c_str(), version, AIRCONV_VERSION))
       continue;
-    for (auto other : {named(metal, "", shard), named(metal, ("v" + std::to_string(version + 1) + "_").c_str(), shard),
+    for (const auto &other : {named(metal, "", shard),
                        named(metal, ("v" + std::to_string(version - 1) + "_").c_str(), shard)})
       if (CopyFileA((std::string(directory) + "\\" + name).c_str(), (std::string(directory) + "\\" + other).c_str(), TRUE))
-        others.push_back(other);
+        older.push_back(other);
+    auto next = named(metal, ("v" + std::to_string(version + 1) + "_").c_str(), shard);
+    if (CopyFileA((std::string(directory) + "\\" + name).c_str(), (std::string(directory) + "\\" + next).c_str(), TRUE))
+      newer.push_back(next);
   }
-  if (!expect(!others.empty(), "no file of another version made"))
+  if (!expect(older.size() == 2 * own.size() && newer.size() == own.size(),
+              "made %zu older and %zu newer files for %zu current files", older.size(), newer.size(), own.size()))
     return verdict();
 
   step("a device after files of other versions were written");
@@ -124,8 +130,10 @@ main(int argc, char **argv) {
               calls.pipeline["MTLDevice_newMeshRenderPipelineState"];
   expect(made == 1, "%llu Metal pipeline creations, want the archive's one", (unsigned long long)made);
   auto now = archive_files(directory);
-  for (auto &other : others)
+  for (auto &other : older)
     expect(std::ranges::find(now, other) == now.end(), "%s is still there", other.c_str());
+  for (auto &next : newer)
+    expect(std::ranges::find(now, next) != now.end(), "a newer runtime's %s was removed", next.c_str());
   for (auto &name : own)
     expect(std::ranges::find(now, name) != now.end(), "this version's %s was removed", name.c_str());
   return verdict();

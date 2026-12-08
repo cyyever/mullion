@@ -86,7 +86,7 @@ foreach t : [['d3d12_sdk_configuration', []], ['d3d12_metal4_passes', []], ['d3d
   exe = executable(t[0], [t[0] + '.cpp'] + d3d12_test_sources.get(t[0], []), dependencies: d3d12_test_deps +
                    (t[0] in ['d3d12_swapchain_fullscreen', 'd3d12_shared_fence', 'd3d12_shared_fence_teardown', 'd3d12_shared_texture'] ? [cpp.find_library('d3d11')] : []))
   # Metal shader instrumentation changes the function variants used for binary archive lookup.
-  test_env = t[0] == 'd3d12_pipeline_sharing' ? ['MTL_SHADER_VALIDATION=0'] : []
+  test_env = t[0] in ['d3d12_pipeline_sharing', 'd3d12_archive_versions'] ? ['MTL_SHADER_VALIDATION=0'] : []
   foreach front_end : t.get(2, ['dxil', 'dxbc'])
     test(t[0] + '_' + front_end, exe, args: [ front_end ], suite: t[1], is_parallel: 'timing' not in t[1],
          env: test_env, timeout: 600)
