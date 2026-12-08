@@ -3,7 +3,7 @@
 struct ID3D11Resource;
 struct ID3D12Resource;
 
-#define NVNGX_API extern "C"
+#define NVNGX_API extern "C" __declspec(dllexport)
 
 enum NVNGX_RESULT : unsigned int {
   NVNGX_RESULT_OK = 1,

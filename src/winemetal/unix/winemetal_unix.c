@@ -7793,6 +7793,7 @@ _MTL4CommandBuffer_encodeComputePass(void *obj) {
 
 #define WMT_UNIX_FUNC(name, ...) &_##name,
 #define WMT_UNIX_THUNK(name) &thunk_##name,
+__attribute__((visibility("default")))
 const void *__wine_unix_call_funcs[] = {
     WMT_UNIX_CALLS(WMT_UNIX_FUNC, WMT_UNIX_THUNK, WMT_UNIX_FUNC, WMT_UNIX_FUNC)
 };
@@ -7802,6 +7803,7 @@ const void *__wine_unix_call_funcs[] = {
 #define thunk32_SM50DestroyBitcode thunk_SM50DestroyBitcode
 #define thunk32_SM50FreeError thunk_SM50FreeError
 #define WMT_UNIX_THUNK32(name) &thunk32_##name,
+__attribute__((visibility("default")))
 const void *__wine_unix_call_wow64_funcs[] = {
     WMT_UNIX_CALLS(WMT_UNIX_FUNC, WMT_UNIX_THUNK32, WMT_UNIX_FUNC, WMT_UNIX_FUNC)
 };
