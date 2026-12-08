@@ -54,6 +54,13 @@ test('d3d12_metalfx_downscaled', exe, args: ['downscaled'],
 test('d3d12_metalfx_warm', exe, args: ['warm'],
      env: ['MULLION_METALFX_REFERENCE=' + metalfx_reference_image.full_path()],
      depends: metalfx_reference_image, timeout: 600)
+# On macOS 27.2, native MetalFX spatial scaling also reports its own internal buffer as nonresident.
+# Keep the full-validation test above; this functional run excludes only Apple's affected spatial pipeline.
+test('d3d12_metalfx_warm_functional', exe, args: ['warm'], suite: 'validation-functional',
+     env: ['MULLION_METALFX_REFERENCE=' + metalfx_reference_image.full_path(),
+           'MTL_DEBUG_LAYER=1', 'MTL_SHADER_VALIDATION=1', 'MTL_SHADER_VALIDATION_DEFAULT_STATE=all',
+           'MTL_SHADER_VALIDATION_DISABLE_PIPELINES=MFX_ScaleRenderPipelineStateV1'],
+     depends: metalfx_reference_image, timeout: 600)
 # custom heap properties by the architecture the device reports
 exe = executable('d3d12_heap_pools', ['d3d12_heap_pools.cpp'], dependencies: d3d12_test_deps)
 test('d3d12_heap_pools', exe, timeout: 600)
