@@ -90,6 +90,23 @@ foreach t : [['d3d12_sdk_configuration', []], ['d3d12_metal4_passes', []], ['d3d
   foreach front_end : t.get(2, ['dxil', 'dxbc'])
     test(t[0] + '_' + front_end, exe, args: [ front_end ], suite: t[1], is_parallel: 'timing' not in t[1],
          env: test_env, timeout: 600)
+    # Functional diagnostics for Apple shader-validation defects. Keep the original
+    # registration above: these aliases do not claim full shader-validation coverage.
+    if t[0] in ['d3d12_pipeline_statistics', 'd3d12_statistics_draws']
+      # FB25444916: ICB-capable pipelines' program-scope constants are zeroed.
+      # API and other shader checks remain enabled; global-memory checks are absent.
+      test(t[0] + '_' + front_end + '_functional', exe, args: [front_end],
+           suite: t[1] + ['validation-functional'],
+           env: ['MTL_DEBUG_LAYER=1', 'MTL_SHADER_VALIDATION=1',
+                 'MTL_SHADER_VALIDATION_REPORT_TO_STDERR=1', 'MTL_SHADER_VALIDATION_GLOBAL_MEMORY=0',
+                 'MULLION_D3D12_PARALLEL_COMMANDS=256', 'MULLION_D3D12_ENCODE_THREADS=2'], timeout: 600)
+    elif t[0] == 'd3d12_primitiveid' and front_end == 'dxbc'
+      # FB25444951: Metal 4 GPU-read ICB ranges bypass validation bookkeeping.
+      # GLOBAL_MEMORY=0 is insufficient here; this alias covers API validation only.
+      test(t[0] + '_' + front_end + '_functional', exe, args: [front_end],
+           suite: t[1] + ['validation-functional'],
+           env: ['MTL_DEBUG_LAYER=1', 'MTL_SHADER_VALIDATION=0'], timeout: 600)
+    endif
     if t[0] == 'd3d12_persistent'
       test(t[0] + '_allocate_' + front_end, exe, args: [front_end, 'ALLOCATE=1'], timeout: 600)
     endif
