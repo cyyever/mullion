@@ -1081,8 +1081,9 @@ public:
 
   ~MTLD3D12Texture() override {
     const bool pool = pool_size_ && texture && !texture->chroma && texture->current() == pool_allocation_;
+    const bool explicit_residency = !heap_ || HeapTextureValidationResidency();
     EndAfterWorkInFlight(device_, [device = device_, texture = std::move(texture), pool, info = pool_info_,
-                                   size = pool_size_] {
+                                   size = pool_size_, explicit_residency] {
       // the textures made for it alone (MakePlanes, MakeTwins), a twin of which may be missing where making it failed
       if (texture) {
         if (texture->planes)
@@ -1097,8 +1098,7 @@ public:
       if (pool && device->PoolTexture(info, Rc<TextureAllocation>(texture->current()), size))
         return;
       for (auto storage = texture.ptr(); storage; storage = storage->chroma.ptr()) {
-        if (storage->current() && (!storage->current()->flags().test(TextureAllocationFlag::AllocatedOnHeap) ||
-                                   HeapTextureValidationResidency()))
+        if (storage->current() && explicit_residency)
           device->UnregisterResidency(storage->current()->texture());
         if (storage->current() && storage->current()->signedBC)
           device->UnregisterResidency(storage->current()->signedBC);
