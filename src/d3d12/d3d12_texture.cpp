@@ -25,11 +25,21 @@
 #include "mullion_memory.hpp"
 #include "util_env.hpp"
 #include "mullion_shared_texture.hpp"
-#include "util_env.hpp"
 #include "mullion_bc_snorm.hpp"
 #include "com/com_pointer.hpp"
 
 namespace mullion {
+
+// Heap membership makes its textures resident, but shader validation misses writable views covered only by the
+// heap. List the textures explicitly when instrumentation is requested, using the same fixed policy on removal.
+static bool
+HeapTextureValidationResidency() {
+  static const bool enabled = [] {
+    auto value = env::getEnvVar("MTL_SHADER_VALIDATION");
+    return !value.empty() && value != "0";
+  }();
+  return enabled;
+}
 
 // the size D3D12 estimates a texture's most-detailed mip level of one slice at, for 4KB alignment: its width and height
 // in elements (blocks of a block-compressed format) times the element's bytes. "Windows uses the slice size to
@@ -738,8 +748,7 @@ public:
         pool_allocation_ = storage->current();
       } else
         pool_size_ = 0;
-      // Include heap textures too: their writable views are accessed indirectly by shaders.
-      if (!resident)
+      if ((!pHeap || HeapTextureValidationResidency()) && !resident)
         device_->RegisterResidency(storage->current()->texture());
       if (deferred_format_view && planes == 1 && !plane) {
         cast_twin_eligible_ = true;
@@ -1088,7 +1097,8 @@ public:
       if (pool && device->PoolTexture(info, Rc<TextureAllocation>(texture->current()), size))
         return;
       for (auto storage = texture.ptr(); storage; storage = storage->chroma.ptr()) {
-        if (storage->current())
+        if (storage->current() && (!storage->current()->flags().test(TextureAllocationFlag::AllocatedOnHeap) ||
+                                   HeapTextureValidationResidency()))
           device->UnregisterResidency(storage->current()->texture());
         if (storage->current() && storage->current()->signedBC)
           device->UnregisterResidency(storage->current()->signedBC);
