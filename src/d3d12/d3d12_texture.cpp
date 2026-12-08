@@ -492,7 +492,7 @@ class MTLD3D12Texture : public MTLD3D12Pageable<MTLD3D12Resource> {
   // lazy uncompressed cast twin: main texture keeps compression and is never renamed; cross-family views use cast_twin
   bool cast_twin_eligible_ = false;
   WMTTextureInfo cast_twin_info_{};
-  Flags<TextureAllocationFlag> cast_twin_flags_{};
+  Flags<TextureAllocationFlag> cast_twin_flags_;
   // a view of the format is one of the texture: one of its family or of its format list
   bool
   Views(DXGI_FORMAT Format) const {
@@ -652,11 +652,12 @@ public:
       // a shared texture is so only once the GPU writes it (a placed texture has its heap's storage mode). below Apple9
       // a new private compressed texture reads sentinel texels before its first write, not zeros: a committed one that
       // must be zeroed stays shared there, unless uncompressed, lossy or shared across processes (private only)
+      // ShaderWrite disables compression there too, so UAV textures stay private, as MetalFX's outputs require.
       WMTTextureInfo private_info = texture_info;
       private_info.options = WMTResourceStorageModePrivate;
       const bool zeroed_compressed_private =
           !pHeap && !pTexture && !(HeapFlags & (D3D12_HEAP_FLAG_CREATE_NOT_ZEROED | D3D12_HEAP_FLAG_SHARED)) &&
-          !(texture_info.usage & WMTTextureUsagePixelFormatView) &&
+          !(texture_info.usage & (WMTTextureUsagePixelFormatView | WMTTextureUsageShaderWrite)) &&
           !memory::Lossy(device_->GetMTLDevice(), private_info) &&
           !device_->GetMTLDevice().supportsFamily(WMTGPUFamilyApple9);
       if ((!pHeap && !pTexture && !IsCpuVisibleHeap(pHeapProps) && !zeroed_compressed_private) ||
@@ -737,7 +738,8 @@ public:
         pool_allocation_ = storage->current();
       } else
         pool_size_ = 0;
-      if (!pHeap && !resident)
+      // Include heap textures too: their writable views are accessed indirectly by shaders.
+      if (!resident)
         device_->RegisterResidency(storage->current()->texture());
       if (deferred_format_view && planes == 1 && !plane) {
         cast_twin_eligible_ = true;
@@ -816,7 +818,7 @@ public:
       return S_OK;
     if (twins_allocated_.load(std::memory_order_acquire))
       return S_OK;
-    std::lock_guard<mullion::mutex> lock(twins_mutex_);
+    std::scoped_lock lock(twins_mutex_);
     if (twins_allocated_.load(std::memory_order_relaxed))
       return S_OK;
     const auto writes = desc_.Flags & (D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS | D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
@@ -880,7 +882,7 @@ public:
       return S_OK;
     }
     if (!tex->cast_twin) {
-      std::lock_guard<mullion::mutex> lock(twins_mutex_);
+      std::scoped_lock lock(twins_mutex_);
       if (!tex->cast_twin) {
         if (!memory::Admit(device_->GetMTLDevice(),
                            [&] { return device_->GetMTLDevice().heapTextureSizeAndAlign(cast_twin_info_).size; }))
@@ -1086,7 +1088,7 @@ public:
       if (pool && device->PoolTexture(info, Rc<TextureAllocation>(texture->current()), size))
         return;
       for (auto storage = texture.ptr(); storage; storage = storage->chroma.ptr()) {
-        if (storage->current() && !storage->current()->flags().test(TextureAllocationFlag::AllocatedOnHeap))
+        if (storage->current())
           device->UnregisterResidency(storage->current()->texture());
         if (storage->current() && storage->current()->signedBC)
           device->UnregisterResidency(storage->current()->signedBC);
