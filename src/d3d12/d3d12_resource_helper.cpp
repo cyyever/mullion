@@ -326,6 +326,8 @@ IsCpuVisibleHeap(const D3D12_HEAP_PROPERTIES *pHeapProps) {
 
 HRESULT
 ValidateResourceDescs(const D3D12_RESOURCE_DESC *pDesc, const D3D12_HEAP_PROPERTIES *pHeapProps) {
+  if (!pDesc || !pHeapProps)
+    return FAIL(E_INVALIDARG);
   auto HeapType = pHeapProps->Type;
   switch (uint32_t(HeapType)) {
   case D3D12_HEAP_TYPE_UPLOAD: {

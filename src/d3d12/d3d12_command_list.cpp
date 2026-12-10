@@ -1461,7 +1461,7 @@ public:
             tex->miplevelCount() == 1 && tex->arrayLength() == 1 && tex->depth() == 1 &&
             tex->needs_zero.exchange(false, std::memory_order_acq_rel)) {
           render->colors[i].load_action = WMTLoadActionClear;
-          render->colors[i].clear_color = {0.0, 0.0, 0.0, 0.0};
+          render->colors[i].clear_color = {.r = 0.0, .g = 0.0, .b = 0.0, .a = 0.0};
         }
       }
       if (auto *tex = targets_[8]; tex && tex->needs_zero.load(std::memory_order_acquire)) {
@@ -2387,6 +2387,8 @@ public:
   uint64_t
   EncodeStaticSamplers(MTLD3D12RootSignature *pRootSig) {
     auto static_sampler_encode_size = sizeof(uint64_t) * pRootSig->NumStaticSamplers * 4;
+    if (!static_sampler_encode_size)
+      return 0;
     auto [Ptr, Offset] = allocator_->AllocateGPUHeap(static_sampler_encode_size, 64);
     if (allocator_->records_)
       allocator_->RecordGPUHeap(Ptr, static_sampler_encode_size, "static samplers");
@@ -2622,12 +2624,12 @@ public:
           copy.src = src->current()->texture().handle;
           copy.src_slice = s;
           copy.src_level = m;
-          copy.src_origin = {0, 0, 0};
-          copy.src_size = {w, h, d};
+          copy.src_origin = {.x = 0, .y = 0, .z = 0};
+          copy.src_size = {.width = w, .height = h, .depth = d};
           copy.dst = dst->current()->texture().handle;
           copy.dst_slice = s;
           copy.dst_level = m;
-          copy.dst_origin = {0, 0, 0};
+          copy.dst_origin = {.x = 0, .y = 0, .z = 0};
         }
       }
       return;
@@ -2850,7 +2852,7 @@ public:
     if (RejectInRenderPass())
       return;
     PredicatedPasses predicated(this);
-    if (!pDst || !pSrc)
+    if (!pDst || !pSrc || !pDst->pResource || !pSrc->pResource)
       return;
     if (auto *s = static_cast<MTLD3D12Resource *>(pSrc->pResource); s && s->texture)
       ZeroIfNeeded(s->texture.ptr());
@@ -2958,15 +2960,16 @@ public:
 
         const uint32_t block_width = src_format.Flag & MTL_DXGI_FORMAT_BC ? 4 : 1,
                        dst_block_width = dst_format.Flag & MTL_DXGI_FORMAT_BC ? 4 : 1;
-        auto src_depth_pitch = dst->textureType() == WMTTextureType3D
-                                   ? (pSrc->PlacedFootprint.Footprint.Height / block_width) * pSrc->PlacedFootprint.Footprint.RowPitch
-                                   : 0;
+        const uint64_t src_depth_pitch = dst->textureType() == WMTTextureType3D
+                                             ? uint64_t(pSrc->PlacedFootprint.Footprint.Height / block_width) *
+                                                   pSrc->PlacedFootprint.Footprint.RowPitch
+                                             : 0;
 
         auto upload = src->current()->buffer();
         const uint64_t src_offset = pSrc->PlacedFootprint.Offset +
-                                    (src_box.left / block_width) * src_format.BytesPerTexel +
-                                    (src_box.top / block_width) * pSrc->PlacedFootprint.Footprint.RowPitch +
-                                    src_box.front * src_depth_pitch;
+                                    uint64_t(src_box.left / block_width) * src_format.BytesPerTexel +
+                                    uint64_t(src_box.top / block_width) * pSrc->PlacedFootprint.Footprint.RowPitch +
+                                    uint64_t(src_box.front) * src_depth_pitch;
         uint64_t upload_offset = src_offset;
         uint64_t row_pitch = pSrc->PlacedFootprint.Footprint.RowPitch, image_pitch = src_depth_pitch;
         if (dst_format.Flag & MTL_DXGI_FORMAT_EMULATED_RGB32) {
@@ -3103,14 +3106,16 @@ public:
         auto src_planar_count = src_format.PlanarCount;
 
         auto block_width = dst_format.Flag & MTL_DXGI_FORMAT_BC ? 4 : 1;
-        auto dst_depth_pitch = src->textureType() == WMTTextureType3D
-                                   ? (pDst->PlacedFootprint.Footprint.Height / block_width) * pDst->PlacedFootprint.Footprint.RowPitch
-                                   : 0;
+        const uint64_t dst_depth_pitch = src->textureType() == WMTTextureType3D
+                                             ? uint64_t(pDst->PlacedFootprint.Footprint.Height / block_width) *
+                                                   pDst->PlacedFootprint.Footprint.RowPitch
+                                             : 0;
 
         auto download = dst->current()->buffer();
-        const uint64_t dst_offset = pDst->PlacedFootprint.Offset + (DstX / block_width) * dst_format.BytesPerTexel +
-                                    (DstY / block_width) * pDst->PlacedFootprint.Footprint.RowPitch +
-                                    DstZ * dst_depth_pitch;
+        const uint64_t dst_offset = pDst->PlacedFootprint.Offset +
+                                    uint64_t(DstX / block_width) * dst_format.BytesPerTexel +
+                                    uint64_t(DstY / block_width) * pDst->PlacedFootprint.Footprint.RowPitch +
+                                    uint64_t(DstZ) * dst_depth_pitch;
         uint64_t download_offset = dst_offset, row_pitch = pDst->PlacedFootprint.Footprint.RowPitch,
                  image_pitch = dst_depth_pitch;
         WMTSize size{src_box.right - src_box.left, src_box.bottom - src_box.top, src_box.back - src_box.front};
@@ -3599,7 +3604,7 @@ public:
           rt.depth_plane = rtd.DepthPlane;
           rt.load_action = WMTLoadActionClear;
           rt.store_action = WMTStoreActionStore;
-          rt.clear_color = {0.0, 0.0, 0.0, 0.0};
+          rt.clear_color = {.r = 0.0, .g = 0.0, .b = 0.0, .a = 0.0};
           clears_.back().textures[0] = tex;
         }
         UsedTexture(tex);
@@ -4227,7 +4232,14 @@ public:
     clear->render_target_width = Desc.Width;
     clear->render_target_height = Desc.Height;
     clear->clear_sample_count = Desc.Texture->sampleCount();
-    PendingClear pending{clear, {}, plain_pass_, plain_serial_, vertex_order_, overlap_targets_};
+    PendingClear pending{
+        .pass = clear,
+        .textures = {},
+        .prev_plain_pass = plain_pass_,
+        .prev_plain_serial = plain_serial_,
+        .prev_vertex_order = vertex_order_,
+        .prev_overlap_targets = overlap_targets_,
+    };
     const Texture *tex = Desc.Texture;
     Overlap(clear, {&tex, 1});
     allocator_->InvalidateCurrentPass();
@@ -5412,6 +5424,8 @@ public:
       ID3D12Resource *pDstResource, UINT DstSubresource, UINT DstX, UINT DstY, ID3D12Resource *pSrcResource,
       UINT SrcSubresource, D3D12_RECT *pSrcRect, DXGI_FORMAT Format, D3D12_RESOLVE_MODE ResolveMode, bool from_planes
   ) {
+    if (!pDstResource || !pSrcResource)
+      return;
     // a source with one sample has nothing to resolve: its texels are the result, so it is a copy of the rectangle
     // (Metal resolves only multisampled attachments). CopyTextureRegion opens the predication of its own
     if (ResolveMode != D3D12_RESOLVE_MODE_ENCODE_SAMPLER_FEEDBACK &&
@@ -5613,6 +5627,8 @@ public:
   // bytes at a GPU address, copied from the upload heap in order with the list's other work
   void
   WriteImmediate(D3D12_GPU_VIRTUAL_ADDRESS VA, const void *Data, size_t Length) {
+    if (!Length)
+      return;
     uint64_t offset;
     auto allocation = LookupBuffer(VA, &offset);
     if (!allocation || !PreBlit())
