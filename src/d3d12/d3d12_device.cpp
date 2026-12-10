@@ -2737,8 +2737,8 @@ public:
       void **ppResource
   ) override {
     InitReturnPtr(ppResource);
-    if (pSession || (NumCastableFormats && !pCastableFormats) ||
-        (pDesc && BufferMisused(pDesc->Dimension, InitialLayout, {pCastableFormats, NumCastableFormats})))
+    if (!pDesc || pSession || (NumCastableFormats && !pCastableFormats) ||
+        BufferMisused(pDesc->Dimension, InitialLayout, {pCastableFormats, NumCastableFormats}))
       return FAIL(E_INVALIDARG);
     return CreateReserved(
         pDesc, LayoutState(InitialLayout), OptimizedClearValue, riid, ppResource, {pCastableFormats, NumCastableFormats}
