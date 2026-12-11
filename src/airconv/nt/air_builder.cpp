@@ -280,8 +280,7 @@ AIRBuilder::CreateAtomicCmpXchg(
 Type *
 AIRBuilder::getTextureHandleType(Texture::ResourceKind Kind) {
   assert(Kind <= Texture::last_resource_kind);
-  return getOrCreateStructType(std::format("struct._{}_t", TextureInfo[Kind].air_symbol_suffix))
-      ->getPointerTo(1);
+  return llvm::PointerType::get(getOrCreateStructType(std::format("struct._{}_t", TextureInfo[Kind].air_symbol_suffix))->getContext(), 1);
 };
 
 Type *

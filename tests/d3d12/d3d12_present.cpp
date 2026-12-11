@@ -95,7 +95,8 @@ main(int argc, char **argv) {
   DXGI_MODE_ROTATION rotation = DXGI_MODE_ROTATION_UNSPECIFIED;
   expect(swapchain->GetRotation(&rotation) == S_OK && rotation == DXGI_MODE_ROTATION_IDENTITY, "the first rotation",
          rotation, DXGI_MODE_ROTATION_IDENTITY);
-  expect((hr = swapchain->SetRotation(DXGI_MODE_ROTATION_ROTATE90)) == S_OK &&
+  hr = swapchain->SetRotation(DXGI_MODE_ROTATION_ROTATE90);
+  expect(hr == S_OK &&
              swapchain->GetRotation(&rotation) == S_OK && rotation == DXGI_MODE_ROTATION_ROTATE90,
          "a rotation", rotation, DXGI_MODE_ROTATION_ROTATE90);
   CHECK(swapchain->SetRotation(DXGI_MODE_ROTATION_IDENTITY));
