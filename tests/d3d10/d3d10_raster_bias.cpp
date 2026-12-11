@@ -6,6 +6,7 @@
 #include "../d3d11/d3d11_test.hpp"
 #include <d3d10_1.h>
 #include "../raster_bias.hpp"
+#include <algorithm>
 #include <cstddef>
 
 int main() {
