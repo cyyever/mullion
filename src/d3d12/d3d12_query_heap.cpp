@@ -86,7 +86,7 @@ public:
                                                               : WMTResourceStorageModePrivate;
     switch (pDesc->Type) {
     case D3D12_QUERY_HEAP_TYPE_OCCLUSION: {
-      WMTBufferInfo info{pDesc->Count * sizeof(uint64_t), storage};
+      WMTBufferInfo info{.length=pDesc->Count * sizeof(uint64_t), .options=storage};
       results = metal.newBuffer(info);
       cpu_results = info.memory.get();
       return results ? S_OK : FAIL(E_OUTOFMEMORY);
@@ -94,7 +94,7 @@ public:
     // stream output's last pass adds to these by address (dxbc_converter_gs.cpp)
     case D3D12_QUERY_HEAP_TYPE_SO_STATISTICS: {
       result_size = sizeof(D3D12_QUERY_DATA_SO_STATISTICS);
-      WMTBufferInfo info{uint64_t(pDesc->Count) * result_size, storage};
+      WMTBufferInfo info{.length=uint64_t(pDesc->Count) * result_size, .options=storage};
       results = metal.newBuffer(info);
       if (!results)
         return FAIL(E_OUTOFMEMORY);

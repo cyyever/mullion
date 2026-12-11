@@ -260,7 +260,7 @@ stream_output_input(air::FunctionSignatureBuilder &signature, llvm::LLVMContext 
       .array_size = 0,
       .memory_access = air::MemoryAccess::read,
       .address_space = air::AddressSpace::constant,
-      .type = air::MSLWhateverStruct{"stream_output_targets", stream_output_targets_type(context, types)},
+      .type = air::MSLWhateverStruct{.name="stream_output_targets", .type=stream_output_targets_type(context, types)},
       .raster_order_group = {}
   });
 }
@@ -1146,9 +1146,9 @@ convert_dxbc_geometry_shader(
     return llvm::make_error<UnsupportedFeature>("geometry shader invocations of primitives of their own sharing a mesh threadgroup");
   // it's intended to declare a bit more max primitive count
   auto mesh_idx = func_signature.DefineInput(air::InputMesh{
-      diamonds ? 4 * edges * triangles : own_primitives ? 3 * triangles : invocations * mesh_vertices,
-      diamonds ? 2 * edges * triangles : own_primitives ? triangles : invocations * mesh_vertices,
-      diamonds ? air::MeshOutputTopology::Triangle : topology
+      .vertex_count = diamonds ? 4 * edges * triangles : own_primitives ? 3 * triangles : invocations * mesh_vertices,
+      .primitive_count = diamonds ? 2 * edges * triangles : own_primitives ? triangles : invocations * mesh_vertices,
+      .topology = diamonds ? air::MeshOutputTopology::Triangle : topology
   });
   uint32_t tg_in_grid_idx = func_signature.DefineInput(air::InputThreadgroupPositionInGrid{});
   // a tessellated draw's mesh threadgroups have the domain stage's threads, of which the first does the work; a
@@ -1366,7 +1366,7 @@ convert_dxbc_geometry_shader(
           builder.CreateICmpEQ(zero_const, builder.CreateAnd(current_write_vertex, one_const)), types._int
       );
 
-      MeshOutputContext gs_out_ctx{current_vertex_with_offset, current_primitive_idx};
+      MeshOutputContext gs_out_ctx{.vertex_id=current_vertex_with_offset, .primitive_id=current_primitive_idx};
       for (auto &h : gs_output_handlers) {
         h(gs_out_ctx)(ctx);
       }
@@ -1425,7 +1425,7 @@ convert_dxbc_geometry_shader(
       auto current_primitive_count = builder.CreateLoad(types._int, primitive_count);
       auto current_primitive_idx = builder.CreateAdd(current_primitive_count, current_write_vertex);
 
-      MeshOutputContext gs_out_ctx{current_vertex_with_offset, current_primitive_idx};
+      MeshOutputContext gs_out_ctx{.vertex_id=current_vertex_with_offset, .primitive_id=current_primitive_idx};
       for (auto &h : gs_output_handlers) {
         h(gs_out_ctx)(ctx);
       }
@@ -1487,7 +1487,7 @@ convert_dxbc_geometry_shader(
       builder.CreateStore(builder.CreateAdd(one_const, current_write_vertex), next_write_vertex);
       auto point = builder.CreateAdd(vertex_base, current_write_vertex);
 
-      MeshOutputContext gs_out_ctx{point, point};
+      MeshOutputContext gs_out_ctx{.vertex_id=point, .primitive_id=point};
       for (auto &h : gs_output_handlers) {
         h(gs_out_ctx)(ctx);
       }
@@ -1654,7 +1654,7 @@ convert_dxbc_geometry_shader(
             resource_map.output.ptr_int4
         );
         auto vertex = builder.CreateAdd(vertex_base, builder.getInt32(u));
-        MeshOutputContext gs_out_ctx{vertex, primitive};
+        MeshOutputContext gs_out_ctx{.vertex_id=vertex, .primitive_id=primitive};
         for (auto &h : gs_output_handlers)
           h(gs_out_ctx)(ctx);
         emit_clip_distances(vertex);
@@ -2415,7 +2415,7 @@ convert_null_geometry_shader(
       .size = direct ? uint32_t(SM50_STREAM_OUTPUT_DIRECT_PAYLOAD_SIZE)
                      : SM50GeometryPayloadSize(pVertexStage->max_output_register)
   });
-  func_signature.DefineInput(air::InputMesh{1, 1, air::MeshOutputTopology::Point});
+  func_signature.DefineInput(air::InputMesh{.vertex_count=1, .primitive_count=1, .topology=air::MeshOutputTopology::Point});
   auto [function, function_metadata] = func_signature.CreateFunction(name, context, module, 0, false);
   llvm::IRBuilder<> builder(llvm::BasicBlock::Create(context, "entry", function));
   setup_metal_version(module, SM50_SHADER_METAL_400);
@@ -2436,17 +2436,17 @@ static OwnVertices
 own_vertices(D3D10_SB_PRIMITIVE primitive) {
   switch (primitive) {
   case D3D10_SB_PRIMITIVE_POINT:
-    return {1};
+    return {.count=1};
   case D3D10_SB_PRIMITIVE_LINE:
-    return {2};
+    return {.count=2};
   case D3D10_SB_PRIMITIVE_TRIANGLE:
-    return {3};
+    return {.count=3};
   case D3D10_SB_PRIMITIVE_LINE_ADJ:
-    return {2, 1};
+    return {.count=2, .first=1};
   case D3D10_SB_PRIMITIVE_TRIANGLE_ADJ:
-    return {3, 0, 2};
+    return {.count=3, .first=0, .every=2};
   default:
-    return {vertices_per_primitive(primitive)};
+    return {.count=vertices_per_primitive(primitive)};
   }
 }
 static pvalue
@@ -2555,7 +2555,7 @@ convert_pass_through_geometry_shader(
       continue;
     auto component_types = pVertexStage->register_types(element.reg(), element.componentType());
     for (uint32_t c = 0; c < 4; c++) {
-      varyings.push_back({element.reg(), c, (uint32_t)varyings.size()});
+      varyings.push_back({.reg=element.reg(), .component=c, .index=(uint32_t)varyings.size()});
       func_signature.DefineMeshVertexOutput(air::OutputMeshData{
           .user = varying_name(element.reg(), c), .type = varying_type(component_types[c]), .index = varyings.back().index
       });
@@ -3452,7 +3452,7 @@ convert_dxbc_vertex_for_geometry_shader(
     auto [vertices, primitives, per_primitive] = get_vertex_primitive_count_in_warp(
         input_primitive, false, pShaderInternal->max_output_register
     );
-    func_signature.DefineInput(air::InputMesh{primitives * 3, primitives, air::MeshOutputTopology::Triangle});
+    func_signature.DefineInput(air::InputMesh{.vertex_count=primitives * 3, .primitive_count=primitives, .topology=air::MeshOutputTopology::Triangle});
     func_signature.DefineMeshPrimitiveOutput(air::OutputPrimitiveID{});
     // viewport 0 with a layer and no viewport index, as SM50ShaderInternal::mesh_handlers, and both in a view
     // instanced draw
@@ -3485,7 +3485,7 @@ convert_dxbc_vertex_for_geometry_shader(
       auto component_types = pShaderInternal->register_types(element.reg(), element.componentType());
       for (uint32_t c = 0; c < 4; c++) {
         uint32_t index = mesh_varyings.size();
-        mesh_varyings.push_back({element.reg(), c, index, component_types[c] != RegisterComponentType::Float});
+        mesh_varyings.push_back({.reg=element.reg(), .component=c, .index=index, .integer=component_types[c] != RegisterComponentType::Float});
         func_signature.DefineMeshVertexOutput(air::OutputMeshData{
             .user = varying_name(element.reg(), c), .type = varying_type(component_types[c]), .index = index
         });
@@ -3509,8 +3509,8 @@ convert_dxbc_vertex_for_geometry_shader(
       .memory_access = air::MemoryAccess::read,
       .address_space = air::AddressSpace::constant,
       .type = is_indexed_draw //
-          ? air::MSLWhateverStruct{"draw_indexed_arguments", types._mullion_draw_indexed_arguments}
-          : air::MSLWhateverStruct{"draw_arguments", types._mullion_draw_arguments},
+          ? air::MSLWhateverStruct{.name="draw_indexed_arguments", .type=types._mullion_draw_indexed_arguments}
+          : air::MSLWhateverStruct{.name="draw_arguments", .type=types._mullion_draw_arguments},
       .arg_name = "draw_arguments",
       .raster_order_group = {}
   });
@@ -3521,7 +3521,7 @@ convert_dxbc_vertex_for_geometry_shader(
       .array_size = 0,
       .memory_access = air::MemoryAccess::read,
       .address_space = air::AddressSpace::constant,
-      .type = air::MSLWhateverStruct{"draw_origin", origin_type},
+      .type = air::MSLWhateverStruct{.name="draw_origin", .type=origin_type},
       .arg_name = "draw_origin",
       .raster_order_group = {}
   });
@@ -3536,7 +3536,7 @@ convert_dxbc_vertex_for_geometry_shader(
         .memory_access = air::MemoryAccess::read,
         .address_space = air::AddressSpace::device,
         .type = index_view ? air::MSLRepresentableType(air::MSLWhateverStruct{
-                                 "index_buffer_view", index_view_type
+                                 .name="index_buffer_view", .type=index_view_type
                              })
                 : ia_layout->index_buffer_format == 1 ? air::MSLRepresentableType(air::MSLUshort{})
                                                       : air::MSLRepresentableType(air::MSLUint{}),
