@@ -10,6 +10,7 @@
 #include "airconv_public.h"
 #include <cstdio>
 #include <cstring>
+#include <print>
 #include <string>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -26,22 +27,22 @@ container(const std::vector<uint32_t> &dxil) {
     const void *data;
     uint32_t size;
   } blobs[] = {
-      {DXBC_InputSignature, empty, sizeof(empty)},
-      {DXBC_OutputSignature, empty, sizeof(empty)},
-      {DXBC_DXIL, dxil.data(), uint32_t(dxil.size() * sizeof(uint32_t))},
+      {.fourcc=DXBC_InputSignature, .data=empty, .size=sizeof(empty)},
+      {.fourcc=DXBC_OutputSignature, .data=empty, .size=sizeof(empty)},
+      {.fourcc=DXBC_DXIL, .data=dxil.data(), .size=uint32_t(dxil.size() * sizeof(uint32_t))},
   };
   constexpr uint32_t count = sizeof(blobs) / sizeof(blobs[0]);
   std::vector<uint8_t> out(sizeof(DXBCHeader) + count * sizeof(uint32_t));
   std::vector<uint32_t> offsets;
   for (auto &blob : blobs) {
     offsets.push_back(out.size());
-    DXBCBlobHeader header{blob.fourcc, blob.size};
+    DXBCBlobHeader header{.BlobFourCC=blob.fourcc, .BlobSize=blob.size};
     out.insert(out.end(), (const uint8_t *)&header, (const uint8_t *)&header + sizeof(header));
     out.insert(out.end(), (const uint8_t *)blob.data, (const uint8_t *)blob.data + blob.size);
   }
   DXBCHeader header{};
   header.DXBCHeaderFourCC = DXBC_FOURCC_NAME;
-  header.Version = {DXBC_MAJOR_VERSION, DXBC_MINOR_VERSION};
+  header.Version = {.Major=DXBC_MAJOR_VERSION, .Minor=DXBC_MINOR_VERSION};
   header.ContainerSizeInBytes = out.size();
   header.BlobCount = count;
   memcpy(out.data(), &header, sizeof(header));
@@ -57,29 +58,29 @@ main() {
     const char *name;
     std::vector<uint32_t> part;
   } cases[] = {
-      {"an empty part", {}},
-      {"a part of the program header alone", {vs_6_0, 2}},
-      {"a part that ends in the bitcode header", {vs_6_0, 4, magic, version}},
-      {"a part without the DXIL magic", {vs_6_0, 7, 0x43425844, version, 16, 4, 0x0b17c0de}},
-      {"a program larger than its part", {vs_6_0, 64, magic, version, 16, 4, 0x0b17c0de}},
-      {"no bitcode", {vs_6_0, 6, magic, version, 16, 0}},
-      {"bitcode past the part", {vs_6_0, 7, magic, version, 16, 4096, 0x0b17c0de}},
-      {"bitcode that starts past the part", {vs_6_0, 7, magic, version, 0x10000000, 4, 0x0b17c0de}},
-      {"a bitcode offset and size whose sum wraps", {vs_6_0, 7, magic, version, 0xfffffffc, 8, 0x0b17c0de}},
+      {.name="an empty part", .part={}},
+      {.name="a part of the program header alone", .part={vs_6_0, 2}},
+      {.name="a part that ends in the bitcode header", .part={vs_6_0, 4, magic, version}},
+      {.name="a part without the DXIL magic", .part={vs_6_0, 7, 0x43425844, version, 16, 4, 0x0b17c0de}},
+      {.name="a program larger than its part", .part={vs_6_0, 64, magic, version, 16, 4, 0x0b17c0de}},
+      {.name="no bitcode", .part={vs_6_0, 6, magic, version, 16, 0}},
+      {.name="bitcode past the part", .part={vs_6_0, 7, magic, version, 16, 4096, 0x0b17c0de}},
+      {.name="bitcode that starts past the part", .part={vs_6_0, 7, magic, version, 0x10000000, 4, 0x0b17c0de}},
+      {.name="a bitcode offset and size whose sum wraps", .part={vs_6_0, 7, magic, version, 0xfffffffc, 8, 0x0b17c0de}},
   };
   // what each case said shows before a read past it ends the test
   setvbuf(stdout, nullptr, _IONBF, 0);
   long page = sysconf(_SC_PAGESIZE);
   auto pages = (uint8_t *)mmap(nullptr, 2 * page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
   if (pages == MAP_FAILED || mprotect(pages + page, page, PROT_NONE)) {
-    printf("failed: no guard page\n");
+    std::println("failed: no guard page");
     return 1;
   }
   unsigned wrong = 0;
   for (auto &c : cases) {
     auto bytes = container(c.part);
     if (bytes.size() > size_t(page)) {
-      printf("wrong: %s does not fit a page\n", c.name);
+      std::println("wrong: {} does not fit a page", c.name);
       wrong++;
       continue;
     }
@@ -88,28 +89,28 @@ main() {
     sm50_shader_t shader = nullptr;
     sm50_error_t error = nullptr;
     if (!SM50Initialize(at, bytes.size(), &shader, nullptr, &error)) {
-      printf("wrong: %s is taken\n", c.name);
+      std::println("wrong: {} is taken", c.name);
       SM50Destroy(shader);
       wrong++;
       continue;
     }
     char message[512] = "";
     if (!error || !SM50GetErrorMessage(error, message, sizeof(message))) {
-      printf("wrong: %s is refused without an error\n", c.name);
+      std::println("wrong: {} is refused without an error", c.name);
       wrong++;
     } else {
-      printf("%s: %s\n", c.name, message);
+      std::println("{}: {}", c.name, message);
     }
     if (error)
       SM50FreeError(error);
     // Error details are optional; omitting the output must keep the same refusal.
     shader = nullptr;
     if (!SM50Initialize(at, bytes.size(), &shader, nullptr, nullptr)) {
-      printf("wrong: %s is taken when error details are omitted\n", c.name);
+      std::println("wrong: {} is taken when error details are omitted", c.name);
       SM50Destroy(shader);
       wrong++;
     }
   }
-  printf("%s: %u wrong results\n", wrong ? "failed" : "passed", wrong);
+  std::println("{}: {} wrong results", wrong ? "failed" : "passed", wrong);
   return wrong ? 1 : 0;
 }
