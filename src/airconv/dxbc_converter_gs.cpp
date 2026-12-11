@@ -194,7 +194,7 @@ add_stream_output_statistics(llvm::IRBuilder<> &builder, air::AirType &types, pv
   auto yes = llvm::BasicBlock::Create(context, "so_statistics", function), no = llvm::BasicBlock::Create(context, "so_counted", function);
   builder.CreateCondBr(builder.CreateICmpNE(address, builder.getInt64(0)), yes, no);
   builder.SetInsertPoint(yes);
-  auto data = builder.CreateIntToPtr(address, types._long->getPointerTo((uint32_t)air::AddressSpace::device));
+  auto data = builder.CreateIntToPtr(address, llvm::PointerType::get(builder.getContext(), (uint32_t)air::AddressSpace::device));
   pvalue values[2] = {written, needed};
   for (uint32_t i = 0; i < 2; i++) {
     auto ptr = builder.CreateConstInBoundsGEP1_32(types._long, data, i);
@@ -1262,7 +1262,7 @@ convert_dxbc_geometry_shader(
       return builder.CreateLoad(
           types._int, builder.CreateGEP(
                           tessellation_payload,
-                          builder.CreateBitCast(function->getArg(payload_idx), tessellation_payload->getPointerTo(6)),
+                          builder.CreateBitCast(function->getArg(payload_idx), llvm::PointerType::get(builder.getContext(), 6)),
                           {builder.getInt32(0), builder.getInt32(field)}
                       )
       );
@@ -1592,7 +1592,7 @@ convert_dxbc_geometry_shader(
           for (uint32_t reg = 0; reg < max_output_register; reg++)
             builder.CreateStore(corner(u, reg), output_at(reg));
           auto vertex = builder.CreateAdd(builder.CreateMul(primitive, builder.getInt32(3)), builder.getInt32(u));
-          MeshOutputContext gs_out_ctx{vertex, primitive};
+          MeshOutputContext gs_out_ctx{.vertex_id = vertex, .primitive_id = primitive};
           for (auto &h : gs_output_handlers)
             h(gs_out_ctx)(ctx);
           emit_clip_distances(vertex);
@@ -1623,7 +1623,7 @@ convert_dxbc_geometry_shader(
                 resource_map.output.ptr_int4, 0
             );
             auto vertex = builder.CreateAdd(vertex_base, builder.getInt32(u));
-            MeshOutputContext gs_out_ctx{vertex, builder.CreateAdd(primitive_base, builder.getInt32(u / 2))};
+            MeshOutputContext gs_out_ctx{.vertex_id = vertex, .primitive_id = builder.CreateAdd(primitive_base, builder.getInt32(u / 2))};
             for (auto &h : gs_output_handlers)
               h(gs_out_ctx)(ctx);
             conservative_varyings(air, lines[e], u, vertex, conservative_at, barycentrics);
@@ -1754,7 +1754,7 @@ convert_dxbc_geometry_shader(
             builder.CreateAdd(builder.CreateMul(vertex, builder.getInt64(so->strides[e.output_slot])), builder.getInt64(e.offset))
         );
         builder.CreateStore(
-            value(j, k), builder.CreateIntToPtr(at, types._int->getPointerTo((uint32_t)air::AddressSpace::device))
+            value(j, k), builder.CreateIntToPtr(at, llvm::PointerType::get(builder.getContext(), (uint32_t)air::AddressSpace::device))
         );
       }
     rejoin(written);
@@ -1886,7 +1886,7 @@ convert_dxbc_geometry_shader(
     auto [primitives, instances] = mesh_threadgroups_per_workload(pHullStage, pArgs, factor);
     so_per_workload = primitives * instances;
     so_fixed = fixed_stream_primitives(pShaderInternal);
-    so_tessellated = builder.CreateBitCast(function->getArg(payload_idx), tessellation_payload->getPointerTo(6));
+    so_tessellated = builder.CreateBitCast(function->getArg(payload_idx), llvm::PointerType::get(builder.getContext(), 6));
   }
   if (so) {
     auto targets_type = stream_output_targets_type(context, types);
@@ -1897,7 +1897,7 @@ convert_dxbc_geometry_shader(
         ptr = builder.CreateConstInBoundsGEP2_32(targets_type->getElementType(f), ptr, 0, i);
       return builder.CreateLoad(i < 0 ? targets_type->getElementType(f) : types._long, ptr);
     };
-    so_scratch = builder.CreateIntToPtr(field(3), types._int->getPointerTo((uint32_t)air::AddressSpace::device));
+    so_scratch = builder.CreateIntToPtr(field(3), llvm::PointerType::get(builder.getContext(), (uint32_t)air::AddressSpace::device));
     auto warps = field(4), instances = field(5);
     if (pHullStage) {
       so_warp = builder.CreateLoad(
@@ -1924,7 +1924,7 @@ convert_dxbc_geometry_shader(
     }
     so_groups = builder.CreateMul(warps, instances);
     so_counts = stream_output_counts(builder, so_groups);
-    auto snapshots = builder.CreateBitCast(so_scratch, types._long->getPointerTo((uint32_t)air::AddressSpace::device));
+    auto snapshots = builder.CreateBitCast(so_scratch, llvm::PointerType::get(builder.getContext(), (uint32_t)air::AddressSpace::device));
     for (uint32_t b = 0; b < 4; b++) {
       so_address[b] = field(0, b);
       so_snapshot[b] = so->counting ? nullptr : builder.CreateLoad(types._long, builder.CreateConstInBoundsGEP1_32(types._long, snapshots, b));
@@ -1955,7 +1955,7 @@ convert_dxbc_geometry_shader(
       if (pHullStage) {
         auto qwords = builder.CreateBitCast(
             builder.CreateGEP(tessellation_payload, so_tessellated, {zero_const, builder.getInt32(kTessellationPayloadBefore), zero_const}),
-            types._long->getPointerTo(6)
+            llvm::PointerType::get(builder.getContext(), 6)
         );
         // the stream's word of the `index`th total or count from `base`
         auto word = [&](pvalue base, pvalue index) {
@@ -1990,7 +1990,7 @@ convert_dxbc_geometry_shader(
                            builder.CreateConstInBoundsGEP1_32(
                                types._int, payload, payload_stream_output_base(pVertexStage->max_output_register) + 2 * s
                            ),
-                           types._long->getPointerTo(payload->getType()->getPointerAddressSpace())
+                           llvm::PointerType::get(builder.getContext(), payload->getType()->getPointerAddressSpace())
                        )
       );
       // in one pass every invocation of the group's whole primitives, the first ones, completes the same
@@ -2085,7 +2085,7 @@ convert_dxbc_geometry_shader(
 
   auto vertices_ptr = builder.CreateBitCast(
       builder.CreateConstInBoundsGEP1_32(types._int, function->getArg(payload_idx), 4),
-      types._int4->getPointerTo((uint32_t)air::AddressSpace::object_data)
+      llvm::PointerType::get(builder.getContext(), (uint32_t)air::AddressSpace::object_data)
   );
 
   auto load_vertex = [&](pvalue vertex_index, uint32_t vid) {
@@ -2355,7 +2355,7 @@ convert_dxbc_geometry_shader(
     auto once = llvm::BasicBlock::Create(context, "so_once", function), end = llvm::BasicBlock::Create(context, "so_end", function);
     builder.CreateCondBr(last, once, end);
     builder.SetInsertPoint(once);
-    auto snapshots = builder.CreateBitCast(so_scratch, types._long->getPointerTo((uint32_t)air::AddressSpace::device));
+    auto snapshots = builder.CreateBitCast(so_scratch, llvm::PointerType::get(builder.getContext(), (uint32_t)air::AddressSpace::device));
     for (uint32_t b = 0; b < 4; b++) {
       uint32_t stream = 4;
       for (uint32_t s = 0; s < 4; s++)
@@ -2364,7 +2364,7 @@ convert_dxbc_geometry_shader(
       if (stream == 4)
         continue;
       // a filled size is 32 bits (Microsoft Learn, Stream Output Counters), 4-byte aligned
-      auto location = builder.CreateIntToPtr(filled(b), types._int->getPointerTo((uint32_t)air::AddressSpace::device));
+      auto location = builder.CreateIntToPtr(filled(b), llvm::PointerType::get(builder.getContext(), (uint32_t)air::AddressSpace::device));
       auto bound = llvm::BasicBlock::Create(context, "so_bound", function), skip = llvm::BasicBlock::Create(context, "so_skip", function);
       builder.CreateCondBr(builder.CreateICmpNE(filled(b), builder.getInt64(0)), bound, skip);
       builder.SetInsertPoint(bound);
@@ -2955,7 +2955,7 @@ stream_out_primitives(
     return builder.CreateLoad(i < 0 ? targets_type->getElementType(f) : types._long, ptr);
   };
   auto device = [&](llvm::Type *ty, pvalue address) {
-    return builder.CreateIntToPtr(address, ty->getPointerTo((uint32_t)air::AddressSpace::device));
+    return builder.CreateIntToPtr(address, llvm::PointerType::get(ty->getContext(), (uint32_t)air::AddressSpace::device));
   };
   auto when = [&](pvalue cond, auto then) {
     auto yes = llvm::BasicBlock::Create(context, "so_yes", function), no = llvm::BasicBlock::Create(context, "so_no", function);
@@ -3111,7 +3111,7 @@ tessellation_stream_output(
     return builder.CreateLoad(i < 0 ? targets_type->getElementType(f) : types._long, ptr);
   };
   auto device = [&](llvm::Type *ty, pvalue address) {
-    return builder.CreateIntToPtr(address, ty->getPointerTo((uint32_t)air::AddressSpace::device));
+    return builder.CreateIntToPtr(address, llvm::PointerType::get(ty->getContext(), (uint32_t)air::AddressSpace::device));
   };
   auto when = [&](pvalue cond, auto then) {
     auto yes = llvm::BasicBlock::Create(context, "so_yes", function), no = llvm::BasicBlock::Create(context, "so_no", function);
@@ -3156,9 +3156,9 @@ tessellation_stream_output(
   g->addIncoming(zero, head);
   llvm::PHINode *sums[4];
   pvalue next_sums[4];
-  for (uint32_t s = 0; s < 4; s++) {
-    sums[s] = builder.CreatePHI(types._long, 2);
-    sums[s]->addIncoming(builder.getInt64(0), head);
+  for (auto &sum : sums) {
+    sum = builder.CreatePHI(types._long, 2);
+    sum->addIncoming(builder.getInt64(0), head);
   }
   auto item = builder.CreateSelect(
       builder.CreateICmpULT(g, blocks_before), builder.CreateAdd(blocks, builder.CreateMul(g, builder.getInt32(4))),
@@ -3182,7 +3182,7 @@ tessellation_stream_output(
     phi->addIncoming(next_sums[s], loop);
     sum[s] = phi;
   }
-  auto qwords = builder.CreateBitCast(before, types._long->getPointerTo(before->getType()->getPointerAddressSpace()));
+  auto qwords = builder.CreateBitCast(before, llvm::PointerType::get(builder.getContext(), before->getType()->getPointerAddressSpace()));
   for (uint32_t s = 0; s < 4; s++)
     builder.CreateStore(sum[s], builder.CreateConstInBoundsGEP1_32(types._long, qwords, s));
   // the draw's last group moves the filled sizes on by what each stream wrote, the primitives that fit in every one of
@@ -3257,7 +3257,7 @@ stream_out_vertex(
     return builder.CreateLoad(i < 0 ? targets_type->getElementType(f) : types._long, ptr);
   };
   auto device = [&](llvm::Type *ty, pvalue address) {
-    return builder.CreateIntToPtr(address, ty->getPointerTo((uint32_t)air::AddressSpace::device));
+    return builder.CreateIntToPtr(address, llvm::PointerType::get(ty->getContext(), (uint32_t)air::AddressSpace::device));
   };
   auto when = [&](pvalue cond, auto then) {
     auto yes = llvm::BasicBlock::Create(context, "so_yes", function), no = llvm::BasicBlock::Create(context, "so_no", function);
@@ -3635,7 +3635,7 @@ convert_dxbc_vertex_for_geometry_shader(
     );
     resource_map.output.ptr_float4 = builder.CreateBitCast(
         resource_map.output.ptr_int4,
-        out_float4_type->getPointerTo((uint32_t)air::AddressSpace::threadgroup)
+        llvm::PointerType::get(builder.getContext(), (uint32_t)air::AddressSpace::threadgroup)
     );
   }
   auto payload_output_ptr = mesh_only ? nullptr : builder.CreateConstInBoundsGEP1_32(
@@ -3649,12 +3649,12 @@ convert_dxbc_vertex_for_geometry_shader(
     builder.CreateStore(llvm::ConstantAggregateZero::get(out_int4_type), direct_outputs);
     resource_map.output.ptr_int4 = direct_outputs;
     resource_map.output.ptr_float4 = builder.CreateBitCast(
-        direct_outputs, out_float4_type->getPointerTo()
+        direct_outputs, llvm::PointerType::get(builder.getContext(), 0)
     );
   } else if (!mesh_only) {
     resource_map.output.ptr_int4 = builder.CreateBitCast(
         payload_output_ptr,
-        out_int4_type->getPointerTo((uint32_t)air::AddressSpace::object_data)
+        llvm::PointerType::get(builder.getContext(), (uint32_t)air::AddressSpace::object_data)
     );
     resource_map.output.ptr_int4 = builder.CreateGEP(
         out_int4_type, resource_map.output.ptr_int4,
@@ -3662,7 +3662,7 @@ convert_dxbc_vertex_for_geometry_shader(
     );
     resource_map.output.ptr_float4 = builder.CreateBitCast(
         payload_output_ptr,
-        out_float4_type->getPointerTo((uint32_t)air::AddressSpace::object_data)
+        llvm::PointerType::get(builder.getContext(), (uint32_t)air::AddressSpace::object_data)
     );
     resource_map.output.ptr_float4 = builder.CreateGEP(
         out_float4_type, resource_map.output.ptr_float4,
@@ -3966,7 +3966,7 @@ convert_dxbc_vertex_for_geometry_shader(
     auto field = [&](uint32_t f) {
       return builder.CreateLoad(targets_type->getElementType(f), builder.CreateStructGEP(targets_type, targets, f));
     };
-    auto scratch = builder.CreateIntToPtr(field(3), types._int->getPointerTo((uint32_t)air::AddressSpace::device));
+    auto scratch = builder.CreateIntToPtr(field(3), llvm::PointerType::get(builder.getContext(), (uint32_t)air::AddressSpace::device));
     auto group = builder.CreateAdd(builder.CreateMul(instance_id, field(4)), warp_id);
     auto blocks_before = builder.CreateLShr(group, kStreamOutputBlockShift);
     auto block_start = builder.CreateShl(blocks_before, kStreamOutputBlockShift);
@@ -4199,7 +4199,7 @@ convert_dxbc_vertex_for_geometry_shader(
                           builder.CreateConstInBoundsGEP1_32(
                               types._int, payload, payload_stream_output_base(max_output_register) + 2 * s
                           ),
-                          types._long->getPointerTo(payload->getType()->getPointerAddressSpace())
+                          llvm::PointerType::get(builder.getContext(), payload->getType()->getPointerAddressSpace())
                       )
     );
 
