@@ -30,7 +30,7 @@ public:
     return d3d11->AddRef();
   }
   ULONG STDMETHODCALLTYPE
-  Release() final {
+  Release() override {
     return d3d11->Release();
   }
   void STDMETHODCALLTYPE

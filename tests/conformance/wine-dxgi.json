@@ -3,9 +3,7 @@
   "verdict": "passed"
  },
  "test_adapter_luid": {
-  "verdict": "failed",
-  "failed": 1,
-  "first": "dxgi.c:1126: Test failed: Got unexpected hr 0x80004003."
+  "verdict": "passed"
  },
  "test_check_interface_support": {
   "verdict": "passed"
@@ -21,8 +19,8 @@
  },
  "test_create_swapchain": {
   "verdict": "failed",
-  "failed": 81,
-  "first": "dxgi.c:1830: Test failed: d3d10: Got unexpected refcount 3."
+  "failed": 3,
+  "first": "dxgi.c:1815: Test failed: Got unexpected refcount 3."
  },
  "test_cursor_clipping": {
   "verdict": "failed",
@@ -97,8 +95,11 @@
   "verdict": "passed"
  },
  "test_resize_target": {
-  "verdict": "timeout",
-  "at": "6 gave no stack (0584 06b8 06d8 06dc 0780 07b4)"
+  "verdict": "partly",
+  "skipped": [
+   "d3d10: 42 skipped",
+   "d3d12: 42 skipped"
+  ]
  },
  "test_resize_target_wndproc": {
   "verdict": "passed"
@@ -125,9 +126,7 @@
   "verdict": "passed"
  },
  "test_swapchain_resize": {
-  "verdict": "failed",
-  "failed": 1,
-  "first": "dxgi.c:4691: Test failed: d3d10: Got unexpected hr 0."
+  "verdict": "passed"
  },
  "test_swapchain_window_messages": {
   "verdict": "passed"

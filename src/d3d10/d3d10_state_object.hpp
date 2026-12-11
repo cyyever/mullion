@@ -25,6 +25,7 @@ public:
 class MTLD3D10SamplerState final : public D3D10Child<ID3D10SamplerState, ID3D11SamplerState> {
 public:
   using D3D10Child::D3D10Child;
+  ULONG STDMETHODCALLTYPE Release() final;
 
   void STDMETHODCALLTYPE GetDesc(D3D10_SAMPLER_DESC *pDesc);
 };
