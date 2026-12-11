@@ -582,6 +582,11 @@ CreateSwapChain(
     hr = swapchain->SetFullscreenState(TRUE, nullptr);
     if (FAILED(hr))
       return hr;
+    if (!pDesc->Width || !pDesc->Height) {
+      hr = swapchain->ResizeBuffers(0, pDesc->Width, pDesc->Height, DXGI_FORMAT_UNKNOWN, pDesc->Flags);
+      if (FAILED(hr))
+        return hr;
+    }
   }
   *ppSwapChain = swapchain.takeOwnership();
   return S_OK;
