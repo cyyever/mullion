@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <ranges>
 #include "air_operations.hpp"
 #include "air_signature.hpp"
 #include "airconv_error.hpp"
