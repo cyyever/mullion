@@ -23,6 +23,7 @@
 #include "llvm/IR/Module.h"
 #include "llvm/IR/Type.h"
 #include "llvm/Support/Error.h"
+#include <string_view>
 #include "llvm/Support/raw_ostream.h"
 #include <stack>
 
@@ -51,7 +52,7 @@ extend_to_vec4(context ctx, pvalue value) {
 static pvalue
 to_desired_type_from_int_vec4(context ctx, pvalue vec4, llvm::Type *desired, uint32_t mask) {
   assert(vec4->getType() == ctx.types._int4);
-  auto masked = [mask](int i) { return (mask & (1 << i)) ? i : llvm::UndefMaskElem; };
+  auto masked = [mask](int i) { return (mask & (1 << i)) ? i : -1; };
   auto floats = [&] { return ctx.builder.CreateBitCast(vec4, ctx.types._float4); };
   if (desired == ctx.types._int4)
     return ctx.builder.CreateShuffleVector(vec4, {masked(0), masked(1), masked(2), masked(3)});
@@ -548,14 +549,9 @@ llvm::Expected<llvm::BasicBlock *> convert_basicblocks(
               );
               builder.SetInsertPoint(active);
 
-              auto src = builder.CreateBitCast(
-                  ctx.resource.hull_cp_passthrough_src,
-                  ctx.resource.hull_cp_passthrough_type->getPointerTo(
-                      ctx.resource.hull_cp_passthrough_src->getType()->getPointerAddressSpace()
-                  )
-              );
               builder.CreateStore(
-                  builder.CreateLoad(ctx.resource.hull_cp_passthrough_type, src), ctx.resource.hull_cp_passthrough_dst
+                  builder.CreateLoad(ctx.resource.hull_cp_passthrough_type, ctx.resource.hull_cp_passthrough_src),
+                  ctx.resource.hull_cp_passthrough_dst
               );
 
               builder.CreateBr(sync);

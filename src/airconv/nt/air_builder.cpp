@@ -156,7 +156,7 @@ AIRBuilder::CreateAtomicRMW(
     ValVec4 = Constant::getNullValue(ValVec4->getType());
   }
 
-  auto Attrs = AirAttributes({{1, Attribute::NoCapture}});
+  auto Attrs = AirAttributes({{1, AirAttribute::NoCapture}});
 
   SmallVector<Value *> Ops{Handle, Pos};
 
@@ -240,7 +240,7 @@ AIRBuilder::CreateAtomicCmpXchg(
   if (DiscardWrites)
     return {CreateAtomicRMW(Texture, Handle, AtomicRMWInst::Or, Pos, CmpVec4, ArrayIndex), ConstantInt::getFalse(getContext())};
 
-  auto Attrs = AirAttributes({{1, Attribute::NoCapture}});
+  auto Attrs = AirAttributes({{1, AirAttribute::NoCapture}});
 
   SmallVector<Value *> Ops;
 
@@ -337,13 +337,13 @@ AIRBuilder::CreateSampleCommon(
   auto &TexInfo = TextureInfo[Texture.kind];
 
   auto Attrs = AirAttributes(
-      {{1, Attribute::NoCapture},
-       {1, Attribute::ReadOnly},
-       {2, Attribute::NoCapture},
-       {2, Attribute::ReadOnly},
-       {~0U, Attribute::ArgMemOnly},
-       {~0U, Attribute::Convergent},
-       {~0U, Attribute::ReadOnly}}
+      {{1, AirAttribute::NoCapture},
+       {1, AirAttribute::ReadOnly},
+       {2, AirAttribute::NoCapture},
+       {2, AirAttribute::ReadOnly},
+       {~0U, AirAttribute::ArgMemOnly},
+       {~0U, AirAttribute::Convergent},
+       {~0U, AirAttribute::ReadOnly}}
   );
 
   SmallVector<Value *> Ops{Handle, Sampler};
@@ -409,13 +409,13 @@ AIRBuilder::CreateSampleCmpCommon(
   }
 
   auto Attrs = AirAttributes(
-      {{1, Attribute::NoCapture},
-       {1, Attribute::ReadOnly},
-       {2, Attribute::NoCapture},
-       {2, Attribute::ReadOnly},
-       {~0U, Attribute::ArgMemOnly},
-       {~0U, Attribute::Convergent},
-       {~0U, Attribute::ReadOnly}}
+      {{1, AirAttribute::NoCapture},
+       {1, AirAttribute::ReadOnly},
+       {2, AirAttribute::NoCapture},
+       {2, AirAttribute::ReadOnly},
+       {~0U, AirAttribute::ArgMemOnly},
+       {~0U, AirAttribute::Convergent},
+       {~0U, AirAttribute::ReadOnly}}
   );
 
   SmallVector<Value *> Ops{Handle, Sampler, getInt(1), SampleCoord(Coord)};
@@ -461,12 +461,12 @@ AIRBuilder::CreateSampleGrad(
   auto &TexInfo = TextureInfo[Texture.kind];
 
   auto Attrs = AirAttributes(
-      {{1, Attribute::NoCapture},
-       {1, Attribute::ReadOnly},
-       {2, Attribute::NoCapture},
-       {2, Attribute::ReadOnly},
-       {~0U, Attribute::ArgMemOnly},
-       {~0U, Attribute::ReadOnly}}
+      {{1, AirAttribute::NoCapture},
+       {1, AirAttribute::ReadOnly},
+       {2, AirAttribute::NoCapture},
+       {2, AirAttribute::ReadOnly},
+       {~0U, AirAttribute::ArgMemOnly},
+       {~0U, AirAttribute::ReadOnly}}
   );
 
   SmallVector<Value *> Ops{Handle, Sampler};
@@ -611,7 +611,7 @@ AIRBuilder::CreateRead(
   }
 
   auto Attrs = AirAttributes(
-      {{1, Attribute::NoCapture}, {1, Attribute::ReadOnly}, {~0U, Attribute::ArgMemOnly}, {~0U, Attribute::ReadOnly}}
+      {{1, AirAttribute::NoCapture}, {1, AirAttribute::ReadOnly}, {~0U, AirAttribute::ArgMemOnly}, {~0U, AirAttribute::ReadOnly}}
   );
 
   SmallVector<Value *> Ops{Handle};
@@ -620,7 +620,7 @@ AIRBuilder::CreateRead(
   if (IsAIR28()) {
     auto ReadSampler = getModule()->getOrInsertFunction(
         "air.get_read_sampler", FunctionType::get(getSamplerHandleType(), false),
-        AirAttributes({{~0U, Attribute::InaccessibleMemOnly}, {~0U, Attribute::ReadOnly}})
+        AirAttributes({{~0U, AirAttribute::InaccessibleMemOnly}, {~0U, AirAttribute::ReadOnly}})
     );
     Ops.push_back(builder.CreateCall(ReadSampler));
   }
@@ -673,8 +673,8 @@ AIRBuilder::CreateWrite(
     return nullptr;
 
   auto Attrs = AirAttributes({
-      {1, Attribute::NoCapture},
-      {~0U, Attribute::ArgMemOnly},
+      {1, AirAttribute::NoCapture},
+      {~0U, AirAttribute::ArgMemOnly},
   });
 
   SmallVector<Value *> Ops{Handle, Pos};
@@ -716,12 +716,12 @@ AIRBuilder::CreateGather(
   auto &TexInfo = TextureInfo[Texture.kind];
 
   auto Attrs = AirAttributes(
-      {{1, Attribute::NoCapture},
-       {1, Attribute::ReadOnly},
-       {2, Attribute::NoCapture},
-       {2, Attribute::ReadOnly},
-       {~0U, Attribute::ArgMemOnly},
-       {~0U, Attribute::ReadOnly}}
+      {{1, AirAttribute::NoCapture},
+       {1, AirAttribute::ReadOnly},
+       {2, AirAttribute::NoCapture},
+       {2, AirAttribute::ReadOnly},
+       {~0U, AirAttribute::ArgMemOnly},
+       {~0U, AirAttribute::ReadOnly}}
   );
 
   SmallVector<Value *> Ops{Handle, Sampler};
@@ -778,12 +778,12 @@ AIRBuilder::CreateGatherCompare(
   }
 
   auto Attrs = AirAttributes(
-      {{1, Attribute::NoCapture},
-       {1, Attribute::ReadOnly},
-       {2, Attribute::NoCapture},
-       {2, Attribute::ReadOnly},
-       {~0U, Attribute::ArgMemOnly},
-       {~0U, Attribute::ReadOnly}}
+      {{1, AirAttribute::NoCapture},
+       {1, AirAttribute::ReadOnly},
+       {2, AirAttribute::NoCapture},
+       {2, AirAttribute::ReadOnly},
+       {~0U, AirAttribute::ArgMemOnly},
+       {~0U, AirAttribute::ReadOnly}}
   );
 
   SmallVector<Value *> Ops{Handle, Sampler, getInt(1), SampleCoord(Coord)};
@@ -862,7 +862,7 @@ AIRBuilder::CreateTextureQuery(const Texture &Texture, Value *Handle, Texture::Q
   };
 
   auto Attrs = AirAttributes(
-      {{1, Attribute::NoCapture}, {1, Attribute::ReadOnly}, {~0U, Attribute::ArgMemOnly}, {~0U, Attribute::ReadOnly}}
+      {{1, AirAttribute::NoCapture}, {1, AirAttribute::ReadOnly}, {~0U, AirAttribute::ArgMemOnly}, {~0U, AirAttribute::ReadOnly}}
   );
 
   SmallVector<Value *> Ops{Handle};
@@ -893,13 +893,13 @@ AIRBuilder::CreateCalculateLOD(const Texture &Texture, Value *Handle, Value *Sam
   auto &TexInfo = TextureInfo[Texture.kind];
 
   auto Attrs = AirAttributes(
-      {{1, Attribute::NoCapture},
-       {1, Attribute::ReadOnly},
-       {2, Attribute::NoCapture},
-       {2, Attribute::ReadOnly},
-       {~0U, Attribute::ArgMemOnly},
-       {~0U, Attribute::Convergent},
-       {~0U, Attribute::ReadOnly}}
+      {{1, AirAttribute::NoCapture},
+       {1, AirAttribute::ReadOnly},
+       {2, AirAttribute::NoCapture},
+       {2, AirAttribute::ReadOnly},
+       {~0U, AirAttribute::ArgMemOnly},
+       {~0U, AirAttribute::Convergent},
+       {~0U, AirAttribute::ReadOnly}}
   );
 
   SmallVector<Value *> Ops{Handle, Sampler, SampleCoord(Coord)};
@@ -925,8 +925,8 @@ AIRBuilder::CreateTextureFence(const Texture &Texture, Value *Handle) {
   auto &TexInfo = TextureInfo[Texture.kind];
 
   auto Attrs = AirAttributes({
-      {1, Attribute::NoCapture},
-      {~0U, Attribute::MustProgress},
+      {1, AirAttribute::NoCapture},
+      {~0U, AirAttribute::MustProgress},
   });
 
   SmallVector<Value *> Ops{Handle};
@@ -939,7 +939,7 @@ AIRBuilder::CreateTextureFence(const Texture &Texture, Value *Handle) {
 
 Value *
 AIRBuilder::CreateGetNumSamples() {
-  auto Attrs = AirAttributes({{~0U, Attribute::ReadNone}});
+  auto Attrs = AirAttributes({{~0U, AirAttribute::ReadNone}});
 
   SmallVector<Value *> Ops{getInt(0)};
 
@@ -950,7 +950,7 @@ AIRBuilder::CreateGetNumSamples() {
 // get_sample_position fails to compile in pipelines that support indirect command buffers, as Mullion's all do
 Value *
 AIRBuilder::CreateSamplePos(Value *SampleCount, Value *Index) {
-  auto Attrs = AirAttributes({{~0U, Attribute::ReadNone}});
+  auto Attrs = AirAttributes({{~0U, AirAttribute::ReadNone}});
   return AirCall("mullion.sample_pos.i32", getFloatTy(2), {SampleCount, Index}, Attrs);
 }
 
@@ -1002,7 +1002,7 @@ AIRBuilder::CreateDerivative(Value *Val, bool YAxis) {
     debug << "invalid operation: derivative on non-fp type.\n";
     return nullptr; // TODO
   }
-  auto Attrs = AirAttributes({{~0U, Attribute::ReadNone}, {~0U, Attribute::Convergent}});
+  auto Attrs = AirAttributes({{~0U, AirAttribute::ReadNone}, {~0U, AirAttribute::Convergent}});
 
   SmallVector<Value *> Ops{Val};
 
@@ -1026,7 +1026,7 @@ AIRBuilder::CreateDiscard() {
 
 CallInst *
 AIRBuilder::CreateBarrier(MemFlags Flags, bool SimdGroup) {
-  auto Attrs = AirAttributes({{~0U, Attribute::Convergent}});
+  auto Attrs = AirAttributes({{~0U, AirAttribute::Convergent}});
 
   SmallVector<Value *> Ops{getInt(uint32_t(Flags))};
   Ops.push_back(getInt(1)); // always 1 ?
@@ -1036,7 +1036,7 @@ AIRBuilder::CreateBarrier(MemFlags Flags, bool SimdGroup) {
 
 CallInst *
 AIRBuilder::CreateAtomicFence(MemFlags Flags, ThreadScope Scope, bool Relaxed) {
-  auto Attrs = AirAttributes({{~0U, Attribute::MustProgress}});
+  auto Attrs = AirAttributes({{~0U, AirAttribute::MustProgress}});
 
   SmallVector<Value *> Ops{getInt(uint32_t(Flags)), getInt(Relaxed ? 0 : 5), getInt(uint32_t(Scope))};
 
@@ -1056,7 +1056,7 @@ AIRBuilder::CreateFMA(Value *X, Value *Y, Value *Z) {
   if (Has(SM50_SHADER_FLAG_DEFUSE_FMA)) {
     return builder.CreateFAdd(builder.CreateFMul(X, Y), Z);
   }
-  auto Attrs = AirAttributes({{~0U, Attribute::ReadNone}});
+  auto Attrs = AirAttributes({{~0U, AirAttribute::ReadNone}});
 
   SmallVector<Value *> Ops{X, Y, Z};
 
@@ -1082,7 +1082,7 @@ AIRBuilder::CreateDotProduct(Value *LHS, Value *RHS) {
     return builder.CreateFMul(LHS, RHS);
   }
 
-  auto Attrs = AirAttributes({{~0U, Attribute::ReadNone}});
+  auto Attrs = AirAttributes({{~0U, AirAttribute::ReadNone}});
 
   SmallVector<Value *> Ops{LHS, RHS};
 
@@ -1094,7 +1094,7 @@ AIRBuilder::CreateDotProduct(Value *LHS, Value *RHS) {
 
 Value *
 AIRBuilder::CreateCountZero(Value *Val, bool TrailingZero) {
-  auto Attrs = AirAttributes({{~0U, Attribute::ReadNone}});
+  auto Attrs = AirAttributes({{~0U, AirAttribute::ReadNone}});
 
   SmallVector<Value *> Ops{Val, getBool(false)};
 
@@ -1107,7 +1107,7 @@ AIRBuilder::CreateCountZero(Value *Val, bool TrailingZero) {
 
 Value *
 AIRBuilder::CreateConvertToFloat(Value *Val, Signedness SrcSign) {
-  auto Attrs = AirAttributes({{~0U, Attribute::ReadNone}});
+  auto Attrs = AirAttributes({{~0U, AirAttribute::ReadNone}});
 
   Type *TySrc = Val->getType();
   Type *TyDst = isa<FixedVectorType>(TySrc) ? getFloatTy(cast<FixedVectorType>(TySrc)->getNumElements()) : getFloatTy();
@@ -1121,7 +1121,7 @@ AIRBuilder::CreateConvertToFloat(Value *Val, Signedness SrcSign) {
 
 Value *
 AIRBuilder::CreateConvertToHalf(Value *Val, Signedness SrcSign) {
-  auto Attrs = AirAttributes({{~0U, Attribute::ReadNone}});
+  auto Attrs = AirAttributes({{~0U, AirAttribute::ReadNone}});
 
   Type *TySrc = Val->getType();
   Type *TyDst = isa<FixedVectorType>(TySrc) ? getHalfTy(cast<FixedVectorType>(TySrc)->getNumElements()) : getHalfTy();
@@ -1136,7 +1136,7 @@ AIRBuilder::CreateConvertToHalf(Value *Val, Signedness SrcSign) {
 Value *
 AIRBuilder::CreateConvertToInteger(Value *Val, Signedness Sign, uint32_t Bits) {
   auto &Context = getContext();
-  auto Attrs = AirAttributes({{~0U, Attribute::ReadNone}});
+  auto Attrs = AirAttributes({{~0U, AirAttribute::ReadNone}});
 
   Type *TySrc = Val->getType();
   Type *TyDst = IntegerType::get(Context, Bits);
@@ -1202,12 +1202,12 @@ AIRBuilder::CreateDeviceCoherentLoad(Type *Ty, Value *Ptr) {
         {Ptr, getInt(0), getInt(uint32_t(ThreadScope::Device)), getBool(true)}
     );
   auto Attrs = AirAttributes({
-      {1, Attribute::NoCapture},
-      {1, Attribute::ReadOnly},
-      {~0U, Attribute::ArgMemOnly},
-      {~0U, Attribute::ReadOnly},
-      {~0U, Attribute::NoFree},
-      {~0U, Attribute::NoSync},
+      {1, AirAttribute::NoCapture},
+      {1, AirAttribute::ReadOnly},
+      {~0U, AirAttribute::ArgMemOnly},
+      {~0U, AirAttribute::ReadOnly},
+      {~0U, AirAttribute::NoFree},
+      {~0U, AirAttribute::NoSync},
   });
 
   Type *TyPtr = Ptr->getType();
@@ -1235,11 +1235,11 @@ AIRBuilder::CreateDeviceCoherentStore(Value *Val, Value *Ptr) {
         {Ptr, Val, getInt(0), getInt(uint32_t(ThreadScope::Device)), getBool(true)}
     );
   auto Attrs = AirAttributes({
-      {2, Attribute::NoCapture},
-      {2, Attribute::WriteOnly},
-      {~0U, Attribute::ArgMemOnly},
-      {~0U, Attribute::NoFree},
-      {~0U, Attribute::NoSync},
+      {2, AirAttribute::NoCapture},
+      {2, AirAttribute::WriteOnly},
+      {~0U, AirAttribute::ArgMemOnly},
+      {~0U, AirAttribute::NoFree},
+      {~0U, AirAttribute::NoSync},
   });
 
   Type *Ty = Val->getType();
@@ -1255,7 +1255,7 @@ AIRBuilder::CreateDeviceCoherentStore(Value *Val, Value *Ptr) {
 Value *
 AIRBuilder::CreateInterpolateAtCenter(Value *Interpoant, bool Perspective) {
   auto Attrs = AirAttributes(
-      {{1, Attribute::NoCapture}, {1, Attribute::ReadOnly}, {~0U, Attribute::ArgMemOnly}, {~0U, Attribute::ReadOnly}}
+      {{1, AirAttribute::NoCapture}, {1, AirAttribute::ReadOnly}, {~0U, AirAttribute::ArgMemOnly}, {~0U, AirAttribute::ReadOnly}}
   );
 
   return AirCall(
@@ -1267,7 +1267,7 @@ AIRBuilder::CreateInterpolateAtCenter(Value *Interpoant, bool Perspective) {
 Value *
 AIRBuilder::CreateInterpolateAtCentroid(Value *Interpoant, bool Perspective) {
   auto Attrs = AirAttributes(
-      {{1, Attribute::NoCapture}, {1, Attribute::ReadOnly}, {~0U, Attribute::ArgMemOnly}, {~0U, Attribute::ReadOnly}}
+      {{1, AirAttribute::NoCapture}, {1, AirAttribute::ReadOnly}, {~0U, AirAttribute::ArgMemOnly}, {~0U, AirAttribute::ReadOnly}}
   );
 
   auto Fn = getModule()->getOrInsertFunction(
@@ -1305,7 +1305,7 @@ Value *
 AIRBuilder::CreateInterpolateAtSample(Value *Interpoant, Value *SampleIndex, bool Perspective) {
   if (ForcedSamples)
     return CreateInterpolateAtOffset(Interpoant, CreateSamplePos(getInt(ForcedSamples), SampleIndex), Perspective);
-  auto Attrs = AirAttributes({{1, Attribute::NoCapture}, {1, Attribute::ReadOnly}, {~0U, Attribute::ArgMemOnly}});
+  auto Attrs = AirAttributes({{1, AirAttribute::NoCapture}, {1, AirAttribute::ReadOnly}, {~0U, AirAttribute::ArgMemOnly}});
 
   return AirCall(
       Perspective ? "air.interpolate_sample_perspective.f32" : "air.interpolate_sample_no_perspective.f32",
@@ -1316,7 +1316,7 @@ AIRBuilder::CreateInterpolateAtSample(Value *Interpoant, Value *SampleIndex, boo
 Value *
 AIRBuilder::CreateInterpolateAtOffset(Value *Interpoant, Value *Offset, bool Perspective) {
   auto Attrs = AirAttributes(
-      {{1, Attribute::NoCapture}, {1, Attribute::ReadOnly}, {~0U, Attribute::ArgMemOnly}, {~0U, Attribute::ReadOnly}}
+      {{1, AirAttribute::NoCapture}, {1, AirAttribute::ReadOnly}, {~0U, AirAttribute::ArgMemOnly}, {~0U, AirAttribute::ReadOnly}}
   );
 
   return AirCall(
@@ -1328,7 +1328,7 @@ AIRBuilder::CreateInterpolateAtOffset(Value *Interpoant, Value *Offset, bool Per
 Value *
 AIRBuilder::CreateGetVertexValue(Value *VertexValue, Type *Ty, Value *Index) {
   auto Attrs = AirAttributes(
-      {{1, Attribute::NoCapture}, {1, Attribute::ReadOnly}, {~0U, Attribute::ArgMemOnly}, {~0U, Attribute::ReadOnly}}
+      {{1, AirAttribute::NoCapture}, {1, AirAttribute::ReadOnly}, {~0U, AirAttribute::ArgMemOnly}, {~0U, AirAttribute::ReadOnly}}
   );
   return AirCall(
       "air.get_vertex_value" +
@@ -1339,7 +1339,7 @@ AIRBuilder::CreateGetVertexValue(Value *VertexValue, Type *Ty, Value *Index) {
 
 CallInst *
 AIRBuilder::CreateSetMeshProperties(Value *GridSizeVec3) {
-  auto Attrs = AirAttributes({{1, Attribute::NoCapture}, {~0U, Attribute::ArgMemOnly}, {~0U, Attribute::MustProgress}});
+  auto Attrs = AirAttributes({{1, AirAttribute::NoCapture}, {~0U, AirAttribute::ArgMemOnly}, {~0U, AirAttribute::MustProgress}});
 
   return AirCall(
       "air.set_threadgroups_per_grid_mesh_properties", getVoidTy(), {getMeshGridProps(), GridSizeVec3}, Attrs
@@ -1348,7 +1348,7 @@ AIRBuilder::CreateSetMeshProperties(Value *GridSizeVec3) {
 
 CallInst *
 AIRBuilder::CreateSetMeshRenderTargetArrayIndex(Value *Vertex, Value *ArrayIndex) {
-  auto Attrs = AirAttributes({{1, Attribute::NoCapture}, {~0U, Attribute::ArgMemOnly}});
+  auto Attrs = AirAttributes({{1, AirAttribute::NoCapture}, {~0U, AirAttribute::ArgMemOnly}});
 
   auto Fn = getModule()->getOrInsertFunction(
       "air.set_render_target_array_index_mesh.i32",
@@ -1362,7 +1362,7 @@ AIRBuilder::CreateSetMeshRenderTargetArrayIndex(Value *Vertex, Value *ArrayIndex
 
 CallInst *
 AIRBuilder::CreateSetMeshViewportArrayIndex(Value *Vertex, Value *ArrayIndex) {
-  auto Attrs = AirAttributes({{1, Attribute::NoCapture}, {~0U, Attribute::ArgMemOnly}});
+  auto Attrs = AirAttributes({{1, AirAttribute::NoCapture}, {~0U, AirAttribute::ArgMemOnly}});
 
   auto Fn = getModule()->getOrInsertFunction(
       "air.set_viewport_array_index_mesh.i32",
@@ -1376,33 +1376,33 @@ AIRBuilder::CreateSetMeshViewportArrayIndex(Value *Vertex, Value *ArrayIndex) {
 
 CallInst *
 AIRBuilder::CreateSetMeshPrimitiveID(Value *Primitive, Value *ID) {
-  auto Attrs = AirAttributes({{1, Attribute::NoCapture}, {~0U, Attribute::ArgMemOnly}});
+  auto Attrs = AirAttributes({{1, AirAttribute::NoCapture}, {~0U, AirAttribute::ArgMemOnly}});
   return AirCall("air.set_primitive_id_mesh", getVoidTy(), {getMeshHandle(), Primitive, ID}, Attrs);
 }
 
 CallInst *
 AIRBuilder::CreateSetMeshPrimitiveCulled(Value *Primitive, Value *Culled) {
-  auto Attrs = AirAttributes({{1, Attribute::NoCapture}, {~0U, Attribute::ArgMemOnly}});
+  auto Attrs = AirAttributes({{1, AirAttribute::NoCapture}, {~0U, AirAttribute::ArgMemOnly}});
   return AirCall("air.set_primitive_culled_mesh", getVoidTy(), {getMeshHandle(), Primitive, Culled}, Attrs);
 }
 
 CallInst *
 AIRBuilder::CreateSetMeshPosition(Value *Vertex, Value *Position) {
-  auto Attrs = AirAttributes({{1, Attribute::NoCapture}, {~0U, Attribute::ArgMemOnly}});
+  auto Attrs = AirAttributes({{1, AirAttribute::NoCapture}, {~0U, AirAttribute::ArgMemOnly}});
 
   return AirCall("air.set_position_mesh", getVoidTy(), {getMeshHandle(), Vertex, SanitizePosition(Position)}, Attrs);
 }
 
 CallInst *
 AIRBuilder::CreateSetMeshClipDistance(Value *Vertex, Value *Index, Value *Value) {
-  auto Attrs = AirAttributes({{1, Attribute::NoCapture}, {~0U, Attribute::ArgMemOnly}});
+  auto Attrs = AirAttributes({{1, AirAttribute::NoCapture}, {~0U, AirAttribute::ArgMemOnly}});
 
   return AirCall("air.set_clip_distance_mesh", getVoidTy(), {getMeshHandle(), Index, Vertex, Value}, Attrs);
 }
 
 CallInst *
 AIRBuilder::CreateSetMeshVertexData(Value *Vertex, Value *DataIndex, Value *DataValue) {
-  auto Attrs = AirAttributes({{1, Attribute::NoCapture}, {~0U, Attribute::ArgMemOnly}});
+  auto Attrs = AirAttributes({{1, AirAttribute::NoCapture}, {~0U, AirAttribute::ArgMemOnly}});
 
   std::string FnName = "air.set_vertex_data_mesh";
   FnName += getTypeOverloadSuffix(DataValue->getType());
@@ -1412,7 +1412,7 @@ AIRBuilder::CreateSetMeshVertexData(Value *Vertex, Value *DataIndex, Value *Data
 
 CallInst *
 AIRBuilder::CreateSetMeshPrimitiveData(Value *Primitive, Value *DataIndex, Value *DataValue) {
-  auto Attrs = AirAttributes({{1, Attribute::NoCapture}, {~0U, Attribute::ArgMemOnly}});
+  auto Attrs = AirAttributes({{1, AirAttribute::NoCapture}, {~0U, AirAttribute::ArgMemOnly}});
 
   std::string FnName = "air.set_primitive_data_mesh";
   FnName += getTypeOverloadSuffix(DataValue->getType());
@@ -1422,7 +1422,7 @@ AIRBuilder::CreateSetMeshPrimitiveData(Value *Primitive, Value *DataIndex, Value
 
 CallInst *
 AIRBuilder::CreateSetMeshIndex(Value *Index, Value *Vertex) {
-  auto Attrs = AirAttributes({{1, Attribute::NoCapture}, {~0U, Attribute::ArgMemOnly}});
+  auto Attrs = AirAttributes({{1, AirAttribute::NoCapture}, {~0U, AirAttribute::ArgMemOnly}});
 
   return AirCall(
       "air.set_index_mesh", getVoidTy(), {getMeshHandle(), Index, builder.CreateZExtOrTrunc(Vertex, getByteTy())}, Attrs
@@ -1431,14 +1431,14 @@ AIRBuilder::CreateSetMeshIndex(Value *Index, Value *Vertex) {
 
 CallInst *
 AIRBuilder::CreateSetMeshPrimitiveCount(Value *Count) {
-  auto Attrs = AirAttributes({{1, Attribute::NoCapture}, {~0U, Attribute::ArgMemOnly}});
+  auto Attrs = AirAttributes({{1, AirAttribute::NoCapture}, {~0U, AirAttribute::ArgMemOnly}});
 
   return AirCall("air.set_primitive_count_mesh", getVoidTy(), {getMeshHandle(), Count}, Attrs);
 }
 
 CallInst *
 AIRBuilder::CreateSetMeshPointSize(Value *Vertex, Value *Size) {
-  auto Attrs = AirAttributes({{1, Attribute::NoCapture}, {~0U, Attribute::ArgMemOnly}});
+  auto Attrs = AirAttributes({{1, AirAttribute::NoCapture}, {~0U, AirAttribute::ArgMemOnly}});
 
   std::string FnName = "air.set_point_size_mesh";
 
@@ -1457,7 +1457,7 @@ AIRBuilder::CreateFPUnOp(FPUnOp Op, Value *Operand, bool FastVariant) {
     return nullptr; // TODO
   }
 
-  auto Attrs = AirAttributes({{~0U, Attribute::ReadNone}});
+  auto Attrs = AirAttributes({{~0U, AirAttribute::ReadNone}});
   auto OperandType = Operand->getType();
 
   std::string FnName = "air.";
@@ -1509,7 +1509,7 @@ AIRBuilder::CreateFPBinOp(FPBinOp Op, Value *LHS, Value *RHS, bool FastVariant) 
     return nullptr; // TODO
   }
 
-  auto Attrs = AirAttributes({{~0U, Attribute::ReadNone}});
+  auto Attrs = AirAttributes({{~0U, AirAttribute::ReadNone}});
   auto OperandType = LHS->getType();
 
   std::string FnName = "air.";
@@ -1532,7 +1532,7 @@ AIRBuilder::CreateIntUnOp(IntUnOp Op, Value *Operand) {
     return nullptr; // TODO
   }
 
-  auto Attrs = AirAttributes({{~0U, Attribute::ReadNone}});
+  auto Attrs = AirAttributes({{~0U, AirAttribute::ReadNone}});
   auto OperandType = Operand->getType();
 
   std::string FnName = "air.";
@@ -1554,7 +1554,7 @@ AIRBuilder::CreateIntBinOp(IntBinOp Op, Value *LHS, Value *RHS, bool Signed) {
     return nullptr; // TODO
   }
 
-  auto Attrs = AirAttributes({{~0U, Attribute::ReadNone}});
+  auto Attrs = AirAttributes({{~0U, AirAttribute::ReadNone}});
   auto OperandType = LHS->getType();
 
   std::string FnName = "air.";
@@ -1632,7 +1632,7 @@ AIRBuilder::CreateAtomicRMW(AtomicRMWInst::BinOp Op, Value *Ptr, Value *Val) {
   }
   FnName += getTypeOverloadSuffix(TyOp, Sign);
 
-  auto Attrs = AirAttributes({{1, Attribute::NoCapture}});
+  auto Attrs = AirAttributes({{1, AirAttribute::NoCapture}});
 
   return AirCall(FnName, TyOp, {Ptr, Val, getInt(0), Scope, getBool(true)}, Attrs);
 }
