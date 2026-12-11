@@ -3357,11 +3357,7 @@ convert_dxil(
         auto type = pointee_type(local);
         if (!type)
           type = ArrayType::get(ir.getInt8Ty(), std::max(shader->payload_size, 1u));
-        auto payload = ir.CreateBitCast(
-            ctx.resource.payload, llvm::PointerType::get(type->getContext(), ctx.resource.payload->getType()->getPointerAddressSpace())
-        );
-        auto src = ir.CreateBitCast(local, PointerType::get(type->getContext(), local->getType()->getPointerAddressSpace()));
-        ir.CreateStore(ir.CreateLoad(type, src), payload);
+        ir.CreateStore(ir.CreateLoad(type, local), ctx.resource.payload);
       }
       // a conservative mesh shader grows each D3D group's triangles in slices, threadgroups along x
       Value *grid = UndefValue::get(FixedVectorType::get(ir.getInt32Ty(), 3));

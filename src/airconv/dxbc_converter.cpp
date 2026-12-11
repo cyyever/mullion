@@ -2512,17 +2512,19 @@ AIRCONV_API int SM50Initialize(
   MTL_SHADER_REFLECTION reflection{};
   if (int ret = SM50InitializeUncached(pBytecode, BytecodeSize, ppShader, &reflection, ppError))
     return ret;
-  auto shader = (mullion::dxbc::SM50ShaderInternal *)*ppShader;
+  auto shader = std::unique_ptr<mullion::dxbc::SM50ShaderInternal>(
+      static_cast<mullion::dxbc::SM50ShaderInternal *>(*ppShader)
+  );
   if (pRefl)
     *pRefl = reflection;
-  if (shader->shader_type == mullion::dxbc::kShaderLibrary)
+  if (shader->shader_type == mullion::dxbc::kShaderLibrary) {
+    shader.release();
     return 0;
-  std::unique_ptr<mullion::dxbc::SM50ShaderInternal> duplicate;
+  }
   {
     std::scoped_lock lock(initialized_mutex);
     if (auto found = initialized_by_bytecode.find(key); found != initialized_by_bytecode.end()) {
-      // Another thread initialized the same bytecode concurrently; destroy ours after unlocking.
-      duplicate.reset(shader);
+      // Another thread initialized the same bytecode concurrently; destroy our duplicate after unlocking.
       auto &entry = *initialized.at(found->second);
       entry.references++;
       if (pRefl)
@@ -2530,9 +2532,10 @@ AIRCONV_API int SM50Initialize(
       *ppShader = found->second;
       return 0;
     }
-    initialized_by_bytecode.emplace(key, shader);
+    auto *raw = shader.release();
+    initialized_by_bytecode.emplace(key, raw);
     auto entry = std::make_unique<InitializedShader>(InitializedShader{.key=key, .reflection=reflection, .references=1});
-    initialized.emplace(shader, std::move(entry));
+    initialized.emplace(raw, std::move(entry));
   }
   return 0;
 }

@@ -75,6 +75,11 @@ std::string getExeBaseName();
 std::string getExePath();
 
 /**
+ * \brief Checks whether the current process is one of Steam's own client processes
+ */
+bool isSteamClientProcess();
+
+/**
  * \brief Sets name of the calling thread
  * \param [in] name Thread name
  */

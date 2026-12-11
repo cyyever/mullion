@@ -23,7 +23,9 @@
 #include "mullion_command_context.hpp"
 #include "mullion_format.hpp"
 #include <bit>
+#include <cassert>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 
 namespace mullion {

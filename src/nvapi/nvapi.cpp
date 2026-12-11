@@ -952,7 +952,12 @@ StandardInputs(
                                    NVAPI_D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PERFORM_UPDATE_EX;
   if (in.flags & ~standard_flags)
     return NVAPI_NOT_SUPPORTED;
-  out = {in.type, D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS(in.flags), in.numDescs, in.descsLayout};
+  out = {
+      .Type = in.type,
+      .Flags = D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS(in.flags),
+      .NumDescs = in.numDescs,
+      .DescsLayout = in.descsLayout,
+  };
   if (in.type == D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL) {
     out.InstanceDescs = in.instanceDescs;
     return NVAPI_OK;
@@ -1029,7 +1034,10 @@ NvAPI_D3D12_BuildRaytracingAccelerationStructureEx(
     return NVAPI_INVALID_COMBINATION;
   auto &ex = *pParams->pDesc;
   D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC desc{
-      ex.destAccelerationStructureData, {}, ex.sourceAccelerationStructureData, ex.scratchAccelerationStructureData
+      .DestAccelerationStructureData = ex.destAccelerationStructureData,
+      .Inputs = {},
+      .SourceAccelerationStructureData = ex.sourceAccelerationStructureData,
+      .ScratchAccelerationStructureData = ex.scratchAccelerationStructureData,
   };
   std::vector<D3D12_RAYTRACING_GEOMETRY_DESC> geometries;
   if (auto status = StandardInputs(ex.inputs, desc.Inputs, geometries); status != NVAPI_OK)
@@ -1190,23 +1198,13 @@ static void *QueryInterfaceImpl(NvU32 id) {
 
 }; // namespace mullion
 
-static bool
-IsSteamClientProcess() {
-  auto exe = mullion::env::getExeName();
-  std::ranges::transform(exe, exe.begin(), [](unsigned char c) { return std::tolower(c); });
-  return exe == "steam.exe" || exe == "steamwebhelper.exe" || exe == "steamservice.exe" ||
-         exe == "gameoverlayui.exe" || exe == "steamerrorreporter.exe";
-}
-
-// NVAPI answers programs Mullion shows an NVIDIA GPU to (NvidiaExtensionRequested in dxgi.cpp: enabled by default
-// unless MULLION_ENABLE_NVEXT=0 or dxgi.customVendorId explicitly selects a non-NVIDIA vendor).
-// Avoid Config::getInstance() under the PE loader lock; NvAPI_Initialize() checks DXGI's NVEXT state for config gating.
 // Steam's own processes hang when nvapi64.dll is loaded (src/nvngx/signing/README.md), so refuse attach for them.
+// Avoid Config::getInstance() under the PE loader lock; NvAPI_Initialize() checks DXGI's NVEXT state for config gating.
 extern "C" BOOL WINAPI
 DllMain(HINSTANCE instance, DWORD reason, LPVOID reserved) {
   if (reason != DLL_PROCESS_ATTACH)
     return TRUE;
-  if (IsSteamClientProcess())
+  if (mullion::env::isSteamClientProcess())
     return FALSE;
   if (mullion::env::getEnvVar("MULLION_ENABLE_NVEXT") == "0")
     return FALSE;
