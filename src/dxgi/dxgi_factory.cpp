@@ -56,8 +56,12 @@ class MTLDXGIFactory;
 
 // tracks window swap chains for Alt+Enter fullscreen toggling without modifying GWLP_WNDPROC.
 class SwapChainWindowHook final : public ComObjectWithInitialRef<IUnknown> {
+  struct Unhook {
+    void operator()(HHOOK hook) const { UnhookWindowsHookEx(hook); }
+  };
+  using UniqueHook = std::unique_ptr<std::remove_pointer_t<HHOOK>, Unhook>;
   struct ThreadHook {
-    HHOOK hook = nullptr;
+    UniqueHook hook;
     uint32_t refs = 0;
   };
   struct Entry {
@@ -593,14 +597,14 @@ SwapChainWindowHook::SwapChainWindowHook(
     HWND window, MTLDXGIFactory *factory, IMTLDXGISwapChain *swapchain
 )
     : window_(window), thread_id_(GetWindowThreadProcessId(window, nullptr)), swapchain_(swapchain) {
-  std::lock_guard<mullion::mutex> lock(mutex_);
+  std::scoped_lock lock(mutex_);
   auto &entries = windows_[window_];
   try {
-    entries.push_back({factory, swapchain_});
+    entries.emplace_back(factory, swapchain_);
     if (thread_id_) {
       auto &th = hooks_[thread_id_];
       if (!th.refs++)
-        th.hook = SetWindowsHookExW(WH_GETMESSAGE, GetMsgProc, nullptr, thread_id_);
+        th.hook.reset(SetWindowsHookExW(WH_GETMESSAGE, GetMsgProc, nullptr, thread_id_));
     }
   } catch (...) {
     // A throwing constructor has no destructor to remove the published pointer.
@@ -612,23 +616,19 @@ SwapChainWindowHook::SwapChainWindowHook(
 }
 
 SwapChainWindowHook::~SwapChainWindowHook() {
-  HHOOK to_unhook = nullptr;
-  {
-    std::lock_guard<mullion::mutex> lock(mutex_);
-    if (auto it = windows_.find(window_); it != windows_.end()) {
-      std::erase_if(it->second, [&](const Entry &e) { return e.swapchain == swapchain_; });
-      if (it->second.empty())
-        windows_.erase(it);
-    }
-    if (thread_id_) {
-      if (auto it = hooks_.find(thread_id_); it != hooks_.end() && !--it->second.refs) {
-        to_unhook = it->second.hook;
-        hooks_.erase(it);
-      }
+  UniqueHook released;
+  std::scoped_lock lock(mutex_);
+  if (auto it = windows_.find(window_); it != windows_.end()) {
+    std::erase_if(it->second, [&](const Entry &e) { return e.swapchain == swapchain_; });
+    if (it->second.empty())
+      windows_.erase(it);
+  }
+  if (thread_id_) {
+    if (auto it = hooks_.find(thread_id_); it != hooks_.end() && !--it->second.refs) {
+      released = std::move(it->second.hook);
+      hooks_.erase(it);
     }
   }
-  if (to_unhook)
-    UnhookWindowsHookEx(to_unhook);
 }
 
 LRESULT CALLBACK
