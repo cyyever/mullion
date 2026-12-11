@@ -484,7 +484,7 @@ public:
                                                   UINT Flags) final {
     if ((Flags & ~DXGI_MWA_VALID) || (WindowHandle && !wsi::isWindow(WindowHandle)))
       return FAIL(DXGI_ERROR_INVALID_CALL);
-    std::lock_guard<mullion::mutex> lock(associations_mutex_);
+    std::scoped_lock lock(associations_mutex_);
     // a null window clears every association of this factory
     if (WindowHandle)
       associations_[WindowHandle] = Flags;
@@ -597,7 +597,7 @@ public:
   // DXGI_MWA_NO_WINDOW_CHANGES and DXGI_MWA_NO_ALT_ENTER both keep DXGI from toggling on Alt+Enter
   bool
   TogglesOnAltEnter(HWND window) {
-    std::lock_guard<mullion::mutex> lock(associations_mutex_);
+    std::scoped_lock lock(associations_mutex_);
     auto it = associations_.find(window);
     return it == associations_.end() || !(it->second & (DXGI_MWA_NO_WINDOW_CHANGES | DXGI_MWA_NO_ALT_ENTER));
   }
@@ -650,12 +650,12 @@ SwapChainWindowHook::~SwapChainWindowHook() {
 LRESULT CALLBACK
 SwapChainWindowHook::GetMsgProc(int code, WPARAM wparam, LPARAM lparam) {
   if (code == HC_ACTION && wparam == PM_REMOVE) {
-    auto *msg = reinterpret_cast<MSG *>(lparam);
+    auto *msg = reinterpret_cast<MSG *>(lparam); // NOLINT(performance-no-int-to-ptr)
     if (msg && msg->message == WM_SYSKEYDOWN && msg->wParam == VK_RETURN && (msg->lParam & (1L << 29)) &&
         !(msg->lParam & (1L << 30))) {
       Com<IDXGISwapChain> target;
       {
-        std::lock_guard<mullion::mutex> lock(mutex_);
+        std::scoped_lock lock(mutex_);
         if (auto it = windows_.find(msg->hwnd); it != windows_.end() && !it->second.empty()) {
           auto &entry = it->second.back();
           if (entry.factory->TogglesOnAltEnter(msg->hwnd) && entry.swapchain->TryAddRef())

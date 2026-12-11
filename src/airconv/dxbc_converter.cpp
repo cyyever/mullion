@@ -913,20 +913,18 @@ llvm::Error convert_dxbc_pixel_shader(
                                    : func_signature.DefineOutput(air::OutputDepth{air::DepthArgument::any});
     const unsigned position = written ? 0 : func_signature.DefineInput(
         air::InputPosition{.interpolation = air::Interpolation::center_no_perspective});
-    epilogue >> [=](pvalue value) {
-      return make_irvalue([=](struct context ctx) {
-        auto &ir = ctx.builder;
-        llvm::IRBuilderBase::FastMathFlagGuard guard(ir);
-        ir.clearFastMathFlags();
-        auto z = written ? ir.CreateExtractValue(value, {index})
-                         : ir.CreateExtractElement(ctx.function->getArg(position), uint64_t(2));
-        // Compare the same normalized D24 code as a value uploaded into the emulated depth attachment.
-        auto maximum = llvm::ConstantFP::get(ctx.types._float, 16777215);
-        auto scaled = ir.CreateFMul(z, maximum);
-        auto code = ctx.air.CreateFPUnOp(llvm::air::AIRBuilder::round, scaled, false);
-        return ir.CreateInsertValue(value, ir.CreateFDiv(code, maximum), {index});
-      });
-    };
+    epilogue.push_back([=](struct context ctx, pvalue value) {
+      auto &ir = ctx.builder;
+      llvm::IRBuilderBase::FastMathFlagGuard guard(ir);
+      ir.clearFastMathFlags();
+      auto z = written ? ir.CreateExtractValue(value, {index})
+                       : ir.CreateExtractElement(ctx.function->getArg(position), uint64_t(2));
+      // Compare the same normalized D24 code as a value uploaded into the emulated depth attachment.
+      auto maximum = llvm::ConstantFP::get(ctx.types._float, 16777215);
+      auto scaled = ir.CreateFMul(z, maximum);
+      auto code = ctx.air.CreateFPUnOp(llvm::air::AIRBuilder::round, scaled, false);
+      return ir.CreateInsertValue(value, ir.CreateFDiv(code, maximum), {index});
+    });
   }
 
   std::optional<CoarseShading> coarse;

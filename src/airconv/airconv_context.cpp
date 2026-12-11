@@ -100,7 +100,7 @@ hasDeclaredFunctionWithPrefix(const llvm::Module &M, std::initializer_list<Strin
   for (const auto &F : M)
     if (F.isDeclaration())
       for (auto P : Prefixes)
-        if (F.getName().startswith(P))
+        if (F.getName().starts_with(P))
           return true;
   return false;
 }
@@ -620,7 +620,7 @@ calls(const llvm::Module &M, const unsigned char *bitcode, size_t size) {
   static std::map<const unsigned char *, std::vector<std::string>> defined;
   const std::vector<std::string> *names;
   {
-    std::lock_guard guard(lock);
+    std::scoped_lock guard(lock);
     auto [entry, fresh] = defined.try_emplace(bitcode);
     if (fresh) {
       LLVMContext context;
