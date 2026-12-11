@@ -11,6 +11,8 @@ public:
 
   ID3D11DeviceContext *d3d11_context;
 
+  ULONG STDMETHODCALLTYPE Release() final;
+
   void STDMETHODCALLTYPE
   Begin() {
     d3d11_context->Begin(d3d11);

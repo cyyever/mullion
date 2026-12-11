@@ -475,6 +475,10 @@ CreateSwapChain(
         return hr;
       // fullscreen unavailable at creation returns a windowed swap chain (IDXGIFactory::CreateSwapChain, Remarks).
       hr = DXGI_STATUS_OCCLUDED;
+    } else if (!pDesc->Width || !pDesc->Height) {
+      HRESULT resize_hr = swapchain->ResizeBuffers(0, pDesc->Width, pDesc->Height, DXGI_FORMAT_UNKNOWN, pDesc->Flags);
+      if (FAILED(resize_hr))
+        return resize_hr;
     }
   }
   *ppSwapChain = swapchain.takeOwnership();

@@ -27,9 +27,7 @@
   "verdict": "passed"
  },
  "test_clear_state": {
-  "verdict": "failed",
-  "failed": 4,
-  "first": "d3d10core.c:5938: Test failed: Got unexpected stream output offset 16 in slot 0."
+  "verdict": "passed"
  },
  "test_clip_distance": {
   "verdict": "passed"
@@ -98,9 +96,7 @@
   "verdict": "passed"
  },
  "test_depth_bias": {
-  "verdict": "failed",
-  "failed": 14,
-  "first": "d3d10core.c:16198: Test failed: Format 0x2d: z 0.125000, bias -10000, clamp -0.000010: Got 0x1fd8f0, expected 0x1fff58 at (0, 0), sub-resource 0."
+  "verdict": "passed"
  },
  "test_depth_clip": {
   "verdict": "passed"
@@ -274,9 +270,7 @@
   "verdict": "passed"
  },
  "test_state_refcounting": {
-  "verdict": "failed",
-  "failed": 4,
-  "first": "d3d10core.c:8986: Test failed: Got unexpected pointer 0000000000733BF0, expected NULL."
+  "verdict": "passed"
  },
  "test_stencil_only_write_after_clear": {
   "verdict": "passed"
