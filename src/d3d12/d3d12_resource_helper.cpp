@@ -292,7 +292,7 @@ ValidateResourceStates(
        !(pDesc->Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS)))
     return FAIL(E_INVALIDARG);
 
-  switch (pHeapProps->Type) {
+  switch (uint32_t(pHeapProps->Type)) {
   case D3D12_HEAP_TYPE_UPLOAD: {
     if (State & ~D3D12_RESOURCE_STATE_GENERIC_READ)
       return FAIL(E_INVALIDARG);
@@ -312,7 +312,7 @@ ValidateResourceStates(
 
 bool
 IsCpuVisibleHeap(const D3D12_HEAP_PROPERTIES *pHeapProps) {
-  switch (pHeapProps->Type) {
+  switch (uint32_t(pHeapProps->Type)) {
   case D3D12_HEAP_TYPE_UPLOAD:
   case D3D12_HEAP_TYPE_READBACK:
   case sdk::D3D12_HEAP_TYPE_GPU_UPLOAD:
@@ -331,7 +331,7 @@ MTLD3D12Device::ValidateResourceDescs(
   if (!pDesc || !pHeapProps)
     return FAIL(E_INVALIDARG);
   auto HeapType = pHeapProps->Type;
-  switch (HeapType) {
+  switch (uint32_t(HeapType)) {
   case D3D12_HEAP_TYPE_UPLOAD: {
     if (pDesc->Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)
       return FAIL(E_INVALIDARG);
@@ -400,7 +400,7 @@ HRESULT
 ValidateHeapProperties(const D3D12_HEAP_PROPERTIES *pHeapProps, D3D12_HEAP_FLAGS Flags) {
   if (!pHeapProps)
     return FAIL(E_INVALIDARG);
-  switch (pHeapProps->Type) {
+  switch (uint32_t(pHeapProps->Type)) {
   case D3D12_HEAP_TYPE_DEFAULT:
   case D3D12_HEAP_TYPE_READBACK: {
     if (Flags & D3D12_HEAP_FLAG_ALLOW_WRITE_WATCH)

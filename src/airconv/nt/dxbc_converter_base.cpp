@@ -156,7 +156,8 @@ Converter::LoadOperand(const SrcOperandImmediateConstantBuffer &SrcOp, mask_t Ma
 
 llvm::Value *
 Converter::LoadOperand(const SrcOperandImmediate32 &SrcOp, mask_t Mask) {
-  llvm::SmallVector<llvm::Constant *> Constants;
+  std::array<llvm::Constant *, 4> Constants{};
+  unsigned Count = 0;
   switch (SrcOp._.read_type) {
   case OperandDataType::Float:
     switch (Mask) {
@@ -171,7 +172,7 @@ Converter::LoadOperand(const SrcOperandImmediate32 &SrcOp, mask_t Mask) {
     default:
       for (int i = 0; i < 4; i++) {
         if (Mask & (1 << i)) {
-          Constants.push_back(air.getFloat(SrcOp.fvalue[i]));
+          Constants[Count++] = air.getFloat(SrcOp.fvalue[i]);
         }
       }
       break;
@@ -190,7 +191,7 @@ Converter::LoadOperand(const SrcOperandImmediate32 &SrcOp, mask_t Mask) {
     default:
       for (int i = 0; i < 4; i++) {
         if (Mask & (1 << i)) {
-          Constants.push_back(air.getInt(SrcOp.uvalue[i]));
+          Constants[Count++] = air.getInt(SrcOp.uvalue[i]);
         }
       }
       break;
@@ -210,7 +211,7 @@ Converter::LoadOperand(const SrcOperandImmediate32 &SrcOp, mask_t Mask) {
     default:
       for (int i = 0; i < 4; i++) {
         if (Mask & (1 << i)) {
-          Constants.push_back(air.getHalf(SrcOp.uvalue[i]));
+          Constants[Count++] = air.getHalf(SrcOp.uvalue[i]);
         }
       }
       break;
@@ -219,7 +220,7 @@ Converter::LoadOperand(const SrcOperandImmediate32 &SrcOp, mask_t Mask) {
   default:
     llvm_unreachable("unhandled operand data type");
   }
-  return llvm::ConstantVector::get(Constants);
+  return llvm::ConstantVector::get(llvm::ArrayRef(Constants.data(), Count));
 }
 
 llvm::Value *
@@ -553,7 +554,7 @@ Converter::LoadBuffer(const SrcOperandTGSM &SrcOp) {
 
   llvm::Value *IntPtr = llvm::ConstantExpr::getInBoundsGetElementPtr(tgsm_h->getValueType(), tgsm_h, ir.getInt32(0));
 
-  IntPtr = ir.CreatePointerCast(IntPtr, ir.getInt32Ty()->getPointerTo(tgsm_h->getAddressSpace()));
+  IntPtr = ir.CreatePointerCast(IntPtr, llvm::PointerType::get(ir.getInt32Ty()->getContext(), tgsm_h->getAddressSpace()));
 
   return BufferResourceHandle{IntPtr, nullptr, stride, SrcOp.read_swizzle, false};
 }
@@ -563,7 +564,7 @@ Converter::LoadBuffer(const AtomicOperandTGSM &DstOp) {
 
   llvm::Value *IntPtr = llvm::ConstantExpr::getInBoundsGetElementPtr(tgsm_h->getValueType(), tgsm_h, ir.getInt32(0));
 
-  IntPtr = ir.CreatePointerCast(IntPtr, ir.getInt32Ty()->getPointerTo(tgsm_h->getAddressSpace()));
+  IntPtr = ir.CreatePointerCast(IntPtr, llvm::PointerType::get(ir.getInt32Ty()->getContext(), tgsm_h->getAddressSpace()));
 
   return AtomicBufferResourceHandle{IntPtr, nullptr, stride, DstOp.mask, false};
 }
@@ -3486,12 +3487,14 @@ Converter::BorderTexel(llvm::Value *Border, llvm::Value *Range, llvm::air::Textu
   using namespace llvm;
   using namespace llvm::air;
   auto TyBorder = StructType::get(ctx.llvm, {air.getSamplerHandleType(), ir.getInt64Ty(), air.getFloatTy(4)});
-  auto Ptr = ir.CreateIntToPtr(Border, TyBorder->getPointerTo(2));
+  auto Ptr = ir.CreateIntToPtr(Border, llvm::PointerType::get(TyBorder->getContext(), 2));
   auto Raw = ir.CreateLoad(TyBorder->getElementType(2), ir.CreateStructGEP(TyBorder, Ptr, 2));
   auto Bits = ir.CreateBitCast(Raw, air.getIntTy(4));
   auto IntegerColor =
       ir.CreateICmpNE(ir.CreateLoad(ir.getInt64Ty(), ir.CreateStructGEP(TyBorder, Ptr, 1)), ir.getInt64(0));
-  auto Bounds = ir.CreateLoad(air.getFloatTy(2), ir.CreatePointerCast(Range, air.getFloatTy(2)->getPointerTo(2)));
+  auto Bounds = ir.CreateLoad(
+      air.getFloatTy(2), ir.CreatePointerCast(Range, llvm::PointerType::get(air.getFloatTy(2)->getContext(), 2))
+  );
   auto Bound = [&](uint64_t i) { return ir.CreateVectorSplat(4, ir.CreateExtractElement(Bounds, i)); };
   auto Clamped = air.CreateFPBinOp(
       AIRBuilder::fmin,
@@ -3531,7 +3534,8 @@ Converter::CustomBorder(
   ir.SetInsertPoint(Custom);
   auto TyBorder = StructType::get(ctx.llvm, {air.getSamplerHandleType(), ir.getInt64Ty(), air.getFloatTy(4)});
   auto White = ir.CreateLoad(
-      TyBorder->getElementType(0), ir.CreateStructGEP(TyBorder, ir.CreateIntToPtr(Border, TyBorder->getPointerTo(2)), 0)
+      TyBorder->getElementType(0),
+      ir.CreateStructGEP(TyBorder, ir.CreateIntToPtr(Border, llvm::PointerType::get(TyBorder->getContext(), 2)), 0)
   );
   auto Integer = Tex.Texture.sample_type != Texture::sample_float && !Reference;
   auto Color = BorderTexel(Border, Tex.Range, Integer ? Tex.Texture.sample_type : Texture::sample_float);
@@ -3547,7 +3551,9 @@ Converter::CustomBorder(
   if (Reference) {
     // the border's weight moves from the comparison with Metal's 0 to the one with the color's red, the reference
     // clamped as the color is
-    auto Range = ir.CreateLoad(air.getFloatTy(2), ir.CreatePointerCast(Tex.Range, air.getFloatTy(2)->getPointerTo(2)));
+    auto Range = ir.CreateLoad(
+        air.getFloatTy(2), ir.CreatePointerCast(Tex.Range, llvm::PointerType::get(air.getFloatTy(2)->getContext(), 2))
+    );
     auto Clamped = air.CreateFPBinOp(
         AIRBuilder::fmin, air.CreateFPBinOp(AIRBuilder::fmax, Reference, ir.CreateExtractElement(Range, uint64_t(0))),
         ir.CreateExtractElement(Range, 1)
@@ -4270,7 +4276,7 @@ Converter::DomainGenerateGroup(
   using namespace llvm;
 
   auto Attrs = air.AirAttributes({{3, AirAttribute::ReadOnly}, {3, AirAttribute::NoCapture}, {5, AirAttribute::NoCapture}});
-  auto TyBehind = ir.getInt32Ty()->getPointerTo(3);
+  auto TyBehind = llvm::PointerType::get(ir.getInt32Ty()->getContext(), 3);
   SmallVector<Value *> Ops{
       First, End, DataPtr, air.getMeshHandle(), Behind ? Behind : llvm::Constant::getNullValue(TyBehind), Lane,
       Templates ? Templates : llvm::Constant::getNullValue(ir.getInt32Ty()->getPointerTo(1))
@@ -4342,7 +4348,7 @@ Converter::DomainGeneratePiece(
   using namespace llvm;
 
   auto Attrs = air.AirAttributes({{4, AirAttribute::ReadOnly}, {4, AirAttribute::NoCapture}, {6, AirAttribute::NoCapture}});
-  auto TyBehind = ir.getInt32Ty()->getPointerTo(3);
+  auto TyBehind = llvm::PointerType::get(ir.getInt32Ty()->getContext(), 3);
   SmallVector<Value *> Ops{
       WorkloadIndex, First, air.getInt(Count), air.getInt(PrimitiveVertices(Primitive)), DataPtr, air.getMeshHandle(),
       Behind ? Behind : llvm::Constant::getNullValue(TyBehind)
@@ -4364,7 +4370,7 @@ Converter::DomainGeneratePrimitives(
   Ops.push_back(DataPtr);
   Ops.push_back(air.getMeshHandle());
   // threadgroup memory
-  Ops.push_back(Behind ? Behind : llvm::Constant::getNullValue(ir.getInt32Ty()->getPointerTo(3)));
+  Ops.push_back(Behind ? Behind : llvm::Constant::getNullValue(llvm::PointerType::get(ir.getInt32Ty()->getContext(), 3)));
 
   std::string FnName = "mullion.domain_generate_primitives";
   switch (Primitive) {
