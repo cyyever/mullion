@@ -18,9 +18,7 @@
   "verdict": "passed"
  },
  "test_create_swapchain": {
-  "verdict": "failed",
-  "failed": 3,
-  "first": "dxgi.c:1815: Test failed: Got unexpected refcount 3."
+  "verdict": "passed"
  },
  "test_cursor_clipping": {
   "verdict": "failed",
