@@ -2631,10 +2631,19 @@ public:
 
   void
   UnbindResource(ID3D11Resource *pResource) override {
-    std::lock_guard<mutex_t> lock(mutex);
-    for (auto &rtv : state_.OutputMerger.RTVs)
-      if (rtv && rtv->resource_.ptr() == pResource)
+    std::scoped_lock lock(mutex);
+    bool unbound_om = false;
+    for (auto &rtv : state_.OutputMerger.RTVs) {
+      if (rtv && rtv->resource_.ptr() == pResource) {
         rtv = nullptr;
+        unbound_om = true;
+      }
+    }
+    if (unbound_om)
+      InvalidateCurrentPass();
+    std::erase_if(state_.DeferredRTVs, [&](const auto &v) { return !v || v->resource_.ptr() == pResource; });
+    std::erase_if(state_.DeferredDSVs, [&](const auto &v) { return !v || v->resource_.ptr() == pResource; });
+    std::erase_if(state_.DeferredSRVs, [&](const auto &v) { return !v || v->resource_.ptr() == pResource; });
     auto unbind = [&]<PipelineStage Stage>(auto &uavs) {
       for (const auto &[slot, bound] : uavs) {
         if (bound.View->resource_.ptr() == pResource && uavs.unbind(slot))
@@ -6196,6 +6205,12 @@ public:
 
   void ResetD3D11ContextState() {
     state_ = {};
+  }
+
+  void DrainDeferredViews() {
+    state_.DeferredRTVs.clear();
+    state_.DeferredDSVs.clear();
+    state_.DeferredSRVs.clear();
   }
 
 protected:
