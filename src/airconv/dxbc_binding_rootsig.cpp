@@ -151,7 +151,7 @@ public:
     auto [Pointer, Metadata] = GetBufferDescriptor(
         Builder, HeapPointer, Index, llvm::PointerType::get(Builder.getIntTy(4)->getContext(), 2), CBuf.range.lower_bound, DescriptorOffset
     );
-    return ConstantBufferDescriptor{.Pointer=Pointer, .Metadata=Unbounded.count({D3D12_DESCRIPTOR_RANGE_TYPE_CBV, Range}) ? nullptr : Metadata};
+    return ConstantBufferDescriptor{.Pointer=Pointer, .Metadata=Unbounded.contains({D3D12_DESCRIPTOR_RANGE_TYPE_CBV, Range}) ? nullptr : Metadata};
   }
 
   SamplerDescriptor
@@ -325,7 +325,7 @@ public:
     );
 
     return BufferDescriptor{
-        .Pointer=Pointer, .Metadata=Metadata, .StructureStride=SRV.structure_stride, .GlobalCoherent=false, .Bounded=!Unbounded.count({D3D12_DESCRIPTOR_RANGE_TYPE_SRV, Range})
+        .Pointer=Pointer, .Metadata=Metadata, .StructureStride=SRV.structure_stride, .GlobalCoherent=false, .Bounded=!Unbounded.contains({D3D12_DESCRIPTOR_RANGE_TYPE_SRV, Range})
     };
   }
 
@@ -352,7 +352,7 @@ public:
 
     return BufferDescriptor{
         .Pointer=Pointer, .Metadata=Metadata, .StructureStride=UAV.structure_stride, .GlobalCoherent=UAV.global_coherent,
-        .Bounded=!Unbounded.count({D3D12_DESCRIPTOR_RANGE_TYPE_UAV, Range})
+        .Bounded=!Unbounded.contains({D3D12_DESCRIPTOR_RANGE_TYPE_UAV, Range})
     };
   }
 
@@ -849,7 +849,7 @@ public:
 
   template <typename Get>
   auto
-  First(Get &&get) -> decltype(get(*maps[0])) {
+  First(const Get &get) -> decltype(get(*maps[0])) {
     for (auto &map : maps)
       if (map)
         if (auto found = get(*map))

@@ -242,7 +242,7 @@ ExtractEntireResourceViewDescription<D3D12_UNORDERED_ACCESS_VIEW_DESC>(
     if (ResourceDesc.SampleDesc.Count > 1) {
       pViewDescOut->ViewDimension =
           ResourceDesc.DepthOrArraySize > 1 ? UAV_DIMENSION_TEXTURE2DMSARRAY : UAV_DIMENSION_TEXTURE2DMS;
-      reinterpret_cast<TEX2DMS_ARRAY_UAV &>(pViewDescOut->Texture2D) = {0, ResourceDesc.DepthOrArraySize};
+      reinterpret_cast<TEX2DMS_ARRAY_UAV &>(pViewDescOut->Texture2D) = {.FirstArraySlice=0, .ArraySize=ResourceDesc.DepthOrArraySize};
     } else if (ResourceDesc.DepthOrArraySize > 1) {
       pViewDescOut->ViewDimension = D3D12_UAV_DIMENSION_TEXTURE2DARRAY;
       pViewDescOut->Texture2DArray.MipSlice = 0;

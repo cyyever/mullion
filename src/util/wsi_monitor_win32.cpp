@@ -32,7 +32,7 @@ struct MonitorEnumInfo {
 
 static BOOL CALLBACK MonitorEnumProc(HMONITOR hmon, HDC hdc, LPRECT rect,
                                      LPARAM lp) {
-  auto data = reinterpret_cast<MonitorEnumInfo *>(lp);
+  auto data = reinterpret_cast<MonitorEnumInfo *>(lp); // NOLINT(performance-no-int-to-ptr)
 
   if (data->iMonitorId--)
     return TRUE; /* continue */

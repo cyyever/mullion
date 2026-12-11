@@ -54,7 +54,7 @@ D3D12CreateDevice(IUnknown *pAdapter, D3D_FEATURE_LEVEL MinimumFeatureLevel, REF
   InitReturnPtr(ppDevice);
 
   if (!mullion::router::offered(
-          mullion::router::Request{mullion::router::Api::D3D12, false, false, uint32_t(MinimumFeatureLevel)}))
+          mullion::router::Request{.api=mullion::router::Api::D3D12, .extended=false, .on12=false, .feature_level=uint32_t(MinimumFeatureLevel)}))
     return E_NOINTERFACE;
 
   Com<IDXGIAdapter> dxgi_adapter = nullptr;
@@ -270,7 +270,7 @@ ShaderProgramType(const void *container, size_t size) {
 // that is here is experimental shader models, with which Direct3D takes shaders that carry no hash (INF-0004)
 extern "C" HRESULT WINAPI
 D3D12EnableExperimentalFeatures(UINT NumFeatures, const IID *pIIDs, void *pConfigurationStructs, UINT *pConfigurationStructSizes) {
-  static const GUID shader_models = {0x76f5573e, 0xf13a, 0x40f5, {0xb2, 0x97, 0x81, 0xce, 0x9e, 0x18, 0x93, 0x3f}};
+  static const GUID shader_models = {.Data1=0x76f5573e, .Data2=0xf13a, .Data3=0x40f5, .Data4={0xb2, 0x97, 0x81, 0xce, 0x9e, 0x18, 0x93, 0x3f}};
   if (!pIIDs) {
     if (NumFeatures)
       return FAIL(E_INVALIDARG);

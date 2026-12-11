@@ -224,7 +224,7 @@ public:
     WMT::Reference<WMT::Texture> upscaled;
     if (metalfx_) {
       // the display's (or the window's) resolution; the factor where the layer has no size yet
-      uint32_t width = uint32_t(backbuffer_desc.Width * scale_factor), height = uint32_t(backbuffer_desc.Height * scale_factor);
+      auto width = uint32_t(backbuffer_desc.Width * scale_factor), height = uint32_t(backbuffer_desc.Height * scale_factor);
       presenter->upscaleOutputSize(uint32_t(backbuffer_desc.Width), backbuffer_desc.Height, width, height);
       MakeUpscaler(backbuffers[0]->texture->pixelFormat(), backbuffer_desc, width, height, scaler, upscaled);
     }

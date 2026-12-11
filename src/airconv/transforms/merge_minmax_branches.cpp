@@ -79,7 +79,7 @@ Join(Diamond &First, const Diamond &Second) {
   auto Feeds = [&](const Instruction &I) {
     return any_of(I.operands(), [&](Value *V) {
       auto D = dyn_cast<Instruction>(V);
-      return D && (After.count(D) || D->getParent() == First.Reduce);
+      return D && (After.contains(D) || D->getParent() == First.Reduce);
     });
   };
   for (auto &I : *Between) {
@@ -100,7 +100,7 @@ Join(Diamond &First, const Diamond &Second) {
   for (auto &Phi : Second.Join->phis())
     if (Feeds(Phi))
       return false;
-  if (auto Condition = dyn_cast<Instruction>(Second.Branch->getCondition()); Condition && After.count(Condition))
+  if (auto Condition = dyn_cast<Instruction>(Second.Branch->getCondition()); Condition && After.contains(Condition))
     return false;
 
   for (auto I : Before)
@@ -139,7 +139,7 @@ MergeMinMaxBranchesPass::run(Function &F, FunctionAnalysisManager &AM) {
   if (Merge) {
     SmallPtrSet<BasicBlock *, 16> Gone;
     for (auto Head : Heads) {
-      if (Gone.count(Head))
+      if (Gone.contains(Head))
         continue;
       auto First = Match(Head, Kind);
       while (First) {

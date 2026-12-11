@@ -161,7 +161,7 @@ sweep() {
   auto &r = retained();
   for (bool sweeping = true; sweeping;) {
     Sleep(1000);
-    std::lock_guard lock(r.mutex);
+    std::scoped_lock lock(r.mutex);
     std::erase_if(r.fences, [](const RetainedSharedFence &fence) { return !sharedHandleAlive(fence); });
     sweeping = r.sweeping = !r.fences.empty();
   }
@@ -188,8 +188,8 @@ retainSharedFence(HANDLE handle, WMT::SharedEvent event, const char (&event_name
     return;
   }
   auto &r = retained();
-  std::lock_guard lock(r.mutex);
-  RetainedSharedFence fence{handle, WMT::Reference<WMT::SharedEvent>(event), {}};
+  std::scoped_lock lock(r.mutex);
+  RetainedSharedFence fence{.handle=handle, .event=WMT::Reference<WMT::SharedEvent>(event), .name={}};
   memcpy(fence.name.data(), event_name, fence.name.size());
   r.fences.push_back(std::move(fence));
   if (r.sweeping)

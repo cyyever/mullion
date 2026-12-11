@@ -2612,8 +2612,8 @@ void DXILBitcodeWriter::writeFunctionLevelValueSymbolTable(
   SmallVector<const ValueName *, 16> SortedTable;
 
   for (auto &VI : VST) {
-    const Value &V = VE.getDXILValue(*VI.second);
-    SortedTable.push_back(V.getValueName());
+    const Value *V = VE.getDXILValue(VI.second);
+    SortedTable.push_back(V->getValueName());
   }
   // The keys are unique, so there shouldn't be stability issues.
   std::ranges::sort(SortedTable, [](const ValueName *A, const ValueName *B) {
@@ -2696,9 +2696,8 @@ void DXILBitcodeWriter::writeFunction(const Function &F) {
 
   // Finally, emit all the instructions, in order.
   for (const auto & BB : F)
-    for (BasicBlock::const_iterator It = BB.begin(), E = BB.end(); It != E;
-         ++It) {
-      const Instruction &I = VE.getDXILInstruction(*It);
+    for (const auto &It : BB) {
+      const Instruction &I = VE.getDXILInstruction(It);
 
       writeInstruction(I, InstID, Vals);
 

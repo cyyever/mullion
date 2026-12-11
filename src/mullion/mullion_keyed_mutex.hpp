@@ -59,8 +59,8 @@ public:
   static Rc<KeyedMutex> create(WMT::Device device, HANDLE carrier, size_t state_offset);
   static Rc<KeyedMutex> import(WMT::Device device, HANDLE carrier, size_t state_offset, const char *event_name);
 
-  HRESULT acquire(KeyedMutexAcquire &&func_acquire, uint64_t key, uint32_t milliseconds);
-  HRESULT release(KeyedMutexRelease &&func_release, uint64_t key);
+  HRESULT acquire(const KeyedMutexAcquire &func_acquire, uint64_t key, uint32_t milliseconds);
+  HRESULT release(const KeyedMutexRelease &func_release, uint64_t key);
 
   const char *
   name() const {

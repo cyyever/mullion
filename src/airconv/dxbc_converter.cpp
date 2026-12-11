@@ -1099,7 +1099,7 @@ llvm::Error convert_dxbc_pixel_shader(
       air.CreateDiscard();
       builder.CreateBr(live);
       builder.SetInsertPoint(live);
-      conservative_inputs.push_back({function->getArg(input_coverage), covered});
+      conservative_inputs.emplace_back(function->getArg(input_coverage), covered);
     } else if (~conservative_coverage) {
       // a covered pixel has all its samples (D3D11.3 15.17.5), where Metal gives a shader that writes memory, which it
       // runs once a sample, that sample's alone
@@ -2290,8 +2290,8 @@ static int SM50InitializeUncached(
           mullion::dxbc::mesh_size(3 * triangles, vertex_size, triangles * 4) <= mullion::dxbc::mesh_size_limit;
       pRefl->GeometryShader.OutputTopology = sm50_shader->gs_output_topology;
       bool strip_lines = sm50_shader->gs_output_topology == microsoft::D3D10_SB_PRIMITIVE_TOPOLOGY_LINESTRIP;
-      uint32_t emitted = sm50_shader->gs_max_vertex_output >= (strip_lines ? 2 : 3)
-                             ? sm50_shader->gs_max_vertex_output - (strip_lines ? 1 : 2)
+      uint32_t emitted = sm50_shader->gs_max_vertex_output >= (strip_lines ? 2u : 3u)
+                             ? sm50_shader->gs_max_vertex_output - (strip_lines ? 1u : 2u)
                              : 0;
       uint32_t quads = emitted * (strip_lines ? 1 : 3);
       pRefl->GeometryShader.DiamondFits =

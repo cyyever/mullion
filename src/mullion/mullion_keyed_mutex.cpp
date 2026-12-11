@@ -221,7 +221,7 @@ KeyedMutex::import(WMT::Device device, HANDLE carrier, size_t state_offset, cons
 }
 
 HRESULT
-KeyedMutex::acquire(KeyedMutexAcquire &&func_acquire, uint64_t key, uint32_t milliseconds) {
+KeyedMutex::acquire(const KeyedMutexAcquire &func_acquire, uint64_t key, uint32_t milliseconds) {
   if (!state_)
     return E_FAIL;
   uint64_t deadline = GetTickCount64() + milliseconds;
@@ -292,7 +292,7 @@ KeyedMutex::acquire(KeyedMutexAcquire &&func_acquire, uint64_t key, uint32_t mil
 }
 
 HRESULT
-KeyedMutex::release(KeyedMutexRelease &&func_release, uint64_t key) {
+KeyedMutex::release(const KeyedMutexRelease &func_release, uint64_t key) {
   if (!state_)
     return E_FAIL;
   // the release starts by reading the owner without exchanging it: exchanging it here frees the mutex while the key
@@ -328,12 +328,12 @@ KeyedMutex::import(WMT::Device device, HANDLE carrier, size_t state_offset, cons
 }
 
 HRESULT
-KeyedMutex::acquire(KeyedMutexAcquire &&func_acquire, uint64_t key, uint32_t milliseconds) {
+KeyedMutex::acquire(const KeyedMutexAcquire &func_acquire, uint64_t key, uint32_t milliseconds) {
   return DXGI_ERROR_INVALID_CALL;
 }
 
 HRESULT
-KeyedMutex::release(KeyedMutexRelease &&func_release, uint64_t key) {
+KeyedMutex::release(const KeyedMutexRelease &func_release, uint64_t key) {
   return DXGI_ERROR_INVALID_CALL;
 }
 

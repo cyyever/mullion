@@ -366,7 +366,7 @@ public:
     // desc_.ForcedSampleCount : handled outside
   }
 
-  mullion::MetalDepthBias DepthBias(mullion::DepthBiasFormat format, bool biased) {
+  mullion::MetalDepthBias DepthBias(mullion::DepthBiasFormat format, bool biased) override {
     return mullion::ToMetalDepthBias(float(desc_.DepthBias), desc_.SlopeScaledDepthBias, desc_.DepthBiasClamp, format,
                                      biased, !desc_.DepthClipEnable);
   }
@@ -377,8 +377,8 @@ public:
 
   bool QuadrilateralLines() override { return desc_.MultisampleEnable; }
 
-  bool Wireframe() { return desc_.FillMode == D3D11_FILL_WIREFRAME; }
-  bool Biased() { return desc_.DepthBias != 0 || desc_.SlopeScaledDepthBias != 0; }
+  bool Wireframe() override { return desc_.FillMode == D3D11_FILL_WIREFRAME; }
+  bool Biased() override { return desc_.DepthBias != 0 || desc_.SlopeScaledDepthBias != 0; }
 
   [[nodiscard]] bool HasReferences() const { return m_refPrivate.load() != 0; }
 

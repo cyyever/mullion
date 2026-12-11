@@ -35,7 +35,7 @@ struct Switches {
       else if (name != "all")
         WARN("workaround ", name, " is off (MULLION_DISABLE_WORKAROUNDS)");
     }
-    if (std::find(disabled.begin(), disabled.end(), false) == disabled.end() && kNames.size())
+    if (std::ranges::find(disabled, false) == disabled.end() && kNames.size())
       WARN("every workaround is off (MULLION_DISABLE_WORKAROUNDS=all)");
   }
 };

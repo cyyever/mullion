@@ -91,8 +91,12 @@ public:
           pDesc->InputLayout, pDesc->GeometryShader, pDesc->IndexBufferFormat, pDesc->GSStripTopology, so});
       GeometryShader[counting] =
           owner->get_shader(ShaderVariantGeometry{
-          pDesc->VertexShader, pDesc->GSStripTopology, so, pDesc->PipelineStatistics, pDesc->ClipDistances != 0,
-          counting ? ShaderVariantConservative{} : conservative});
+          .vertex_shader_handle = pDesc->VertexShader,
+          .strip_topology = pDesc->GSStripTopology,
+          .stream_output = so,
+          .pipeline_statistics = pDesc->PipelineStatistics,
+          .clip_distance_varyings = pDesc->ClipDistances != 0,
+          .conservative = counting ? ShaderVariantConservative{} : conservative});
     }
 
   }

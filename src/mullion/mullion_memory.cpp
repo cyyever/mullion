@@ -76,7 +76,7 @@ Factor() {
 
 struct Watched {
   uint64_t budget = 0, pressure = 1;
-  std::chrono::steady_clock::time_point asked{};
+  std::chrono::steady_clock::time_point asked;
 };
 
 mullion::mutex state_mutex;
@@ -99,14 +99,14 @@ Compute(WMT::Device device, uint64_t &pressure_out) {
 uint64_t
 Budget(WMT::Device device) {
   auto now = std::chrono::steady_clock::now();
-  std::lock_guard lock(state_mutex);
+  std::scoped_lock lock(state_mutex);
   if (!watched.budget || now - watched.asked >= std::chrono::milliseconds(250)) {
     uint64_t pressure;
     uint64_t budget = Compute(device, pressure);
     if (watched.budget && budget != watched.budget)
       TRACE_IN(Memory, "budget ", budget >> 20, " MB at memory pressure ", pressure, " (was ", watched.budget >> 20,
                " MB)");
-    watched = {budget, pressure, now};
+    watched = {.budget=budget, .pressure=pressure, .asked=now};
   }
   return watched.budget;
 }
@@ -133,7 +133,7 @@ struct Events {
 
 Events &
 events() {
-  static Events *instance = new Events; // left for the process's end: the watcher may still run then
+  static auto *instance = new Events; // left for the process's end: the watcher may still run then
   return *instance;
 }
 
@@ -162,7 +162,7 @@ Watch() {
 uint32_t
 RegisterBudgetEvent(WMT::Device device, void *event) {
   auto &e = events();
-  std::lock_guard lock(e.mutex);
+  std::scoped_lock lock(e.mutex);
   HANDLE copy = nullptr;
   bool own = DuplicateHandle(GetCurrentProcess(), (HANDLE)event, GetCurrentProcess(), &copy, 0, FALSE,
                              DUPLICATE_SAME_ACCESS);
@@ -185,7 +185,7 @@ RegisterBudgetEvent(WMT::Device device, void *event) {
 void
 UnregisterBudgetEvent(uint32_t cookie) {
   auto &e = events();
-  std::lock_guard lock(e.mutex);
+  std::scoped_lock lock(e.mutex);
   if (auto found = e.events.find(cookie); found != e.events.end()) {
     if (found->second.second)
       CloseHandle(found->second.first);

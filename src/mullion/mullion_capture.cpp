@@ -101,7 +101,7 @@ struct Capture {
   // it); false, with both left as they were, where it is not a key
   bool
   ParseCaptureKey(std::string text) {
-    std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return std::tolower(c); });
+    std::ranges::transform(text, text.begin(), [](unsigned char c) { return std::tolower(c); });
     if (text == "none") {
       capture_key_ = 0;
       capture_modifiers_.clear();
@@ -117,13 +117,13 @@ struct Capture {
       if (key)
         return false; // the key comes last
       if (part == "cmd" || part == "command" || part == "win")
-        modifiers.push_back({VK_LWIN, VK_RWIN});
+        modifiers.emplace_back(VK_LWIN, VK_RWIN);
       else if (part == "ctrl" || part == "control")
-        modifiers.push_back({VK_CONTROL, VK_CONTROL});
+        modifiers.emplace_back(VK_CONTROL, VK_CONTROL);
       else if (part == "alt" || part == "option")
-        modifiers.push_back({VK_MENU, VK_MENU});
+        modifiers.emplace_back(VK_MENU, VK_MENU);
       else if (part == "shift")
-        modifiers.push_back({VK_SHIFT, VK_SHIFT});
+        modifiers.emplace_back(VK_SHIFT, VK_SHIFT);
       else if (part.size() == 1 && std::isalnum((unsigned char)part[0]))
         key = std::toupper((unsigned char)part[0]); // 'A'-'Z' and '0'-'9' are their own virtual keys
       else if (part.size() >= 2 && part.size() <= 3 && part[0] == 'f' &&

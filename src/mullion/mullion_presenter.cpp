@@ -292,7 +292,7 @@ Presenter::drawToWindow(double after) {
                                                     ));
   WindowFrame frame;
   {
-    std::lock_guard lock(window_mutex_);
+    std::scoped_lock lock(window_mutex_);
     // with no window nothing was encoded, and the sync interval is waited out all the same (IDXGISwapChain::Present)
     if (window_frames_.empty()) {
       window_last_draw_ = std::chrono::steady_clock::now();

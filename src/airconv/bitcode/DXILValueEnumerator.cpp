@@ -608,7 +608,7 @@ void ValueEnumerator::print(raw_ostream &OS, const MetadataMapType &Map,
 void ValueEnumerator::EnumerateValueSymbolTable(const ValueSymbolTable &VST) {
   for (const auto & VI : VST) {
     const Value *V = VI.getValue();
-    EnumerateValue(&getDXILValue(*V));
+    EnumerateValue(getDXILValue(V));
   }
 }
 
@@ -918,11 +918,11 @@ const Metadata *ValueEnumerator::getDXILMetadata(const Metadata *M) const {
   return DebugInfo.getDXILMetadata(M);
 }
 
-const Value &ValueEnumerator::getDXILValue(const Value &V) const {
-  if (auto *F = dyn_cast<Function>(&V))
-    return getDXILFunction(*F);
-  if (auto *I = dyn_cast<Instruction>(&V))
-    return getDXILInstruction(*I);
+const Value *ValueEnumerator::getDXILValue(const Value *V) const {
+  if (auto *F = dyn_cast<Function>(V))
+    return &getDXILFunction(*F);
+  if (auto *I = dyn_cast<Instruction>(V))
+    return &getDXILInstruction(*I);
   return V;
 }
 
@@ -938,7 +938,7 @@ void ValueEnumerator::incorporateFunctionMetadata(const Function &F) {
 void ValueEnumerator::EnumerateValue(const Value *V) {
   assert(!V->getType()->isVoidTy() && "Can't insert void values!");
   assert(!isa<MetadataAsValue>(V) && "EnumerateValue doesn't handle Metadata!");
-  assert((V == &getDXILValue(*V)) && "Cannot enumerate replaced values!");
+  assert((V == getDXILValue(V)) && "Cannot enumerate replaced values!");
 
   // Check to see if it's already in!
   unsigned &ValueID = ValueMap[V];
@@ -1048,7 +1048,7 @@ void ValueEnumerator::EnumerateOperandType(const Value *V) {
 
   // If this constant is already enumerated, ignore it, we know its type must
   // be enumerated.
-  if (ValueMap.count(C))
+  if (ValueMap.contains(C))
     return;
 
   // This constant may have operands, make sure to enumerate the types in
