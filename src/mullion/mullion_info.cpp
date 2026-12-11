@@ -72,7 +72,7 @@ GPUShaderFlags(WMT::Device device) {
                            SM50_SHADER_FLAG_NO_ATOMIC_MINMAX64 | SM50_SHADER_FLAG_COLLAPSE_CULLED_LINES |
                            SM50_SHADER_FLAG_COHERENT_GROUP_SYNC | SM50_SHADER_FLAG_TOUCH_INDIRECT_BUFFERS;
     if (end != given.c_str() && !*end && errno != ERANGE &&
-        !(flags & ~static_cast<unsigned long>(known)) && given.find('-') == std::string::npos)
+        !(flags & ~static_cast<unsigned long>(known)) && !given.contains('-'))
       return SM50_SHADER_FLAG(flags);
     ERR("Invalid MULLION_SHADER_FLAGS '", given, "'; using device defaults");
   }

@@ -92,7 +92,7 @@ private:
   void flush_() override {}
 };
 
-template <typename F> void Lines(std::string_view text, F &&consume) {
+template <typename F> void Lines(std::string_view text, const F &consume) {
   while (!text.empty()) {
     const auto end = text.find('\n');
     consume(text.substr(0, end));

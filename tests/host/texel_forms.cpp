@@ -277,7 +277,7 @@ main() {
       if (module.empty()) {
         std::println("wrong: {} for {} {}", c.name, named, message);
         wrong++;
-      } else if (module.find(c.access) == std::string::npos) {
+      } else if (!module.contains(c.access)) {
         std::println("wrong: {} for {} converts to no {} call", c.name, named, c.access);
         wrong++;
       } else if (auto said = verify(module, c.expected_triple); !said.empty()) {

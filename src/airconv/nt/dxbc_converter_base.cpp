@@ -3009,7 +3009,7 @@ Converter::MinMaxFilter(
     struct Restore {
       Value *&Slot, *Kept;
       ~Restore() { Slot = Kept; }
-    } KeptOffsets{air.TexelOffsets, std::exchange(air.TexelOffsets, nullptr)};
+    } KeptOffsets{.Slot=air.TexelOffsets, .Kept=std::exchange(air.TexelOffsets, nullptr)};
     TextureResourceHandle Own = Tex;
     Own.Handle = Reducer->getArg(0);
     Own.Range = Custom ? Reducer->getArg(4) : nullptr;

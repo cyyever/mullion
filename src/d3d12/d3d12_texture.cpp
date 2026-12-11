@@ -502,7 +502,7 @@ class MTLD3D12Texture : public MTLD3D12Pageable<MTLD3D12Resource> {
   D3D12_HEAP_FLAGS heap_flags_;
   bool reserved_ = false; // its tiles are mapped to heaps (UpdateTileMappings)
   // a reserved texture with all its memory (dense_tiles): the tail its sparse texture would have, first mip and bytes
-  std::pair<uint64_t, uint64_t> dense_tail_{};
+  std::pair<uint64_t, uint64_t> dense_tail_;
   // the heap a placed texture is on, which it keeps: the heap's residency is the texture's
   // ("A placed resource object holds a reference on the heap it is created on", ID3D12Device::CreateHeap)
   Com<MTLD3D12Heap, false> heap_;
@@ -938,7 +938,7 @@ public:
     auto desc = desc_;
     UINT layers = desc_.DepthOrArraySize * desc_.SampleDesc.Count;
     desc.DepthOrArraySize = layers;
-    desc.SampleDesc = {1, 0};
+    desc.SampleDesc = {.Count=1, .Quality=0};
     desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
     desc.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN;
     desc.Alignment = 0;
@@ -978,7 +978,7 @@ public:
     if (FAILED(MTLQueryDXGIFormat(device_->GetMTLDevice(), desc_.Format, format)) ||
         (format.Flag & MTL_DXGI_FORMAT_VIDEO_PLANAR))
       return FAIL(E_INVALIDARG);
-    heap_props_ = {D3D12_HEAP_TYPE_DEFAULT};
+    heap_props_ = {.Type=D3D12_HEAP_TYPE_DEFAULT};
     heap_flags_ = D3D12_HEAP_FLAG_SHARED;
     WMTTextureInfo texture_info{};
     if (FAILED(PopulateWMTTextureInfo(device_, texture_info, desc_, ~0u, {})))
@@ -1038,7 +1038,7 @@ public:
     if (name && !share_->published_name && share_->carrier) {
       swprintf(share_->carrier->data.published_name, MAX_PATH + 1, L"%s", name);
       swprintf(share_->data.published_name, MAX_PATH + 1, L"%s", name);
-      SECURITY_ATTRIBUTES internal = {sizeof(internal), nullptr, FALSE};
+      SECURITY_ATTRIBUTES internal = {.nLength=sizeof(internal), .lpSecurityDescriptor=nullptr, .bInheritHandle=FALSE};
       if (attributes)
         internal = *attributes;
       internal.bInheritHandle = FALSE;
@@ -2115,7 +2115,7 @@ Rc<TextureAllocation>
 MTLD3D12Device::TakePooledTexture(const WMTTextureInfo &info, uint64_t &size) {
   if (!texture_pool_oldest_.load(std::memory_order_relaxed))
     return nullptr;
-  std::lock_guard<mullion::mutex> lock(texture_pool_lock_);
+  std::scoped_lock lock(texture_pool_lock_);
   // the latest given back, as the one an application releasing and making a set of targets again wants
   for (auto entry = texture_pool_.rbegin(); entry != texture_pool_.rend(); entry++)
     if (SameTexture(entry->info, info)) {
@@ -2137,9 +2137,9 @@ MTLD3D12Device::PoolTexture(const WMTTextureInfo &info, Rc<TextureAllocation> &&
     return false;
   std::vector<Rc<TextureAllocation>> freed;
   {
-    std::lock_guard<mullion::mutex> lock(texture_pool_lock_);
+    std::scoped_lock lock(texture_pool_lock_);
     uint64_t now = std::max<uint64_t>(GetTickCount64(), 1);
-    texture_pool_.push_back({info, std::move(allocation), size, now});
+    texture_pool_.push_back({.info=info, .allocation=std::move(allocation), .size=size, .at=now});
     texture_pool_bytes_ += size;
     PooledMemory(size);
     while (texture_pool_bytes_ > limit) {
@@ -2159,7 +2159,7 @@ void
 MTLD3D12Device::AgeTexturePool(uint64_t age) {
   std::vector<Rc<TextureAllocation>> freed;
   {
-    std::lock_guard<mullion::mutex> lock(texture_pool_lock_);
+    std::scoped_lock lock(texture_pool_lock_);
     uint64_t now = GetTickCount64();
     while (!texture_pool_.empty() && (!age || now - texture_pool_.front().at > age)) {
       texture_pool_bytes_ -= texture_pool_.front().size;

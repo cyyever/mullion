@@ -186,7 +186,7 @@ void
 ArgumentEncodingContext::encodeTessellationTemplates() {
   if (!tessellation_templates_) {
     auto &words = TessellationTemplates();
-    WMTBufferInfo info{words.size() * sizeof(uint32_t), WMTResourceStorageModeShared};
+    WMTBufferInfo info{.length=words.size() * sizeof(uint32_t), .options=WMTResourceStorageModeShared};
     if (!(tessellation_templates_ = device_.newBuffer(info)))
       return;
     memcpy(info.memory.get(), words.data(), info.length);

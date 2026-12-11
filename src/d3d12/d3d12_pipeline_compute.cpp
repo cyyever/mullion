@@ -328,7 +328,7 @@ public:
       std::wstring name(length, L'\0');
       memcpy(name.data(), data + offset, length * sizeof(WCHAR));
       offset += length * sizeof(WCHAR);
-      if (name.find(L'\0') != std::wstring::npos || !entries_.try_emplace(std::move(name), std::move(entry)).second)
+      if (name.contains(L'\0') || !entries_.try_emplace(std::move(name), std::move(entry)).second)
         return FAIL(E_INVALIDARG);
     }
     return S_OK;

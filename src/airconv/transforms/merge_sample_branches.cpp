@@ -132,7 +132,7 @@ Join(Diamond &First, const Diamond &Second) {
   auto Feeds = [&](const Instruction &I) {
     return any_of(I.operands(), [&](Value *V) {
       auto D = dyn_cast<Instruction>(V);
-      return D && After.count(D);
+      return D && After.contains(D);
     });
   };
   for (auto &I : *Between) {
@@ -201,7 +201,7 @@ MergeSampleBranchesPass::run(Function &F, FunctionAnalysisManager &AM) {
       Unfold(Head);
     SmallPtrSet<BasicBlock *, 16> Gone;
     for (auto Head : Heads) {
-      if (Gone.count(Head))
+      if (Gone.contains(Head))
         continue;
       auto First = Match(Head, Kind);
       while (First) {

@@ -139,7 +139,7 @@ D3D11CoreCreateDevice(IDXGIFactory *pFactory, IDXGIAdapter *pAdapter,
   // asker is that layer rather than the application
   if (!(Flags & MULLION_D3D10_DEVICE) &&
       !mullion::router::offered(
-          mullion::router::Request{mullion::router::Api::D3D11, false, false, asked_feature_level(pFeatureLevels, FeatureLevels)}))
+          mullion::router::Request{.api=mullion::router::Api::D3D11, .extended=false, .on12=false, .feature_level=asked_feature_level(pFeatureLevels, FeatureLevels)}))
     return E_NOINTERFACE;
 
   Com<IMTLDXGIAdapter> dxgi_adapter;

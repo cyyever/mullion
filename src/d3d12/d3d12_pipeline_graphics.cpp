@@ -936,7 +936,7 @@ protected:
         statistics_geometry_ = true;
       statistics = [this, inputs, strip, primitive, pass_through, single] {
         auto &in = *inputs;
-        auto VS = Bytecode(in.vs), GS = Bytecode(in.gs);
+        auto GS = Bytecode(in.gs);
         SM50Shader shader_vs, shader_gs;
         SM50_SHADER_STREAM_OUTPUT_DATA so;
         auto pso_gs = GeometryArguments(in, so, strip, false, primitive, pass_through, true, single);
@@ -1501,7 +1501,7 @@ public:
       view_masking = views->Flags & D3D12_VIEW_INSTANCING_FLAG_ENABLE_VIEW_INSTANCE_MASKING;
       for (uint32_t i = 0; i < view_count; i++) {
         auto &location = views->pViewInstanceLocations[i];
-        view_instances[i] = {i, location.RenderTargetArrayIndex, location.ViewportArrayIndex, 0};
+        view_instances[i] = {.view=i, .render_target_array_index=location.RenderTargetArrayIndex, .viewport_array_index=location.ViewportArrayIndex, .padding=0};
       }
     }
     auto start = device_->NamesPasses() ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point();

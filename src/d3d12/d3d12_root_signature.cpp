@@ -249,7 +249,7 @@ D3D12SerializeRootSignature(
 #pragma endregion
 #pragma region Deserialization
 
-template <typename Base> class MTLD3D12RootSignatureDeserializer : public ComObject<Base> {
+template <typename Base> class MTLD3D12RootSignatureDeserializerBase : public ComObject<Base> {
 public:
   HRESULT STDMETHODCALLTYPE
   QueryInterface(REFIID riid, void **ppvObject) override {
@@ -269,10 +269,30 @@ public:
     return &impl_.desc_1_0_.Desc_1_0;
   }
 
+protected:
+  RootSignatureDeserializer impl_;
+};
+
+template <typename Base> class MTLD3D12RootSignatureDeserializer;
+
+template <>
+class MTLD3D12RootSignatureDeserializer<ID3D12RootSignatureDeserializer>
+    : public MTLD3D12RootSignatureDeserializerBase<ID3D12RootSignatureDeserializer> {
+public:
+  const D3D12_ROOT_SIGNATURE_DESC *STDMETHODCALLTYPE
+  GetRootSignatureDesc() override {
+    return &impl_.desc_1_0_.Desc_1_0;
+  }
+};
+
+template <>
+class MTLD3D12RootSignatureDeserializer<ID3D12VersionedRootSignatureDeserializer>
+    : public MTLD3D12RootSignatureDeserializerBase<ID3D12VersionedRootSignatureDeserializer> {
+public:
   HRESULT STDMETHODCALLTYPE
   GetRootSignatureDescAtVersion(
       D3D_ROOT_SIGNATURE_VERSION Version, const D3D12_VERSIONED_ROOT_SIGNATURE_DESC **ppDesc
-  ) {
+  ) override {
     switch (uint32_t(Version)) {
     case D3D_ROOT_SIGNATURE_VERSION_1_0:
       *ppDesc = &impl_.desc_1_0_;
@@ -300,25 +320,6 @@ public:
       return &impl_.desc_1_1_;
     }
   }
-
-  MTLD3D12RootSignatureDeserializer() = default;
-
-  HRESULT
-  Deserialize(const void *pBytecode, SIZE_T DataSize) {
-    HRESULT hr = impl_.Deserialize(pBytecode, DataSize);
-    if (FAILED(hr))
-      return hr;
-    if constexpr (std::is_same_v<Base, ID3D12VersionedRootSignatureDeserializer>) {
-      if (impl_.desc_1_2_.Version != RootSignatureVersion12) {
-        hr = impl_.ConvertVersionedRootSignature(impl_.desc_1_1_.Desc_1_1, impl_.desc_1_2_.Desc_1_2);
-        impl_.desc_1_2_.Version = RootSignatureVersion12;
-      }
-    }
-    return hr;
-  }
-
-private:
-  RootSignatureDeserializer impl_;
 };
 
 // the serialized root signature in a container of the length the caller gives. what is not a container is an invalid

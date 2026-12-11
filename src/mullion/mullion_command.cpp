@@ -167,7 +167,7 @@ WMT::RenderPipelineState
 InternalCommandLibrary::PlanesPipeline(WMTPixelFormat format, uint32_t sample_count) {
   // beside the clear pipelines' keys, which keep bit 31 clear
   uint64_t key = uint64_t(format) << 32 | 1ull << 31 | sample_count;
-  std::lock_guard lock(clear_mutex_);
+  std::scoped_lock lock(clear_mutex_);
   auto [at, fresh] = clear_pipelines_.try_emplace(key);
   if (!fresh)
     return at->second;
@@ -194,8 +194,8 @@ InternalCommandLibrary::InPassStencilClearPipeline(
     const std::array<WMTPixelFormat, 8> &color_formats, WMTPixelFormat depth_format, WMTPixelFormat stencil_format,
     uint32_t sample_count
 ) {
-  InPassStencilClearKey key{color_formats, depth_format, stencil_format, sample_count};
-  std::lock_guard lock(clear_mutex_);
+  InPassStencilClearKey key{.colors=color_formats, .depth=depth_format, .stencil=stencil_format, .sample_count=sample_count};
+  std::scoped_lock lock(clear_mutex_);
   auto [at, fresh] = in_pass_stencil_clear_pipelines_.try_emplace(key);
   if (!fresh)
     return at->second;
