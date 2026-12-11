@@ -91,7 +91,7 @@ hazard_args = [
   '-Werror=unguarded-availability-new',
 ]
 compiler_args += hazard_args
-native_compiler_args += hazard_args
+native_compiler_args += hazard_args + ['-Werror=deprecated-declarations']
 
 link_args = []
 
