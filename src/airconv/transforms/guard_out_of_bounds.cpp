@@ -6,6 +6,7 @@
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Operator.h"
 #include "llvm/Transforms/Utils/BasicBlockUtils.h"
+#include <ranges>
 
 namespace llvm::air {
 
@@ -84,8 +85,7 @@ GuardOutOfBoundsPass::run(Function &F, FunctionAnalysisManager &AM) {
       for (Value *P = Load->getPointerOperand(); P != Select; P = StepPointer(P))
         Chain.push_back(cast<Instruction>(P));
       Value *Cur = Valid;
-      for (auto it = Chain.rbegin(); it != Chain.rend(); ++it) {
-        Instruction *Step = *it;
+      for (Instruction *Step : std::views::reverse(Chain)) {
         if (Step->hasOneUse()) {
           Step->moveBefore(I->getIterator());
           Step->setOperand(0, Cur);

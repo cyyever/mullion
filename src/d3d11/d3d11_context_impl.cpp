@@ -5629,17 +5629,13 @@ public:
         cmd.stencil_ref = cmd.back_stencil_ref = stencil_ref;
       });
     }
-    auto fdb = GetFragmentDepthBiasState(
-        state_.OutputMerger.SampleCount,
-        state_.InputAssembler.Topology == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST ||
-            state_.InputAssembler.Topology == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
-    if (dirty_state.any(DirtyState::RasterizerState) || fdb.active) {
+    if (dirty_state.any(DirtyState::RasterizerState) || fragment_bias.active) {
       IMTLD3D11RasterizerState *state = RasterizerState();
       // where the mesh stage biases (diamond lines, biased triangles), Metal is given none: its bias reaches the pixel
       // shader's z without a depth attachment too
       EmitST([state, lines = quad_lines_ || diamond_lines_, clamped = diamond_lines_ || forced_,
               bias = diamond_lines_ || biased_triangles_ ? MetalDepthBias{} : depth_bias_,
-              zero_bias = fdb.active && !fdb.clamp_hw](ArgumentEncodingContext &enc) {
+              zero_bias = fragment_bias.active && !fragment_bias.clamp_hw](ArgumentEncodingContext &enc) {
         auto &cmd = enc.encodeRenderCommand<wmtcmd_render_setrasterizerstate>();
         cmd.type = WMTRenderCommandSetRasterizerState;
         state->SetupRasterizerState(cmd);
@@ -5712,24 +5708,24 @@ public:
     static_assert(SM50_VIEWPORTS == D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE);
     // a pixel shader that blends itself reads the blend factor after all the viewports' ranges (SM50_SHADER_BLEND)
     if (viewports_dirty || (shader_blend_ && dirty_state.any(DirtyState::BlendFactorAndStencilRef)) ||
-        fdb.active) {
+        fragment_bias.active) {
       auto &factor = state_.OutputMerger.BlendFactor;
-      auto ranges = AllocateCommandData<float>(fdb.active        ? 2 * SM50_VIEWPORTS + 8
-                                               : shader_blend_   ? 2 * SM50_VIEWPORTS + std::size(factor)
-                                                                 : 2 * viewport_count);
-      for (unsigned i = 0; i < (fdb.active ? SM50_VIEWPORTS : viewport_count); i++) {
+      auto ranges = AllocateCommandData<float>(fragment_bias.active ? 2 * SM50_VIEWPORTS + 8
+                                               : shader_blend_      ? 2 * SM50_VIEWPORTS + std::size(factor)
+                                                                    : 2 * viewport_count);
+      for (unsigned i = 0; i < (fragment_bias.active ? SM50_VIEWPORTS : viewport_count); i++) {
         auto v = viewport(i);
-        ranges[2 * i] = fdb.active ? std::min(v.MinDepth, v.MaxDepth) : v.MinDepth;
-        ranges[2 * i + 1] = fdb.active ? std::max(v.MinDepth, v.MaxDepth) : v.MaxDepth;
+        ranges[2 * i] = fragment_bias.active ? std::min(v.MinDepth, v.MaxDepth) : v.MinDepth;
+        ranges[2 * i + 1] = fragment_bias.active ? std::max(v.MinDepth, v.MaxDepth) : v.MaxDepth;
       }
       if (shader_blend_)
         std::copy_n(factor, std::size(factor), ranges.data() + 2 * SM50_VIEWPORTS);
-      if (fdb.active) {
+      if (fragment_bias.active) {
         float *bias = ranges.data() + 2 * SM50_VIEWPORTS + 4;
-        bias[0] = float(fdb.rs_desc.DepthBias);
-        bias[1] = fdb.clamp_hw ? 0.0f : fdb.rs_desc.SlopeScaledDepthBias;
-        bias[2] = fdb.clamp_hw ? 0.0f : fdb.rs_desc.DepthBiasClamp;
-        bias[3] = fdb.unorm_max;
+        bias[0] = float(fragment_bias.rs_desc.DepthBias);
+        bias[1] = fragment_bias.clamp_hw ? 0.0f : fragment_bias.rs_desc.SlopeScaledDepthBias;
+        bias[2] = fragment_bias.clamp_hw ? 0.0f : fragment_bias.rs_desc.DepthBiasClamp;
+        bias[3] = fragment_bias.unorm_max;
       }
       EmitST([ranges = std::move(ranges)](ArgumentEncodingContext &enc) {
         auto &cmd = enc.encodeRenderCommand<wmtcmd_render_setbytes>();

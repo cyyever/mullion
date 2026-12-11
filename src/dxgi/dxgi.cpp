@@ -43,6 +43,8 @@ static void TrustNGXCertificate() {
 // NVEXT is on by default (MULLION_ENABLE_NVEXT=1), unless MULLION_ENABLE_NVEXT=0 or dxgi.customVendorId explicitly
 // selects a non-NVIDIA vendor.
 static bool NvidiaExtensionRequested() {
+  if (env::isSteamClientProcess())
+    return false;
   auto env = env::getEnvVar("MULLION_ENABLE_NVEXT");
   if (env == "1" || env == "0")
     return env == "1";

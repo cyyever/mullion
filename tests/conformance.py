@@ -20,6 +20,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -47,6 +48,20 @@ def build(commands):
         for done in pool.map(lambda command: subprocess.run(command, capture_output=True, text=True), commands):
             if done.returncode:
                 sys.exit(f"{' '.join(map(str, done.args))}\n{done.stderr}")
+
+
+def compiler_exe(cc):
+    """the compiler executable in a command list, skipping a ccache wrapper"""
+    return next((a for a in cc if Path(a).name != "ccache"), cc[0])
+
+
+def find_widl(cc):
+    """the IDL compiler of the toolchain for `cc`"""
+    exe = compiler_exe(cc)
+    widl_candidate = exe.rsplit("-", 1)[0] + "-widl"
+    if Path(widl_candidate).is_file():
+        return widl_candidate
+    return shutil.which(Path(widl_candidate).name) or shutil.which("widl") or widl_candidate
 
 
 def makefile(path):
@@ -85,8 +100,11 @@ def wine_suite(dll, source, objects, out):
                          *includes, tests / rc])
     build(commands)
     # the import libraries of the build tree: the test's own, then what every test of Wine's links
-    import shutil
-    syslib = Path(shutil.which(cc[0])).resolve().parents[1] / f"{arch}-w64-mingw32" / "lib"
+    exe_token = compiler_exe(cc)
+    cc_path = shutil.which(exe_token)
+    if not cc_path:
+        sys.exit(f"compiler not found on PATH: {exe_token}")
+    syslib = Path(cc_path).resolve().parents[1] / f"{arch}-w64-mingw32" / "lib"
     libraries = [next(objects.glob(f"dlls/*/{arch}-windows/lib{name}.a"),
                       syslib / f"lib{name}_47.a" if (syslib / f"lib{name}_47.a").exists() else syslib / f"lib{name}.a")
                  for name in rules["IMPORTS"]]
@@ -105,10 +123,8 @@ def wine_suite(dll, source, objects, out):
 def vkd3d_suite(checkout, builds, binary, env, out):
     """vkd3d-proton's Direct3D 12 tests: the program, its tests, and how one of them is run"""
     # the build's compiler, and the IDL compiler of its toolchain
-    import shutil
     cc = run.compiler(builds)
-    widl_candidate = cc[0].rsplit("-", 1)[0] + "-widl"
-    widl = widl_candidate if Path(widl_candidate).is_file() else (shutil.which(Path(widl_candidate).name) or shutil.which("widl") or widl_candidate)
+    widl = find_widl(cc)
     meson = lambda path, name: re.findall(r"'(\w+\.\w+)'", re.search(rf"{name} = \[(.*?)\]", path.read_text(), re.S)[1])
     (out / "include").mkdir(parents=True, exist_ok=True)
     build([[widl, "-h", "-o", out / "include" / f"{Path(idl).stem}.h", checkout / "include" / idl]
@@ -148,7 +164,8 @@ def shader_suite(checkout, dxcompiler, builds, env, out):
     headers = words("widl_headers")
     for header in headers:
         (out / header).parent.mkdir(parents=True, exist_ok=True)
-    build([[cc[0].rsplit("-", 1)[0] + "-widl", f"-I{checkout / 'include'}", "-h", "-o", out / header,
+    widl = find_widl(cc)
+    build([[widl, f"-I{checkout / 'include'}", "-h", "-o", out / header,
             checkout / Path(header).with_suffix(".idl")] for header in headers])
     # configure's results: each macro the runner's sources test has a fallback for a compiler without it
     (out / "include" / "config.h").write_text("")
