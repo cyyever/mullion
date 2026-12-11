@@ -205,10 +205,6 @@ struct MTL_SHADER_REFLECTION {
     struct MTL_TESSELLATOR_REFLECTION Tessellator;
     struct MTL_GEOMETRY_SHADER_REFLECTION GeometryShader;
     struct MTL_POST_TESSELLATOR_REFLECTION PostTessellator;
-    /**
-    \deprecated for compatibility, use PixelShader.ValidRenderTargets instead
-     */
-    uint32_t PSValidRenderTargets;
     struct MTL_PIXEL_SHADER_REFLECTION PixelShader;
   };
   uint16_t ConstantBufferSlotMask;

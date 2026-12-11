@@ -183,7 +183,7 @@ AvoidConstantDividends(llvm::Module &M) {
     auto Attrs = AttributeList::get(
         Context, {{~0U, Attribute::get(Context, Attribute::AttrKind::NoUnwind)},
                   {~0U, Attribute::get(Context, Attribute::AttrKind::WillReturn)},
-                  {~0U, llvm::air::ReadNoneAttribute(Context)}}
+                  {~0U, Attribute::getWithMemoryEffects(Context, MemoryEffects::none())}}
     );
     auto Reverse = M.getOrInsertFunction("air.reverse_bits" + Suffix, FunctionType::get(Ty, {Ty}, false), Attrs);
     IRBuilder<> B(Op);

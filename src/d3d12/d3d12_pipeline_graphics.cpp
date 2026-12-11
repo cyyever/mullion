@@ -1902,8 +1902,9 @@ public:
       SM50_SHADER_ROOT_CONSTANTS_DATA root_constants{};
       auto ps_arguments = root_signature(rootsig, &data_ps);
       if (specialized_on) {
-        root_constants = {ps_arguments, SM50_SHADER_ROOT_CONSTANTS, specialized_on->parameter,
-                          uint32_t(specialized_on->values.size()), specialized_on->values.data()};
+        root_constants = {.next = ps_arguments, .type = SM50_SHADER_ROOT_CONSTANTS,
+                          .parameter = specialized_on->parameter, .count = uint32_t(specialized_on->values.size()),
+                          .values = specialized_on->values.data()};
         ps_arguments = (SM50_SHADER_COMPILATION_ARGUMENT_DATA *)&root_constants;
       }
       if (!(ps_func = function(shader_ps, pDesc->PS, ps_arguments, ps_name.c_str())))
@@ -1930,8 +1931,9 @@ public:
             auto arguments = RootSignature(rootsig, signature.ptr(), &data);
             SM50_SHADER_ROOT_CONSTANTS_DATA root_constants{};
             if (specialized_on) {
-              root_constants = {arguments, SM50_SHADER_ROOT_CONSTANTS, specialized_on->parameter,
-                                uint32_t(specialized_on->values.size()), specialized_on->values.data()};
+              root_constants = {.next = arguments, .type = SM50_SHADER_ROOT_CONSTANTS,
+                                .parameter = specialized_on->parameter, .count = uint32_t(specialized_on->values.size()),
+                                .values = specialized_on->values.data()};
               arguments = (SM50_SHADER_COMPILATION_ARGUMENT_DATA *)&root_constants;
             }
             auto name =

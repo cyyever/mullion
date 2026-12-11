@@ -5258,7 +5258,7 @@ public:
     for (unsigned i = 0; i < Desc.NumColorAttachments; i++)
       blend.colors[i].pixel_format = Desc.ColorAttachmentFormats[i];
     auto blends = Desc.BlendState->SetupMetalPipelineDescriptor(&blend, Desc.NumColorAttachments,
-                                                                PS ? PS->reflection().PSValidRenderTargets : 0);
+                                                                PS ? PS->reflection().PixelShader.ValidRenderTargets : 0);
     if ((shader_blend_ = std::any_of(blends.begin(), blends.end(), [](auto &b) { return b.blend; })))
       dirty_state.set(DirtyState::BlendFactorAndStencilRef);
     if (unlikely(Desc.GSPassthrough == ~0u && (Desc.GeometryShader != nullptr || Desc.SOLayout || Desc.PassThrough))) {

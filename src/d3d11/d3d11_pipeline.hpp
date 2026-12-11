@@ -238,7 +238,7 @@ struct PipelineTargets {
     adjust(variant);
     PixelShader =
         pDesc->PixelShader->get_pixel_shader(variant, {rtv_formats, num_rtvs}, pDesc->BlendState, pDesc->PixelMinMaxFiltering);
-    ps_valid_render_targets = pDesc->PixelShader->reflection().PSValidRenderTargets;
+    ps_valid_render_targets = pDesc->PixelShader->reflection().PixelShader.ValidRenderTargets;
   }
 
   // the targets' formats, blending and sample count, in a render or mesh pipeline's description

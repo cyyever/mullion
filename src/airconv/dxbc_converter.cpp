@@ -1933,7 +1933,8 @@ static int SM50InitializeUncached(
     return fail();
   }
 
-  auto sm50_shader = new SM50ShaderInternal();
+  auto shader_owner = std::make_unique<SM50ShaderInternal>();
+  auto sm50_shader = shader_owner.get();
   auto shader_info = &(sm50_shader->shader_info);
 
   if (!library) {
@@ -1950,7 +1951,6 @@ static int SM50InitializeUncached(
     DXBCGetPatchConstantSignature(pBytecode, &patchParser);
     if (auto err = read_dxil(DXBCParser.GetBlob(dxilBlobIdx), sm50_shader, inputParser, outputParser, patchParser)) {
       errorOut << llvm::toString(std::move(err));
-      delete sm50_shader;
       return fail();
     }
   } else {
@@ -1966,13 +1966,12 @@ static int SM50InitializeUncached(
       errorOut << reason;
     else
       errorOut << "Invalid DXBC bytecode: " << reason;
-    delete sm50_shader;
     return fail();
   }
 
   // a library's shaders bind their resources through root signatures only
   if (library) {
-    *ppShader = sm50_shader;
+    *ppShader = shader_owner.release();
     return 0;
   }
 
@@ -2352,7 +2351,7 @@ static int SM50InitializeUncached(
     pRefl->ArgumentTableQwords = binding_table.Size();
   }
 
-  *ppShader = sm50_shader;
+  *ppShader = shader_owner.release();
   return 0;
 };
 

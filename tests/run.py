@@ -767,7 +767,6 @@ def environment(args):
         base.pop("NSZombieEnabled", None)
     else:
         base.update(ZOMBIES)
-    base.pop("MULLION_GPU_FAMILY", None)
     base.pop("MULLION_D3D12_METAL4", None)
     # the build's libraries in place of the Wine's own, Microsoft's shader compiler the prefix has (a test whose
     # compiler the prefix lacks is not run: own), and no installer or debugger that asks in a dialog
