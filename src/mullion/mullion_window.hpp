@@ -9,6 +9,36 @@
 
 namespace mullion {
 
+inline constexpr UINT kWmMacDrvRemoteLayerPos = 0x80001002u;
+inline constexpr UINT kWmMacDrvRemoteLayerSize = 0x80001003u;
+
+// True when the top-level window owning `hWindow`'s macOS NSWindow belongs to
+// the current process. Cross-process child HWNDs (e.g. WebView2 / Chromium GPU
+// subprocesses) have no local WineWindow in `[NSApp windows]`.
+inline bool
+isTopLevelWindowLocal(HWND hWindow) {
+  if (!hWindow)
+    return false;
+  HWND top_level = GetAncestor(hWindow, GA_ROOT);
+  if (!top_level)
+    return false;
+  DWORD owner_pid = 0;
+  GetWindowThreadProcessId(top_level, &owner_pid);
+  return owner_pid != 0 && owner_pid == GetCurrentProcessId();
+}
+
+// True when the host process's winemac.drv advertises CALayerHost remote layer
+// hosting for `hWindow`'s top-level window.
+inline bool
+supportsRemoteMetalLayer(HWND hWindow) {
+  if (!hWindow)
+    return false;
+  HWND top_level = GetAncestor(hWindow, GA_ROOT);
+  if (!top_level)
+    return false;
+  return GetPropW(top_level, L"__wine_mac_remote_layer_v1") != nullptr;
+}
+
 // where a window's client area is (WMTWindowPlacement), in pixels no DPI awareness has scaled
 inline WMTWindowPlacement
 windowPlacement(HWND hWindow) {
@@ -39,18 +69,67 @@ windowPlacement(HWND hWindow) {
 // keeps a Metal view where its window's client area is, for a Wine whose views do not follow their windows
 class WindowFollower {
 public:
+  ~WindowFollower() {
+    detachRemote();
+  }
+
   // the placement to make the window's view with
   WMTWindowPlacement
   placement(HWND hWindow) {
     return placement_ = windowPlacement(hWindow);
   }
+
+  void
+  detachRemote() {
+    if (remote_context_id_ != 0 && remote_top_level_ != nullptr) {
+      SendNotifyMessageW(remote_top_level_, kWmMacDrvRemoteLayerSize, remote_context_id_, 0);
+      remote_attached_ = false;
+    }
+    remote_context_id_ = 0;
+    remote_top_level_ = nullptr;
+  }
+
   // after the view is made, and before each frame is presented
   void
-  follow(HWND hWindow, WMT::Object view, bool created = false) {
-    if (created)
+  follow(HWND hWindow, WMT::Object view, bool created = false, uint32_t remote_context_id = 0) {
+    if (created) {
       follows_ = view && WMT::SetMetalViewPlacement(view, placement_);
+      remote_context_id_ = remote_context_id;
+      remote_top_level_ =
+          remote_context_id != 0 ? reinterpret_cast<HWND>(static_cast<uintptr_t>(placement_.top_level)) : nullptr; // NOLINT(performance-no-int-to-ptr)
+      remote_attached_ = false;
+      if (remote_context_id_ != 0 && remote_top_level_ != nullptr && IsWindowVisible(hWindow) && !IsIconic(hWindow) &&
+          placement_.width > 0 && placement_.height > 0) {
+        notifyRemotePlacement(remote_top_level_, placement_);
+        remote_attached_ = true;
+      }
+      return;
+    }
     if (!follows_)
       return;
+    if (remote_context_id_ != 0) {
+      if (!IsWindowVisible(hWindow) || IsIconic(hWindow)) {
+        if (remote_attached_ && remote_top_level_ != nullptr) {
+          SendNotifyMessageW(remote_top_level_, kWmMacDrvRemoteLayerSize, remote_context_id_, 0);
+          remote_attached_ = false;
+        }
+        return;
+      }
+      auto now = windowPlacement(hWindow);
+      if (now.width <= 0 || now.height <= 0 || now.top_level == 0)
+        return;
+      if (remote_attached_ && !memcmp(&now, &placement_, sizeof(now)))
+        return;
+      auto *new_top = reinterpret_cast<HWND>(static_cast<uintptr_t>(now.top_level)); // NOLINT(performance-no-int-to-ptr)
+      if (remote_top_level_ != nullptr && remote_top_level_ != new_top && remote_attached_)
+        SendNotifyMessageW(remote_top_level_, kWmMacDrvRemoteLayerSize, remote_context_id_, 0);
+      remote_top_level_ = new_top;
+      placement_ = now;
+      WMT::SetMetalViewPlacement(view, now);
+      notifyRemotePlacement(remote_top_level_, now);
+      remote_attached_ = true;
+      return;
+    }
     if (IsIconic(hWindow))
       return;
     auto now = windowPlacement(hWindow);
@@ -63,7 +142,20 @@ public:
   }
 
 private:
+  void
+  notifyRemotePlacement(HWND top_level, const WMTWindowPlacement &p) const {
+    auto x = static_cast<int16_t>(std::clamp(p.x, -32768, 32767));
+    auto y = static_cast<int16_t>(std::clamp(p.y, -32768, 32767));
+    auto w = static_cast<uint16_t>(std::clamp(p.width, 0, 65535));
+    auto h = static_cast<uint16_t>(std::clamp(p.height, 0, 65535));
+    SendNotifyMessageW(top_level, kWmMacDrvRemoteLayerPos, remote_context_id_, MAKELPARAM(x, y));
+    SendNotifyMessageW(top_level, kWmMacDrvRemoteLayerSize, remote_context_id_, MAKELPARAM(w, h));
+  }
+
   WMTWindowPlacement placement_{};
+  HWND remote_top_level_ = nullptr;
+  uint32_t remote_context_id_ = 0;
+  bool remote_attached_ = false;
   bool follows_ = false;
 };
 

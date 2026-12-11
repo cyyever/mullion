@@ -339,6 +339,14 @@ struct unixcall_create_metal_view_from_hwnd {
   obj_handle_t ret_layer;
 };
 
+struct unixcall_create_remote_metal_view {
+  struct WMTWindowPlacement placement;
+  obj_handle_t device;
+  obj_handle_t ret_view;
+  obj_handle_t ret_layer;
+  uint32_t ret_context_id;
+};
+
 struct unixcall_metal_view_set_placement {
   obj_handle_t view;
   struct WMTWindowPlacement placement;
