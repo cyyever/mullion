@@ -70,3 +70,16 @@ WMTComputeWindowPlacementRect(
     area.y = content_h - (area.y + area.height);
   return area;
 }
+
+static inline struct WMTPlacementRect
+WMTComputeRemoteLayerBounds(struct WMTWindowPlacement placement, double screen_w, double screen_h) {
+  double scale_x = screen_w > 0.0 ? placement.screen_width / screen_w : 1.0;
+  double scale_y = (screen_h > 0.0 && placement.screen_height) ? placement.screen_height / screen_h : scale_x;
+  double scale = fmax(scale_x, scale_y);
+  if (scale <= 0.0)
+    scale = 1.0;
+  double width = placement.width > 0 ? placement.width / scale : 1.0;
+  double height = placement.height > 0 ? placement.height / scale : 1.0;
+  struct WMTPlacementRect area = {.x = 0.0, .y = 0.0, .width = width, .height = height};
+  return area;
+}

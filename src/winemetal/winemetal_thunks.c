@@ -754,6 +754,22 @@ CreateMetalViewFromHWND(
   return params.ret_view;
 }
 
+WINEMETAL_API obj_handle_t
+CreateRemoteMetalView(
+    const struct WMTWindowPlacement *placement, obj_handle_t device, obj_handle_t *layer, uint32_t *context_id
+) {
+  struct unixcall_create_remote_metal_view params;
+  params.placement = *placement;
+  params.device = device;
+  params.ret_layer = NULL_OBJECT_HANDLE;
+  params.ret_view = NULL_OBJECT_HANDLE;
+  params.ret_context_id = 0;
+  UNIX_CALL(WMTUnix_CreateRemoteMetalView, &params);
+  *layer = params.ret_layer;
+  *context_id = params.ret_context_id;
+  return params.ret_view;
+}
+
 WMT_THUNK_VOID(ReleaseMetalView, obj_noret, (obj_handle_t view), view)
 
 WINEMETAL_API bool

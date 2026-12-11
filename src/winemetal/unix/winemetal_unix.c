@@ -2390,12 +2390,15 @@ struct macdrv_functions_t {
 @public
   CAMetalLayer *layer;
   NSView *view;
+  id remote_context;
+  uint32_t remote_context_id;
   macdrv_metal_view macdrv_metal;
   NSWindow *observed_window;
   id occlusion_observer;
   struct WMTOcclusionState occlusion;
   struct WMTWindowPlacement last_placement;
   bool is_macdrv_view;
+  bool is_remote;
   bool has_placement;
 }
 @end
@@ -2403,8 +2406,11 @@ struct macdrv_functions_t {
 @implementation MullionMetalHost
 - (instancetype)init {
   if ((self = [super init])) {
+    remote_context = nil;
+    remote_context_id = 0;
     macdrv_metal = NULL;
     is_macdrv_view = false;
+    is_remote = false;
     has_placement = false;
     WMTOcclusionStateInit(&occlusion);
   }
@@ -2536,7 +2542,7 @@ _CreateMetalViewFromHWND(void *obj) {
       params->ret_view = 0;
     }
     pfn_release_win_data(win_data);
-  } else if (objc_getClass("WineWindow")) {
+  } else if (params->placement.top_level && objc_getClass("WineWindow")) {
     // a Wine whose winemac.drv exports nothing (WineHQ's) still has its Cocoa window in the process. the layer is
     // made here and shown later, by the main thread, which this one must not wait for: it may be waiting on us
     MullionMetalHost *host = [[MullionMetalHost alloc] init];
@@ -2557,6 +2563,78 @@ _CreateMetalViewFromHWND(void *obj) {
   return STATUS_SUCCESS;
 }
 
+static void
+MullionApplyRemotePlacement(MullionMetalHost *host, struct WMTWindowPlacement placement) {
+  CGDirectDisplayID main_display = CGMainDisplayID();
+  double screen_w = (double)CGDisplayPixelsWide(main_display);
+  double screen_h = (double)CGDisplayPixelsHigh(main_display);
+  struct WMTPlacementRect bounds = WMTComputeRemoteLayerBounds(placement, screen_w, screen_h);
+  CGRect rect = CGRectMake(0.0, 0.0, bounds.width, bounds.height);
+  if (!CGRectEqualToRect(host->layer.bounds, rect)) {
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    host->layer.bounds = rect;
+    [CATransaction commit];
+    [CATransaction flush];
+  }
+  host->last_placement = placement;
+  host->has_placement = true;
+}
+
+static NTSTATUS
+_CreateRemoteMetalView(void *obj) {
+  struct unixcall_create_remote_metal_view *params = obj;
+  Class ctx_class = NSClassFromString(@"CAContext");
+  SEL remote_sel = NSSelectorFromString(@"remoteContextWithOptions:");
+  SEL cid_sel = NSSelectorFromString(@"contextId");
+  SEL set_layer_sel = NSSelectorFromString(@"setLayer:");
+  if (!params->placement.top_level || !ctx_class || ![ctx_class respondsToSelector:remote_sel])
+    return STATUS_SUCCESS;
+
+  @autoreleasepool {
+    id ctx = ((id (*)(id, SEL, id))objc_msgSend)(ctx_class, remote_sel, @{});
+    if (!ctx || ![ctx respondsToSelector:cid_sel] || ![ctx respondsToSelector:set_layer_sel])
+      return STATUS_SUCCESS;
+    uint32_t context_id = ((uint32_t (*)(id, SEL))objc_msgSend)(ctx, cid_sel);
+    if (!context_id) {
+      SEL inv_sel = NSSelectorFromString(@"invalidate");
+      if ([ctx respondsToSelector:inv_sel])
+        ((void (*)(id, SEL))objc_msgSend)(ctx, inv_sel);
+      return STATUS_SUCCESS;
+    }
+
+    MullionMetalHost *host = [[MullionMetalHost alloc] init];
+    host->is_remote = true;
+    host->remote_context = [ctx retain];
+    host->remote_context_id = context_id;
+
+    CGDirectDisplayID main_display = CGMainDisplayID();
+    double screen_w = (double)CGDisplayPixelsWide(main_display);
+    double screen_h = (double)CGDisplayPixelsHigh(main_display);
+    struct WMTPlacementRect bounds = WMTComputeRemoteLayerBounds(params->placement, screen_w, screen_h);
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    host->layer = [[CAMetalLayer alloc] init];
+    host->layer.device = (id<MTLDevice>)params->device;
+    host->layer.anchorPoint = CGPointZero;
+    host->layer.position = CGPointZero;
+    host->layer.contentsGravity = kCAGravityResize;
+    host->layer.bounds = CGRectMake(0.0, 0.0, bounds.width, bounds.height);
+    ((void (*)(id, SEL, id))objc_msgSend)(host->remote_context, set_layer_sel, host->layer);
+    [CATransaction commit];
+    [CATransaction flush];
+
+    host->last_placement = params->placement;
+    host->has_placement = true;
+    params->ret_view = (obj_handle_t)host;
+    params->ret_layer = (obj_handle_t)host->layer;
+    params->ret_context_id = context_id;
+  }
+
+  return STATUS_SUCCESS;
+}
+
 // a host's view does not follow its window: whoever presents says where the window is now. winemac.drv's own views
 // follow theirs
 static NTSTATUS
@@ -2568,9 +2646,15 @@ _MetalView_setPlacement(void *obj) {
     return STATUS_SUCCESS;
   struct WMTWindowPlacement placement = params->placement;
   // the release of the host waits in the same queue, behind this
-  dispatch_async(dispatch_get_main_queue(), ^{
-    MullionPlace(host, placement);
-  });
+  if (host->is_remote) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      MullionApplyRemotePlacement(host, placement);
+    });
+  } else {
+    dispatch_async(dispatch_get_main_queue(), ^{
+      MullionPlace(host, placement);
+    });
+  }
   return STATUS_SUCCESS;
 }
 
@@ -2625,7 +2709,17 @@ _ReleaseMetalView(void *obj) {
         host->occlusion_observer = nil;
       }
       host->observed_window = nil;
-      if (!is_macdrv) {
+      if (host->is_remote) {
+        if (host->remote_context) {
+          SEL inv_sel = NSSelectorFromString(@"invalidate");
+          if ([host->remote_context respondsToSelector:inv_sel])
+            ((void (*)(id, SEL))objc_msgSend)(host->remote_context, inv_sel);
+          [host->remote_context release];
+          host->remote_context = nil;
+        }
+        [host->layer release];
+        host->layer = nil;
+      } else if (!is_macdrv) {
         [host->view removeFromSuperview];
         [host->view release];
         [host->layer release];

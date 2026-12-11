@@ -1729,6 +1729,11 @@ CreateMetalViewFromHWND(intptr_t hwnd, const WMTWindowPlacement &placement, Devi
   return {::CreateMetalViewFromHWND(hwnd, &placement, device.handle, &layer.handle)};
 }
 
+inline Object
+CreateRemoteMetalView(const WMTWindowPlacement &placement, Device device, MetalLayer &layer, uint32_t &context_id) {
+  return {::CreateRemoteMetalView(&placement, device.handle, &layer.handle, &context_id)};
+}
+
 inline void
 ReleaseMetalView(Object view) {
   return ::ReleaseMetalView(view.handle);

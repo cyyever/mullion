@@ -77,13 +77,20 @@ public:
     // frames can go to the window through GDI instead, as they do when a window
     // gets no Metal view: slower, and readable from the window. a composition
     // swap chain has no window: its frames stay in its buffers
+    uint32_t remote_context_id = 0;
     if (hWnd &&
-        !Config::getInstance().getOption<bool>("dxgi.presentThroughGDI", false))
-      native_view_ = WMT::CreateMetalViewFromHWND(
-          (intptr_t)hWnd, follower_.placement(hWnd), pDevice->GetMTLDevice(),
-          layer_weak_);
+        !Config::getInstance().getOption<bool>("dxgi.presentThroughGDI", false)) {
+      if (isTopLevelWindowLocal(hWnd))
+        native_view_ = WMT::CreateMetalViewFromHWND(
+            (intptr_t)hWnd, follower_.placement(hWnd), pDevice->GetMTLDevice(),
+            layer_weak_);
+      else if (supportsRemoteMetalLayer(hWnd))
+        native_view_ = WMT::CreateRemoteMetalView(
+            follower_.placement(hWnd), pDevice->GetMTLDevice(), layer_weak_,
+            remote_context_id);
+    }
     if (hWnd)
-      follower_.follow(hWnd, native_view_, true);
+      follower_.follow(hWnd, native_view_, true, remote_context_id);
     if (hWnd && !native_view_)
       WARN("No Metal view for this window; presenting through GDI (slower).");
 
@@ -136,7 +143,9 @@ public:
   ~SwapChain() {
     if (!fullscreen_desc_.Windowed)
       static_cast<MTLDXGIOutput *>(target_.ptr())->SetFullscreen(false);
+    follower_.detachRemote();
     WMT::ReleaseMetalView(native_view_);
+    native_view_ = {};
     if (present_semaphore_) {
       if (diag::profile)
         diag::LatencyClosed(present_semaphore_);

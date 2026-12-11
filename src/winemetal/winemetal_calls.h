@@ -294,7 +294,8 @@
   X(WMTVideoDecoder_new)                                                                                               \
   X(WMTVideoDecoder_destroy)                                                                                           \
   X(WMTVideoDecoder_decode)                                                                                            \
-  X(WMTVideoProcessor_blt)
+  X(WMTVideoProcessor_blt)                                                                                             \
+  X(CreateRemoteMetalView)
 
 #define WMT_UNPAREN(...) __VA_ARGS__
 #define WMT_UNIX_CALL_CODE(name, ...) WMTUnix_##name,

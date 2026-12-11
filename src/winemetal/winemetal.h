@@ -2069,6 +2069,10 @@ WINEMETAL_API obj_handle_t CreateMetalViewFromHWND(
     intptr_t hwnd, const struct WMTWindowPlacement *placement, obj_handle_t device, obj_handle_t *layer
 );
 
+WINEMETAL_API obj_handle_t CreateRemoteMetalView(
+    const struct WMTWindowPlacement *placement, obj_handle_t device, obj_handle_t *layer, uint32_t *context_id
+);
+
 WINEMETAL_API void ReleaseMetalView(obj_handle_t view);
 
 // moves a view to where its window's client area is now. false for a view that follows its window by itself

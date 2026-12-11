@@ -152,6 +152,35 @@ main() {
     );
   }
 
+  // 6. Remote CAContext layer bounds (WebView2 / Chromium GPU subprocess):
+  //    2x Retina (2940x1912 px on 1470x956 pt) -> 2560x1464 child becomes 1280x732 pt at origin (0, 0).
+  {
+    WMTWindowPlacement p{
+        .top_level = 0x40076,
+        .x = 0,
+        .y = 0,
+        .width = 2560,
+        .height = 1464,
+        .top_level_width = 2560,
+        .top_level_height = 1464,
+        .window_width = 2560,
+        .window_height = 1464,
+        .screen_width = 2940,
+        .screen_height = 1912,
+    };
+    check_rect("remote_layer_retina_2x", WMTComputeRemoteLayerBounds(p, 1470, 956), 0, 0, 1280, 732);
+    // Non-Retina 1x display
+    p.screen_width = 1920;
+    p.screen_height = 1080;
+    p.width = 800;
+    p.height = 600;
+    check_rect("remote_layer_1x", WMTComputeRemoteLayerBounds(p, 1920, 1080), 0, 0, 800, 600);
+    // Degenerate zero-size child clamps to 1x1 pt so CAMetalLayer bounds stay valid
+    p.width = 0;
+    p.height = 0;
+    check_rect("remote_layer_zero_clamp", WMTComputeRemoteLayerBounds(p, 1920, 1080), 0, 0, 1, 1);
+  }
+
   if (failures)
     return 1;
   std::puts("window_placement: all cases passed");
