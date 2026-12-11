@@ -279,7 +279,7 @@ public:
     WMTRenderPipelineBlendInfo targets{};
     for (unsigned i = 0; i < formats.size(); i++)
       targets.colors[i].pixel_format = formats[i];
-    variant.blend = blend->SetupMetalPipelineDescriptor(&targets, formats.size(), reflection().PSValidRenderTargets);
+    variant.blend = blend->SetupMetalPipelineDescriptor(&targets, formats.size(), reflection().PixelShader.ValidRenderTargets);
     // the pixel shader makes the coverage where Metal does not (IMTLD3D11BlendState::SetupMetalPipelineDescriptor)
     variant.alpha_to_coverage &= !reflection().PixelShader.HasCoverageOutput && !formats.empty() &&
                                  (IsIntegerFormat(WMTPixelFormat(ORIGINAL_FORMAT(formats[0]))) || variant.blend[0].blend);

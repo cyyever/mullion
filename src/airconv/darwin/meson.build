@@ -9,26 +9,14 @@ else
   llvm_include_path_darwin = include_directories(join_paths(native_llvm_path, 'include'))
 endif
 
-llvm_config_darwin = find_program(join_paths(native_llvm_path, 'bin', 'llvm-config'), required : false)
-if llvm_config_darwin.found()
-  llvm_sys_res = run_command(llvm_config_darwin, '--system-libs', '--link-static', 'bitwriter', 'passes', check : false)
-  if llvm_sys_res.returncode() == 0
-    llvm_sys_libs_darwin = llvm_sys_res.stdout().strip().split()
-  else
-    llvm_sys_libs_darwin = ['-lm', '-lz', '-lcurses', '-lxml2']
-  endif
-else
-  llvm_sys_libs_darwin = ['-lm', '-lz', '-lcurses', '-lxml2']
-endif
+llvm_config_darwin = find_program(join_paths(native_llvm_path, 'bin', 'llvm-config'))
+llvm_sys_libs_darwin = run_command(
+  llvm_config_darwin, '--system-libs', '--link-static', 'bitwriter', 'passes', check : true
+).stdout().strip().split()
 
 llvm_ld_flags_darwin = [
   '-L'+join_paths(native_llvm_path, 'lib'),
 ] + llvm_sys_libs_darwin
-
-if native_llvm_path.startswith('/usr/local/opt') or native_llvm_path.startswith('/opt/homebrew/opt')
-  homebrew_prefix = native_llvm_path.startswith('/opt/homebrew/opt') ? '/opt/homebrew' : '/usr/local'
-  llvm_ld_flags_darwin += [join_paths(homebrew_prefix, 'opt/zstd/lib/libzstd.a')]
-endif
 
 airconv_lib_darwin = static_library('airconv', airconv_src,
   include_directories : [ mullion_include_path, llvm_include_path_darwin ],
