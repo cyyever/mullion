@@ -2261,8 +2261,6 @@ WINEMETAL_API void WMTGetMemoryState(uint64_t *pressure, uint64_t *available);
 WINEMETAL_API bool WMTSetThreadQoS(uint32_t level);
 
 enum WMTMetalVersion : uint32_t {
-  WMTMetal310 = 310,
-  WMTMetal320 = 320,
   WMTMetal400 = 400,
   WMTMetalVersionMax = WMTMetal400,
 };

@@ -2,8 +2,7 @@
 """runs the build's tests in a Wine on the native GPU by default, and prints their results.
 
 the tests are the build's own (meson's intro-tests.json: what tests/*/meson.build declares), run in a Wine the
-build's libraries are installed into. the bridge answers as the GPU it runs on, so the families are the GPU's own
-('native') and 'native-metal3', which keeps Direct3D 12 off Metal 4 (MULLION_D3D12_METAL4=0), as on macOS 15. a test passes when it says so on
+build's libraries are installed into, using the physical GPU's capabilities. A test passes on
 every repeat: one that fails, ends without a result, outlives its time or answers differently on one repeat has failed.
 the run fails on a failure or skip that tests/known.txt does not have, by what the test said, and on a test it lists
 that passes. a pass or skip is kept under the hash of what the test depends on (CACHE), and a test whose hash has one
@@ -186,23 +185,6 @@ def waiting(markers):
     return False
 
 
-def first(asking):
-    """whether no live waiter asked before this run did: the lock goes in the order asked, as lock.sh takes it"""
-    # made again if taken away, at the back; opening it keeps an existing one's time
-    asking.open("a").close()
-    mine = asking.stat().st_mtime_ns, int(asking.name)
-    for marker in asking.parent.glob("*"):
-        try:
-            if (marker.stat().st_mtime_ns, int(marker.name)) < mine:
-                os.kill(int(marker.name), 0)
-                return False
-        except PermissionError:
-            return False
-        except (ProcessLookupError, ValueError, FileNotFoundError):
-            pass
-    return True
-
-
 # the tests of this run that hold the machine's lock (--jobs), and whether and since when this run has it: kept from
 # test to test for a SLICE while another job waits, and for as long as none does
 HOLDERS = threading.Condition()
@@ -272,7 +254,7 @@ def alone():
                 # the guard is never removed: publication and takeover must lock the same inode, including shell users
                 with open(lock + ".guard", "a") as guard:
                     fcntl.flock(guard, fcntl.LOCK_EX)
-                    if urgent or (not waiting(lock + ".urgent") and first(asking)):
+                    if urgent or not waiting(lock + ".urgent"):
                         try:
                             os.mkdir(lock)
                             Path(lock, "pid").write_text(str(os.getpid()))
@@ -756,11 +738,8 @@ def session(args):
 
 
 def as_family(base, family):
-    """the environment of a family as --family names one"""
-    env = dict(base)
-    if family.endswith("-metal3"):
-        env["MULLION_D3D12_METAL4"] = "0"
-    return env
+    """Tests run with the physical GPU's capabilities."""
+    return dict(base)
 
 
 def environment(args):
@@ -776,6 +755,7 @@ def environment(args):
         base.pop("NSZombieEnabled", None)
     else:
         base.update(ZOMBIES)
+    base.pop("MULLION_GPU_FAMILY", None)
     base.pop("MULLION_D3D12_METAL4", None)
     # the build's libraries in place of the Wine's own, Microsoft's shader compiler the prefix has (a test whose
     # compiler the prefix lacks is not run: own), and no installer or debugger that asks in a dialog
@@ -855,14 +835,13 @@ def known(path=None):
 
 def options(parser):
     """what says which of the build's tests run, and how"""
-    # Metal 4 needs macOS 26; macOS 15 runs the M1 to M4 families on Metal 3
-    parser.add_argument("--family", default="native",
-                        help="'native' for the GPU's own, 'native-metal3' for Direct3D 12 without Metal 4 "
-                             "(default: %(default)s)")
+    parser.add_argument("--family", choices=["native"], default="native",
+                        help="run using the physical GPU (default: %(default)s)")
     parser.add_argument("--repeat", type=int, default=1, help="how many times each test runs, giving the same answer each time")
     parser.add_argument("--fresh", action="store_true", help="run tests whose pass or skip is kept from an earlier run too")
     parser.add_argument("--jobs", type=int, default=1,
                         help="how many tests run at once; one that fails beside others runs again alone")
+    parser.add_argument("--late", type=int, help="delay each Metal command buffer's commit by this many milliseconds")
     parser.add_argument("--suite", action="append", default=[], help="only tests of this suite (may repeat)")
     parser.add_argument("--exact", action="store_true", help="match whole test names instead of prefixes")
     parser.add_argument("--known", type=Path, help="the failures and skips to compare with (default: %s, %s with --validate)" % (KNOWN.name, KNOWN_VALIDATED.name))
@@ -901,14 +880,14 @@ def chosen(args):
 
 def own(args, tests, builds, binary, base):
     """runs the build's tests as each family; how many results tests/known.txt does not hold"""
+    if args.late is not None and args.late < 0:
+        sys.exit("--late must be nonnegative milliseconds")
     logs = builds[0] / "meson-logs" / ("benchmarks" if getattr(args, "benchmark", False) else "tests")
     logs.mkdir(parents=True, exist_ok=True)
     # a test's flight records (WMTFlightDump) go with its logs, not where a game's go (~/Library/Logs/Mullion)
     base = dict(base)
     base.setdefault("MULLION_DIAG_PATH", str(logs))
     families = args.family.split(",")
-    if unknown := [f for f in families if f not in ("native", "native-metal3")]:
-        sys.exit(f"no family {','.join(unknown)}: the bridge answers as the GPU it runs on (native, native-metal3)")
     verdicts, said_by = {}, {}
     printing = threading.Lock()
     # a test program of an architecture the Wine does not run is not run, and said so: a run without a Wine that can
@@ -945,6 +924,10 @@ def own(args, tests, builds, binary, base):
         native = not test["cmd"][0].endswith(".exe")
         command = test["cmd"] if native else [binary] + test["cmd"]
         test_env = dict(env, **test["env"])
+        if args.late is not None:
+            test_env["MULLION_TEST_LATE"] = str(args.late)
+        late = test_env.get("MULLION_TEST_LATE")
+        mode = f".late{late}" if late is not None else ""
         where = kept(test, test_env, pe, unix, Path(base["WINEPREFIX"]), wine, beyond) if keeping and not native else None
         if where and not again and not getattr(args, "fresh", False) and where.is_file():
             verdict, said = json.loads(where.read_text())
@@ -957,7 +940,7 @@ def own(args, tests, builds, binary, base):
             return
         seconds, answers = 0.0, {}
         for attempt in range(args.repeat):
-            log = logs / f"{test['name']}.{family}{'.alone' if again else ''}.{attempt}.txt"
+            log = logs / f"{test['name']}.{family}{mode}{'.alone' if again else ''}.{attempt}.txt"
             verdict, said, taken = run(command, test_env, test["timeout"], log, test.get("workdir") if native else None, native)
             seconds += taken
             answers.setdefault((verdict, signature(said, log)), said)
@@ -974,7 +957,7 @@ def own(args, tests, builds, binary, base):
             partial.write_text(json.dumps([verdict, said_by[test["name"], family]]))
             partial.replace(where)
         lines =[f"{family:>6}  {verdict:7}  {test['name']:32} {seconds:6.1f} s  "
-                 f"{'alone ' if again else ''}{said}"]
+                 f"{'alone ' if again else ''}{f'late={late}ms ' if late is not None else ''}{said}"]
         if verdict == "failed":
             lines += [f"{'':17}{line}" for line in explain(log.read_text(errors="replace").splitlines()) + [f"log: {log}"]]
         with printing:

@@ -1025,10 +1025,9 @@ public:
 
   bool
   UsesMetal4() {
-    static const bool enabled = env::getEnvVar("MULLION_D3D12_METAL4") != "0";
     // Metal 4 encoders refuse acceleration structure work on GPUs that emulate ray tracing in software (Apple7 and
     // Apple8): the builds do nothing and every ray misses, while the device still reports ray tracing tier 1.1
-    return enabled && GetMTLDevice().supportsFamily(WMTGPUFamilyMetal4) &&
+    return GetMTLDevice().supportsFamily(WMTGPUFamilyMetal4) &&
            GetMTLDevice().supportsFamily(WMTGPUFamilyApple9);
   }
 
