@@ -701,6 +701,9 @@ inline Reference<DispatchData> MakeDispatchData(void *native_ptr, uint64_t lengt
 inline Object CreateMetalViewFromHWND(intptr_t hwnd, const WMTWindowPlacement &placement, Device device, MetalLayer &layer) {
   return {::CreateMetalViewFromHWND(hwnd, &placement, device.handle, &layer.handle)};
 }
+inline Object CreateRemoteMetalView(const WMTWindowPlacement &placement, Device device, MetalLayer &layer, uint32_t &context_id) {
+  return {::CreateRemoteMetalView(&placement, device.handle, &layer.handle, &context_id)};
+}
 inline void ReleaseMetalView(Object view) { ::ReleaseMetalView(view.handle); }
 inline bool SetMetalViewPlacement(Object view, const WMTWindowPlacement &placement) {
   return ::MetalView_setPlacement(view.handle, &placement);

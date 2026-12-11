@@ -187,11 +187,14 @@ struct macdrv_functions_t {
 @public
   CAMetalLayer *layer;
   NSView *view;
+  id remote_context;
+  uint32_t remote_context_id;
   macdrv_metal_view macdrv_metal;
   NSWindow *observed_window;
   _Atomic(CGDirectDisplayID) display_id;
   struct WMTOcclusionState occlusion;
   struct WMTWindowPlacement last_placement;
+  bool is_remote;
   bool has_placement;
 }
 @end
@@ -202,6 +205,9 @@ static void MullionUpdateOcclusion(MullionMetalHost *host, NSWindow *window);
 - (instancetype)init {
   if ((self = [super init])) {
     atomic_init(&display_id, 0);
+    remote_context = nil;
+    remote_context_id = 0;
+    is_remote = false;
     has_placement = false;
     WMTOcclusionStateInit(&occlusion);
   }
@@ -336,6 +342,8 @@ unix_CreateMetalViewFromHWND(
   if (pfn_get_win_data && pfn_release_win_data && pfn_macdrv_view_create_metal_view &&
       pfn_macdrv_view_get_metal_layer) {
     struct macdrv_win_data *win_data = pfn_get_win_data((HWND)hwnd);
+    if (!win_data)
+      return NULL_OBJECT_HANDLE;
     macdrv_metal_view view =
         pfn_macdrv_view_create_metal_view(win_data->client_cocoa_view, (macdrv_metal_device)device);
     if (view) {
@@ -346,7 +354,7 @@ unix_CreateMetalViewFromHWND(
       [host followDriverView];
     }
     pfn_release_win_data(win_data);
-  } else if (objc_getClass("WineWindow")) {
+  } else if (placement_in->top_level && objc_getClass("WineWindow")) {
     // a Wine whose winemac.drv exports nothing (WineHQ's) still has its Cocoa window in the process. the layer is
     // made here and shown later, by the main thread, which this one must not wait for: it may be waiting on us
     MullionMetalHost *host = [[MullionMetalHost alloc] init];
@@ -367,6 +375,79 @@ unix_CreateMetalViewFromHWND(
   return ret;
 }
 
+static void
+MullionApplyRemotePlacement(MullionMetalHost *host, struct WMTWindowPlacement placement) {
+  CGDirectDisplayID main_display = CGMainDisplayID();
+  double screen_w = (double)CGDisplayPixelsWide(main_display);
+  double screen_h = (double)CGDisplayPixelsHigh(main_display);
+  struct WMTPlacementRect bounds = WMTComputeRemoteLayerBounds(placement, screen_w, screen_h);
+  CGRect rect = CGRectMake(0.0, 0.0, bounds.width, bounds.height);
+  if (!CGRectEqualToRect(host->layer.bounds, rect)) {
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    host->layer.bounds = rect;
+    [CATransaction commit];
+    [CATransaction flush];
+  }
+  host->last_placement = placement;
+  host->has_placement = true;
+}
+
+obj_handle_t
+unix_CreateRemoteMetalView(
+    const struct WMTWindowPlacement *placement, obj_handle_t device, obj_handle_t *layer, uint32_t *out_context_id
+) {
+  *layer = NULL_OBJECT_HANDLE;
+  *out_context_id = 0;
+  Class ctx_class = NSClassFromString(@"CAContext");
+  SEL remote_sel = NSSelectorFromString(@"remoteContextWithOptions:");
+  SEL cid_sel = NSSelectorFromString(@"contextId");
+  SEL set_layer_sel = NSSelectorFromString(@"setLayer:");
+  if (!placement->top_level || !ctx_class || ![ctx_class respondsToSelector:remote_sel])
+    return NULL_OBJECT_HANDLE;
+
+  @autoreleasepool {
+    id ctx = ((id (*)(id, SEL, id))objc_msgSend)(ctx_class, remote_sel, @{});
+    if (!ctx || ![ctx respondsToSelector:cid_sel] || ![ctx respondsToSelector:set_layer_sel])
+      return NULL_OBJECT_HANDLE;
+    uint32_t context_id = ((uint32_t (*)(id, SEL))objc_msgSend)(ctx, cid_sel);
+    if (!context_id) {
+      SEL inv_sel = NSSelectorFromString(@"invalidate");
+      if ([ctx respondsToSelector:inv_sel])
+        ((void (*)(id, SEL))objc_msgSend)(ctx, inv_sel);
+      return NULL_OBJECT_HANDLE;
+    }
+
+    MullionMetalHost *host = [[MullionMetalHost alloc] init];
+    host->is_remote = true;
+    host->remote_context = [ctx retain];
+    host->remote_context_id = context_id;
+
+    CGDirectDisplayID main_display = CGMainDisplayID();
+    double screen_w = (double)CGDisplayPixelsWide(main_display);
+    double screen_h = (double)CGDisplayPixelsHigh(main_display);
+    struct WMTPlacementRect bounds = WMTComputeRemoteLayerBounds(*placement, screen_w, screen_h);
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    host->layer = [[CAMetalLayer alloc] init];
+    host->layer.device = (id<MTLDevice>)device;
+    host->layer.anchorPoint = CGPointZero;
+    host->layer.position = CGPointZero;
+    host->layer.contentsGravity = kCAGravityResize;
+    host->layer.bounds = CGRectMake(0.0, 0.0, bounds.width, bounds.height);
+    ((void (*)(id, SEL, id))objc_msgSend)(host->remote_context, set_layer_sel, host->layer);
+    [CATransaction commit];
+    [CATransaction flush];
+
+    host->last_placement = *placement;
+    host->has_placement = true;
+    *layer = (obj_handle_t)host->layer;
+    *out_context_id = context_id;
+    return (obj_handle_t)host;
+  }
+}
+
 // a host's view does not follow its window: whoever presents says where the window is now. winemac.drv's own views
 // follow theirs
 bool
@@ -378,7 +459,10 @@ unix_MetalView_setPlacement(obj_handle_t view, const struct WMTWindowPlacement *
   struct WMTWindowPlacement placement = *placement_in;
   // the release of the host waits in the same queue, behind this
   dispatch_async(dispatch_get_main_queue(), ^{
-    MullionPlace(host, placement);
+    if (host->is_remote)
+      MullionApplyRemotePlacement(host, placement);
+    else
+      MullionPlace(host, placement);
   });
   return true;
 }
@@ -422,8 +506,15 @@ unix_ReleaseMetalView(obj_handle_t view) {
     dispatch_async(dispatch_get_main_queue(), ^{
       [host observeWindow:nil];
       host->macdrv_metal = NULL;
-      [host->view removeFromSuperview];
-      [host->view release];
+      if (host->remote_context) {
+        SEL invalidate = NSSelectorFromString(@"invalidate");
+        if ([host->remote_context respondsToSelector:invalidate])
+          ((void (*)(id, SEL))objc_msgSend)(host->remote_context, invalidate);
+        [host->remote_context release];
+      } else {
+        [host->view removeFromSuperview];
+        [host->view release];
+      }
       [host->layer release];
       [host release];
     });

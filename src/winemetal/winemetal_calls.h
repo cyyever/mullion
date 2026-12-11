@@ -350,7 +350,8 @@
   X(WMTVideoDecoder_new) \
   X(WMTVideoDecoder_destroy) \
   X(WMTVideoDecoder_decode) \
-  X(WMTVideoProcessor_blt)
+  X(WMTVideoProcessor_blt) \
+  R(CreateRemoteMetalView, obj_handle_t, (MB_PTR(const struct WMTWindowPlacement *, placement), MB_VAL(obj_handle_t, device), MB_PTR(obj_handle_t *, layer), MB_PTR(uint32_t *, context_id)))
 
 #define WMT_UNPAREN(...) __VA_ARGS__
 #define WMT_COMMA() ,
