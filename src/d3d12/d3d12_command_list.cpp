@@ -139,6 +139,14 @@ class MTLD3D12GraphicsCommandListImpl : public MTLD3D12DeviceChild<MTLD3D12Graph
   D3D12_COMMAND_LIST_TYPE type_;
   HRESULT recording_error_ = S_OK;
   bool in_render_pass_ = false;
+  bool
+  RejectInRenderPass() {
+    if (!in_render_pass_)
+      return false;
+    if (SUCCEEDED(recording_error_))
+      recording_error_ = E_FAIL;
+    return true;
+  }
   // the resolves the render pass runs when it ends
   std::vector<std::pair<D3D12_RENDER_PASS_ENDING_ACCESS_RESOLVE_PARAMETERS, D3D12_RENDER_PASS_ENDING_ACCESS_RESOLVE_SUBRESOURCE_PARAMETERS>>
       pass_resolves_;
@@ -1044,11 +1052,8 @@ public:
   Close() override {
     if (encoder_count < std::numeric_limits<size_t>::max())
       return FAIL(E_FAIL);
-    if (in_render_pass_) {
+    if (RejectInRenderPass())
       in_render_pass_ = false;
-      if (SUCCEEDED(recording_error_))
-        recording_error_ = E_FAIL;
-    }
     WriteMarkers();
     SumOcclusion();
     SumStatistics();
@@ -5634,6 +5639,10 @@ public:
         recording_error_ = E_INVALIDARG;
       return;
     }
+    struct EnterRenderPass {
+      bool &active;
+      ~EnterRenderPass() { active = true; }
+    } enter{in_render_pass_};
     D3D12_CPU_DESCRIPTOR_HANDLE targets[D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT];
     UINT target_count = 0;
     pass_resolves_.clear();
@@ -5737,7 +5746,6 @@ public:
     }
     for (auto texture : begin_discards)
       DiscardTexture(texture);
-    in_render_pass_ = true;
   }
 
   void STDMETHODCALLTYPE
