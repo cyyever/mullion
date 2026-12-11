@@ -2113,7 +2113,7 @@ public:
         if (ppSOTargets)
           state_.StreamOutput.Targets[i].Buffer->QueryInterface(riid, &ppSOTargets[i]);
         if (pOffsets)
-          pOffsets[i] = state_.StreamOutput.Targets[i].Offset;
+          pOffsets[i] = ~0u;
       } else {
         if (ppSOTargets)
           ppSOTargets[i] = nullptr;
