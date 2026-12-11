@@ -139,7 +139,7 @@ public:
   MTLDXGIOutputImpl(IMTLDXGIAdapter *adapter, HMONITOR monitor, DxgiOptions &options)
       : adapter_(adapter), monitor_(monitor), options_(options), monitor_state_(MonitorState(monitor)) {}
 
-  ~MTLDXGIOutputImpl() = default;
+  ~MTLDXGIOutputImpl() override = default;
 
   const MullionGammaRamp *
   STDMETHODCALLTYPE

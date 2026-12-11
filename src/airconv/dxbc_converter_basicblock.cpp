@@ -426,7 +426,7 @@ llvm::Expected<llvm::BasicBlock *> convert_basicblocks(
     block_to_visit.pop_back();
     if (visited.contains(current)) continue;
     auto inserted = visited.insert({current, llvm::BasicBlock::Create(context, current->debug_name, function)});
-    visit_order.push_back(*inserted.first);
+    visit_order.emplace_back(*inserted.first);
     std::visit(
       patterns{
         [](BasicBlockUndefined) {

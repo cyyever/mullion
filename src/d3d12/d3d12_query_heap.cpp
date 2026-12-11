@@ -65,7 +65,7 @@ class MTLD3D12QueryHeapImpl : public MTLD3D12Pageable<MTLD3D12QueryHeap> {
 public:
   MTLD3D12QueryHeapImpl(MTLD3D12Device *pDevice) : MTLD3D12Pageable<MTLD3D12QueryHeap>(pDevice) {}
 
-  ~MTLD3D12QueryHeapImpl() {
+  ~MTLD3D12QueryHeapImpl() override {
     // a queue may still have the raw handles in a submission waiting on a fence
     if (statistics && !statistics->pages.empty())
       OutlastCommandQueues(this->device_, statistics);
