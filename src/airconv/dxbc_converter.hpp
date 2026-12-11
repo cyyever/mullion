@@ -135,6 +135,7 @@ using dxbc::Swizzle;
 using dxbc::swizzle_identity;
 
 struct context;
+llvm::Type *GetPointedType(llvm::Value *pointer);
 // code a function makes at its entry or for a mesh output, gathered while its signature is read and made once its body
 // is
 using IREffect = std::function<void(context)>;

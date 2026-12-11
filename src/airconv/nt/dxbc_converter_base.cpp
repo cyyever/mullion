@@ -38,6 +38,8 @@
 
 namespace mullion::dxbc {
 
+using llvm::air::AirAttribute;
+
 llvm::Value *
 Converter::LoadOperandIndex(const IndexByTempComponent &SrcOpIndex) {
   auto Comp = SrcOpIndex.component;
@@ -2761,7 +2763,7 @@ Converter::SampleImplicit(
   auto &Context = air.getContext();
   auto QuadAll = air.getModule()->getOrInsertFunction(
       "air.quad_all", FunctionType::get(ir.getInt1Ty(), {ir.getInt1Ty()}, false),
-      air.AirAttributes({{~0U, Attribute::Convergent}})
+      air.AirAttributes({{~0U, AirAttribute::Convergent}})
   );
   // the whole quad reads Metal's own LOD where `Fits` holds for all its lanes, as the derivatives an implicit sample
   // takes are its quad's and a lane's sampler need not be its quad's others' (NonUniformResourceIndex), and what
@@ -2883,7 +2885,7 @@ Converter::MinMaxFilter(
   Value *Taken = Reduces;
   if (Derivatives) {
     auto Any =
-        air.AirCall("air.quad_any", ir.getInt1Ty(), {Reduces}, air.AirAttributes({{~0U, Attribute::Convergent}}));
+        air.AirCall("air.quad_any", ir.getInt1Ty(), {Reduces}, air.AirAttributes({{~0U, AirAttribute::Convergent}}));
     Any->setDoesNotAccessMemory();
     Taken = Any;
   }
@@ -4128,7 +4130,7 @@ llvm::Value *
 Converter::MaskedSumOfAbsDiff(llvm::Value *Ref, llvm::Value *Src, llvm::Value *Accum) {
   using namespace llvm;
 
-  auto Attrs = air.AirAttributes({{~0U, Attribute::ReadNone}});
+  auto Attrs = air.AirAttributes({{~0U, AirAttribute::ReadNone}});
 
   SmallVector<Value *> Ops;
 
@@ -4160,8 +4162,8 @@ Converter::HullGenerateWorkload(
   using namespace llvm;
 
   // with groups the workloads are read back too (a workload's edges shared with the one before it)
-  auto Attrs = GroupLimit ? air.AirAttributes({{5, Attribute::WriteOnly}})
-                          : air.AirAttributes({{3, Attribute::WriteOnly}, {5, Attribute::WriteOnly}});
+  auto Attrs = GroupLimit ? air.AirAttributes({{5, AirAttribute::WriteOnly}})
+                          : air.AirAttributes({{3, AirAttribute::WriteOnly}, {5, AirAttribute::WriteOnly}});
 
   SmallVector<Value *> Ops{
       PatchIndex,
@@ -4182,7 +4184,7 @@ llvm::Value *
 Converter::DomainGetPatchIndex(llvm::Value *WorkloadIndex, llvm::Value *DataPtr) {
   using namespace llvm;
 
-  auto Attrs = air.AirAttributes({{2, Attribute::ReadOnly}, {2, Attribute::NoCapture}, {~0U, Attribute::ReadOnly}});
+  auto Attrs = air.AirAttributes({{2, AirAttribute::ReadOnly}, {2, AirAttribute::NoCapture}, {~0U, AirAttribute::ReadOnly}});
 
   SmallVector<Value *> Ops;
 
@@ -4207,7 +4209,7 @@ std::tuple<llvm::Value *, llvm::Value *, llvm::Value *>
 Converter::DomainGetLocation(llvm::Value *WorkloadIndex, llvm::Value *ThreadIndex, llvm::Value *DataPtr) {
   using namespace llvm;
 
-  auto Attrs = air.AirAttributes({{3, Attribute::ReadOnly}, {3, Attribute::NoCapture}, {~0U, Attribute::ReadOnly}});
+  auto Attrs = air.AirAttributes({{3, AirAttribute::ReadOnly}, {3, AirAttribute::NoCapture}, {~0U, AirAttribute::ReadOnly}});
 
   SmallVector<Value *> Ops;
 
@@ -4231,7 +4233,7 @@ Converter::DomainGetGroupLayout(
 ) {
   using namespace llvm;
 
-  auto Attrs = air.AirAttributes({{4, Attribute::ReadOnly}, {4, Attribute::NoCapture}, {~0U, Attribute::ReadOnly}});
+  auto Attrs = air.AirAttributes({{4, AirAttribute::ReadOnly}, {4, AirAttribute::NoCapture}, {~0U, AirAttribute::ReadOnly}});
   SmallVector<Value *> Ops{
       First, End, Lane, DataPtr, Templates ? Templates : llvm::Constant::getNullValue(ir.getInt32Ty()->getPointerTo(1))
   };
@@ -4245,7 +4247,7 @@ Converter::DomainGetGroupLocation(
 ) {
   using namespace llvm;
 
-  auto Attrs = air.AirAttributes({{5, Attribute::ReadOnly}, {5, Attribute::NoCapture}, {~0U, Attribute::ReadOnly}});
+  auto Attrs = air.AirAttributes({{5, AirAttribute::ReadOnly}, {5, AirAttribute::NoCapture}, {~0U, AirAttribute::ReadOnly}});
   SmallVector<Value *> Ops{
       First, End, ThreadIndex, Layout, DataPtr,
       Templates ? Templates : llvm::Constant::getNullValue(ir.getInt32Ty()->getPointerTo(1))
@@ -4267,7 +4269,7 @@ Converter::DomainGenerateGroup(
 ) {
   using namespace llvm;
 
-  auto Attrs = air.AirAttributes({{3, Attribute::ReadOnly}, {3, Attribute::NoCapture}, {5, Attribute::NoCapture}});
+  auto Attrs = air.AirAttributes({{3, AirAttribute::ReadOnly}, {3, AirAttribute::NoCapture}, {5, AirAttribute::NoCapture}});
   auto TyBehind = ir.getInt32Ty()->getPointerTo(3);
   SmallVector<Value *> Ops{
       First, End, DataPtr, air.getMeshHandle(), Behind ? Behind : llvm::Constant::getNullValue(TyBehind), Lane,
@@ -4288,7 +4290,7 @@ Converter::DomainGetPrimitiveLocation(
 ) {
   using namespace llvm;
 
-  auto Attrs = air.AirAttributes({{6, Attribute::ReadOnly}, {6, Attribute::NoCapture}, {~0U, Attribute::ReadOnly}});
+  auto Attrs = air.AirAttributes({{6, AirAttribute::ReadOnly}, {6, AirAttribute::NoCapture}, {~0U, AirAttribute::ReadOnly}});
 
   uint32_t Vertices = Primitive == TessellatorOutputPrimitive::point ? 1
                       : Primitive == TessellatorOutputPrimitive::line ? 2
@@ -4317,7 +4319,7 @@ Converter::DomainGetPieceLocation(
 ) {
   using namespace llvm;
 
-  auto Attrs = air.AirAttributes({{6, Attribute::ReadOnly}, {6, Attribute::NoCapture}, {~0U, Attribute::ReadOnly}});
+  auto Attrs = air.AirAttributes({{6, AirAttribute::ReadOnly}, {6, AirAttribute::NoCapture}, {~0U, AirAttribute::ReadOnly}});
   SmallVector<Value *> Ops{
       WorkloadIndex, First, ThreadIndex, air.getInt(Count), air.getInt(PrimitiveVertices(Primitive)),
       air.getInt(Primitive == TessellatorOutputPrimitive::triangle_ccw), DataPtr
@@ -4339,7 +4341,7 @@ Converter::DomainGeneratePiece(
 ) {
   using namespace llvm;
 
-  auto Attrs = air.AirAttributes({{4, Attribute::ReadOnly}, {4, Attribute::NoCapture}, {6, Attribute::NoCapture}});
+  auto Attrs = air.AirAttributes({{4, AirAttribute::ReadOnly}, {4, AirAttribute::NoCapture}, {6, AirAttribute::NoCapture}});
   auto TyBehind = ir.getInt32Ty()->getPointerTo(3);
   SmallVector<Value *> Ops{
       WorkloadIndex, First, air.getInt(Count), air.getInt(PrimitiveVertices(Primitive)), DataPtr, air.getMeshHandle(),
@@ -4354,7 +4356,7 @@ Converter::DomainGeneratePrimitives(
 ) {
   using namespace llvm;
 
-  auto Attrs = air.AirAttributes({{2, Attribute::ReadOnly}, {2, Attribute::NoCapture}, {3, Attribute::NoCapture}});
+  auto Attrs = air.AirAttributes({{2, AirAttribute::ReadOnly}, {2, AirAttribute::NoCapture}, {3, AirAttribute::NoCapture}});
 
   SmallVector<Value *> Ops;
 

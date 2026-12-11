@@ -7,8 +7,23 @@
 #include "llvm/IR/Constants.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/IRBuilder.h"
+#include <string_view>
 
 namespace llvm::air {
+
+// AIR's memory/capture semantics, independent of LLVM's attribute encoding.
+enum class AirAttribute {
+  NoCapture,
+  ArgMemOnly,
+  InaccessibleMemOnly,
+  ReadNone,
+  ReadOnly,
+  WriteOnly,
+  Convergent,
+  MustProgress,
+  NoFree,
+  NoSync,
+};
 
 // a function that reads and writes no memory: ReadNone up to LLVM 15, memory(none) after, whose verifier rejects
 // ReadNone on a function
@@ -535,7 +550,7 @@ public:
   };
 
   Type *
-  getOrCreateStructType(const StringRef &Name) {
+  getOrCreateStructType(std::string_view Name) {
     StructType *Ty = StructType::getTypeByName(getContext(), Name);
     if (Ty)
       return Ty;
@@ -675,15 +690,60 @@ public:
   // attributes by argument index (~0U: the function's own), beside nounwind and willreturn, which every AIR
   // function has
   AttributeList
-  AirAttributes(std::initializer_list<std::pair<unsigned, Attribute::AttrKind>> Kinds) {
+  AirAttributes(std::initializer_list<std::pair<unsigned, AirAttribute>> Kinds) {
     auto &Context = getContext();
     SmallVector<std::pair<unsigned, Attribute>> Attrs;
-    for (auto [Index, Kind] : Kinds)
-      Attrs.emplace_back(
-          Index,
-          Index == ~0U && Kind == Attribute::ReadNone ? ReadNoneAttribute(Context) : Attribute::get(Context, Kind)
-      );
+    auto Memory = MemoryEffects::unknown();
+    bool HasMemory = false;
+    for (auto [Index, Kind] : Kinds) {
+      auto Add = [&](Attribute::AttrKind Attr) { Attrs.emplace_back(Index, Attribute::get(Context, Attr)); };
+      auto RestrictMemory = [&](MemoryEffects Effect) {
+        assert(Index == ~0U);
+        Memory &= Effect;
+        HasMemory = true;
+      };
+      switch (Kind) {
+      case AirAttribute::NoCapture:
+        Attrs.emplace_back(Index, Attribute::getWithCaptureInfo(Context, CaptureInfo::none()));
+        break;
+      case AirAttribute::ArgMemOnly:
+        RestrictMemory(MemoryEffects::argMemOnly());
+        break;
+      case AirAttribute::InaccessibleMemOnly:
+        RestrictMemory(MemoryEffects::inaccessibleMemOnly());
+        break;
+      case AirAttribute::ReadNone:
+        RestrictMemory(MemoryEffects::none());
+        break;
+      case AirAttribute::ReadOnly:
+        if (Index == ~0U)
+          RestrictMemory(MemoryEffects::readOnly());
+        else
+          Add(Attribute::ReadOnly);
+        break;
+      case AirAttribute::WriteOnly:
+        if (Index == ~0U)
+          RestrictMemory(MemoryEffects::writeOnly());
+        else
+          Add(Attribute::WriteOnly);
+        break;
+      case AirAttribute::Convergent:
+        Add(Attribute::Convergent);
+        break;
+      case AirAttribute::MustProgress:
+        Add(Attribute::MustProgress);
+        break;
+      case AirAttribute::NoFree:
+        Add(Attribute::NoFree);
+        break;
+      case AirAttribute::NoSync:
+        Add(Attribute::NoSync);
+        break;
+      }
+    }
     // in index order: the function's own (~0U) last
+    if (HasMemory)
+      Attrs.emplace_back(~0U, Attribute::getWithMemoryEffects(Context, Memory));
     Attrs.emplace_back(~0U, Attribute::get(Context, Attribute::NoUnwind));
     Attrs.emplace_back(~0U, Attribute::get(Context, Attribute::WillReturn));
     return AttributeList::get(Context, Attrs);
