@@ -62,6 +62,9 @@ airconv_host_lib = shared_library('airconv_host', link_whole : [airconv_lib_darw
 airconv_host_dep = declare_dependency(link_with : airconv_host_lib,
                                       include_directories : [mullion_include_path, mullion_native_include_path,
                                                              include_directories('../../src/airconv')])
+# Tests that directly call LLVM APIs cannot rely on libairconv_host.dylib re-exporting static LLVM symbols.
+airconv_host_llvm_dep = declare_dependency(dependencies : [airconv_dep_darwin],
+                                           include_directories : [llvm_include_path_darwin, mullion_native_include_path])
 test('host_ray_dispatchers',
      executable('host_ray_dispatchers', 'ray_dispatchers.cpp', dependencies : airconv_host_dep,
                 cpp_args : ['-w'], native : true),
@@ -75,20 +78,17 @@ executable('bench_shader_init', 'bench_shader_init.cpp', include_directories : l
            dependencies : airconv_dep_darwin, native : true, build_by_default : false)
 test('host_pixel_input_declarations',
      executable('host_pixel_input_declarations', 'pixel_input_declarations.cpp',
-                include_directories : llvm_include_path_darwin,
-                dependencies : airconv_host_dep,
+                dependencies : airconv_host_llvm_dep,
                 cpp_args : ['-w'], native : true),
      suite : 'host', timeout : 120)
 test('host_geometry_payload',
      executable('host_geometry_payload', 'geometry_payload.cpp',
-                include_directories : llvm_include_path_darwin,
-                dependencies : airconv_host_dep,
+                dependencies : airconv_host_llvm_dep,
                 cpp_args : ['-w'], native : true),
      suite : 'host', timeout : 120)
 test('host_geometry_packing',
      executable('host_geometry_packing', 'geometry_packing.cpp',
-                include_directories : llvm_include_path_darwin,
-                dependencies : airconv_host_dep,
+                dependencies : airconv_host_llvm_dep,
                 cpp_args : ['-w'], native : true),
      suite : 'host', timeout : 120)
 test('host_dxil_header',
@@ -97,13 +97,12 @@ test('host_dxil_header',
      suite : 'host', timeout : 120)
 test('host_position_invariance',
      executable('host_position_invariance', 'position_invariance.cpp',
-                include_directories : llvm_include_path_darwin,
-                dependencies : airconv_host_dep,
+                dependencies : airconv_host_llvm_dep,
                 cpp_args : ['-w'], native : true),
      suite : 'host', timeout : 120)
 test('host_metallib_header',
-     executable('host_metallib_header', 'metallib_header.cpp', include_directories : llvm_include_path_darwin,
-                dependencies : airconv_host_dep,
+     executable('host_metallib_header', 'metallib_header.cpp',
+                dependencies : airconv_host_llvm_dep,
                 cpp_args : ['-w'], native : true),
      suite : 'host', timeout : 120)
 # which DXIL operations shaders use, for tests/coverage.py; it reads DXIL with the LLVM the converter is built with

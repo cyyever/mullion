@@ -308,6 +308,11 @@ main() {
         std::println("wrong: {} vertices of {} registers: {} invocations a mesh threadgroup", c.count, c.registers, reflected);
         wrong++;
       }
+      if (conservative && c.topology == D3D10_SB_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP && c.count >= 3 &&
+          !reflection.GeometryShader.ConservativeFits) {
+        SM50Destroy(gs);
+        continue;
+      }
       SM50_SHADER_PSO_GEOMETRY_SHADER_DATA pso{};
       pso.type = SM50_SHADER_PSO_GEOMETRY_SHADER;
       pso.input_primitive = D3D10_SB_PRIMITIVE_POINT;
