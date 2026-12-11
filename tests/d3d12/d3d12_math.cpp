@@ -11,16 +11,6 @@
 #include <cmath>
 #include <vector>
 
-// reversebits, as D3D defines it. Clang has a builtin for it; libstdc++ does not, and the test runs on both
-static UINT
-reverse_bits(UINT value) {
-  value = ((value >> 1) & 0x55555555u) | ((value & 0x55555555u) << 1);
-  value = ((value >> 2) & 0x33333333u) | ((value & 0x33333333u) << 2);
-  value = ((value >> 4) & 0x0f0f0f0fu) | ((value & 0x0f0f0f0fu) << 4);
-  value = ((value >> 8) & 0x00ff00ffu) | ((value & 0x00ff00ffu) << 8);
-  return (value >> 16) | (value << 16);
-}
-
 static const char hlsl[] = R"hlsl(
 StructuredBuffer<uint2> input : register(t0);
 RWStructuredBuffer<uint4> ints : register(u0);

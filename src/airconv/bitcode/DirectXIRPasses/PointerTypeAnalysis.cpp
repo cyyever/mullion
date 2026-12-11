@@ -426,7 +426,8 @@ PointerTypeAnalysis::run(const Module &M) {
         // The expected-value pointer uses the same texel type as the desired value.
         // The declaration has no memory accesses from which to infer that type.
         Map[&A] = TypedPointerType::get(F.getArg(A.getArgNo() + 1)->getType(), A.getType()->getPointerAddressSpace());
-      else if (A.getArgNo() == 1 && (N.contains("sample_") || N.contains("gather_") || N.contains("read_")))
+      else if (A.getArgNo() == 1 && (N.contains("sample_") || N.contains("gather_") || N.contains("read_") ||
+                                     N.contains("calculate_clamped_lod_") || N.contains("calculate_unclamped_lod_")))
         Map[&A] = resourceType(M.getContext(), "sampler", A.getType()->getPointerAddressSpace());
     }
   }
