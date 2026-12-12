@@ -5677,19 +5677,14 @@ public:
                            : D3D11_VIEWPORT{0, 0, float(render_pass_width_), float(render_pass_height_), 0, 1};
     };
     bool viewports_dirty = dirty_state.any(DirtyState::Viewport);
-    const bool integer_viewport = device->GetFeatureLevel() < D3D_FEATURE_LEVEL_11_0;
     float scale = 1;
     if (viewports_dirty && set_viewports) {
       double offset = diamond_lines_ || biased_triangles_ ? 0 : depth_bias_.offset;
       auto viewports = AllocateCommandData<WMTViewport>(viewport_count);
       for (unsigned i = 0; i < viewport_count; i++) {
         auto v = viewport(i);
-        if (integer_viewport)
-          viewports[i] = {std::trunc(v.TopLeftX), std::trunc(v.TopLeftY), std::trunc(v.Width), std::trunc(v.Height),
-                          double(v.MinDepth) + offset, double(v.MaxDepth) + offset};
-        else
-          viewports[i] = {v.TopLeftX, v.TopLeftY, v.Width, v.Height, double(v.MinDepth) + offset,
-                          double(v.MaxDepth) + offset};
+        viewports[i] = {v.TopLeftX, v.TopLeftY, v.Width, v.Height, double(v.MinDepth) + offset,
+                        double(v.MaxDepth) + offset};
       }
       scale = EnlargeViewports(viewports.span(), D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION);
       pass_viewports_ += viewport_count;
