@@ -264,9 +264,18 @@ public:
     return E_NOINTERFACE;
   }
 
-  const D3D12_ROOT_SIGNATURE_DESC *STDMETHODCALLTYPE
-  GetRootSignatureDesc() {
-    return &impl_.desc_1_0_.Desc_1_0;
+  HRESULT
+  Deserialize(const void *pBytecode, SIZE_T DataSize) {
+    HRESULT hr = impl_.Deserialize(pBytecode, DataSize);
+    if (FAILED(hr))
+      return hr;
+    if constexpr (std::is_same_v<Base, ID3D12VersionedRootSignatureDeserializer>) {
+      if (impl_.desc_1_2_.Version != RootSignatureVersion12) {
+        hr = impl_.ConvertVersionedRootSignature(impl_.desc_1_1_.Desc_1_1, impl_.desc_1_2_.Desc_1_2);
+        impl_.desc_1_2_.Version = RootSignatureVersion12;
+      }
+    }
+    return hr;
   }
 
 protected:
@@ -310,7 +319,7 @@ public:
   }
 
   const D3D12_VERSIONED_ROOT_SIGNATURE_DESC *STDMETHODCALLTYPE
-  GetUnconvertedRootSignatureDesc() {
+  GetUnconvertedRootSignatureDesc() override {
     switch (impl_.raw_root_sig_->Version) {
     case D3D_ROOT_SIGNATURE_VERSION_1_0:
       return &impl_.desc_1_0_;
