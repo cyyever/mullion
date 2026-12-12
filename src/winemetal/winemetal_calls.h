@@ -77,7 +77,7 @@
   X(MTLTexture_replaceRegion)                                                                                          \
   D(MTLBuffer_didModifyRange, obj_uint64_uint64_ret, (obj_handle_t buffer, uint64_t start, uint64_t length),           \
       (.handle = buffer, .arg = start, .ret = length),                                                                 \
-      [(id<MTLBuffer>)params->handle didModifyRange:NSMakeRange(params->arg, params->ret)])                            \
+      (void)params)                                                                                                    \
   D(MTLCommandBuffer_presentDrawable, obj_obj_noret, (obj_handle_t cmdbuf, obj_handle_t drawable),                     \
       (.handle = cmdbuf, .arg = drawable),                                                                             \
       [(id<MTLCommandBuffer>)params->handle presentDrawable:(id<MTLDrawable>)params->arg])                             \

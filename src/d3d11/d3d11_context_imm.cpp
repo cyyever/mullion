@@ -231,14 +231,20 @@ public:
       if (discard)
         DirtyBindingsOf(GetResourceCommon(pResource), bind_flags);
       *pMappedResource = {
-          discard ? MapDynamicBuffer(dynamic, current_seq_id, coherent_seq_id) : dynamic->immediateMappedMemory(),
-          row_pitch, row_pitch
+          .pData =
+              discard ? MapDynamicBuffer(dynamic, current_seq_id, coherent_seq_id) : dynamic->immediateMappedMemory(),
+          .RowPitch = row_pitch,
+          .DepthPitch = row_pitch,
       };
       return S_OK;
     }
     if (auto dynamic = GetDynamicTexture(pResource, Subresource, &row_pitch, &depth_pitch)) {
       DirtyBindingsOf(GetResourceCommon(pResource), D3D11_BIND_SHADER_RESOURCE);
-      *pMappedResource = {MapDynamicBuffer(dynamic, current_seq_id, coherent_seq_id), row_pitch, depth_pitch};
+      *pMappedResource = {
+          .pData = MapDynamicBuffer(dynamic, current_seq_id, coherent_seq_id),
+          .RowPitch = row_pitch,
+          .DepthPitch = depth_pitch,
+      };
       return S_OK;
     }
     if (auto dynamic = GetDynamicLinearTexture(pResource, &row_pitch, &depth_pitch)) {
@@ -250,7 +256,7 @@ public:
         auto _ = texture->rename(forward_rc(allocation));
       });
 
-      *pMappedResource = {dynamic->mappedMemory(), row_pitch, depth_pitch};
+      *pMappedResource = {.pData = dynamic->mappedMemory(), .RowPitch = row_pitch, .DepthPitch = depth_pitch};
       return S_OK;
     }
     if (UINT buffer_length = 0; auto buffer = GetResourceCommon(pResource)->defaultMappableBuffer(buffer_length)) {
@@ -269,18 +275,6 @@ public:
         return DXGI_ERROR_WAS_STILL_DRAWING;
       cmd_queue.WaitCPUFence(seq);
       pMappedResource->pData = buffer->current()->mappedMemory(0);
-      pMappedResource->RowPitch = buffer_length;
-      pMappedResource->DepthPitch = buffer_length;
-      return S_OK;
-    }
-    if (auto default_buf = GetResourceCommon(pResource)->defaultMappableBuffer(buffer_length)) {
-      Flush();
-      auto wait_seq = cmd_queue.CurrentSeqId() - 1;
-      if ((MapFlags & D3D11_MAP_FLAG_DO_NOT_WAIT) && cmd_queue.CoherentSeqId() < wait_seq) {
-        return DXGI_ERROR_WAS_STILL_DRAWING;
-      }
-      cmd_queue.WaitCPUFence(wait_seq);
-      pMappedResource->pData = default_buf->current()->mappedMemory(0);
       pMappedResource->RowPitch = buffer_length;
       pMappedResource->DepthPitch = buffer_length;
       return S_OK;
@@ -305,7 +299,11 @@ public:
           result = StagingMapResult::Mappable;
         }
         if (result == StagingMapResult::Mappable) {
-          *pMappedResource = {staging->mappedImmediateMemory(), staging->bytesPerRow, staging->bytesPerImage};
+          *pMappedResource = {
+              .pData = staging->mappedImmediateMemory(),
+              .RowPitch = staging->bytesPerRow,
+              .DepthPitch = staging->bytesPerImage,
+          };
           return S_OK;
         }
         // even it's in a while loop
