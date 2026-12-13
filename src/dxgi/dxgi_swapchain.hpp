@@ -101,7 +101,7 @@ public:
     fullscreen_desc_.Windowed = TRUE;
 
     wsi::WsiMode current_mode;
-    if (wsi::getCurrentDisplayMode(monitor_, &current_mode) &&
+    if (wsi::getCurrentDisplayMode(monitor_, current_mode) &&
         current_mode.refreshRate.denominator != 0 &&
         current_mode.refreshRate.numerator != 0)
       init_refresh_rate_ = (double)current_mode.refreshRate.numerator /
@@ -306,12 +306,12 @@ public:
     bool modeSwitch =
         (desc_.Flags & DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH) != 0u;
     if (modeSwitch &&
-        FAILED(ChangeDisplayMode(output.ptr(), &preferred_display_mode))) {
+        FAILED(ChangeDisplayMode(output.ptr(), preferred_display_mode))) {
       ERR("DXGI: EnterFullscreenMode: Failed to change display mode");
       return DXGI_ERROR_NOT_CURRENTLY_AVAILABLE;
     }
 
-    if (!wsi::enterFullscreenMode(desc.Monitor, hWnd, &window_state_,
+    if (!wsi::enterFullscreenMode(desc.Monitor, hWnd, window_state_,
                                   modeSwitch)) {
       if (modeSwitch && FAILED(RestoreDisplayMode(desc.Monitor)))
         ERR("DXGI: EnterFullscreenMode: Failed to restore display mode");
@@ -334,7 +334,7 @@ public:
     }
 
     if (wsi::isWindow(hWnd) &&
-        !wsi::leaveFullscreenMode(hWnd, &window_state_, true)) {
+        !wsi::leaveFullscreenMode(hWnd, window_state_, true)) {
       ERR("DXGI: LeaveFullscreenMode: Failed to exit fullscreen mode");
       return DXGI_ERROR_NOT_CURRENTLY_AVAILABLE;
     }
@@ -350,13 +350,13 @@ public:
   }
 
   HRESULT
-  ChangeDisplayMode(IDXGIOutput1 *pOutput, DXGI_MODE_DESC1 *pDisplayMode) {
+  ChangeDisplayMode(IDXGIOutput1 *pOutput, DXGI_MODE_DESC1 &displayMode) {
     if (!pOutput)
       return FAIL(DXGI_ERROR_INVALID_CALL);
 
     // Find a mode that the output supports
 
-    DXGI_MODE_DESC1 preferred_mode = *pDisplayMode;
+    DXGI_MODE_DESC1 preferred_mode = displayMode;
     DXGI_MODE_DESC1 selected_mode = {};
 
     if (preferred_mode.Format == DXGI_FORMAT_UNKNOWN)
@@ -396,7 +396,7 @@ public:
     if (!wsi::setWindowMode(output_desc.Monitor, hWnd, wsi_mode))
       return FAIL(DXGI_ERROR_NOT_CURRENTLY_AVAILABLE);
 
-    *pDisplayMode = selected_mode;
+    displayMode = selected_mode;
     init_refresh_rate_ = double(selected_mode.RefreshRate.Numerator) /
                          double(selected_mode.RefreshRate.Denominator);
     return S_OK;
@@ -478,12 +478,12 @@ public:
     newDisplayMode.Scaling = pDesc->Scaling;
 
     if (fullscreen_desc_.Windowed) {
-      if (!wsi::resizeWindow(hWnd, &window_state_, newDisplayMode.Width,
+      if (!wsi::resizeWindow(hWnd, window_state_, newDisplayMode.Width,
                              newDisplayMode.Height))
         return FAIL(DXGI_ERROR_INVALID_CALL);
     } else {
       RECT bounds{}, rect{};
-      if (!wsi::getDesktopCoordinates(monitor_, &bounds) ||
+      if (!wsi::getDesktopCoordinates(monitor_, bounds) ||
           !GetWindowRect(hWnd, &rect))
         return FAIL(DXGI_ERROR_NOT_CURRENTLY_AVAILABLE);
       auto state = window_state_;
@@ -494,10 +494,10 @@ public:
         state.exstyle = GetWindowLongW(hWnd, GWL_EXSTYLE);
       }
       if (desc_.Flags & DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH)
-        if (HRESULT hr = ChangeDisplayMode(target_.ptr(), &newDisplayMode);
+        if (HRESULT hr = ChangeDisplayMode(target_.ptr(), newDisplayMode);
             FAILED(hr))
           return hr;
-      if (!wsi::updateFullscreenWindow(monitor_, hWnd, &state, false))
+      if (!wsi::updateFullscreenWindow(monitor_, hWnd, state, false))
         return FAIL(DXGI_ERROR_NOT_CURRENTLY_AVAILABLE);
       window_state_ = state;
     }
@@ -631,7 +631,7 @@ public:
         fullscreen_desc_.Windowed)
       return DXGI_ERROR_INVALID_CALL;
     wsi::WsiMode mode;
-    if (!wsi::getCurrentDisplayMode(monitor_, &mode) ||
+    if (!wsi::getCurrentDisplayMode(monitor_, mode) ||
         !mode.refreshRate.numerator || !mode.refreshRate.denominator)
       return DXGI_ERROR_FRAME_STATISTICS_DISJOINT;
     return presenter->frameStatistics(*stats,

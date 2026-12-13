@@ -35,8 +35,8 @@ void getWindowSize(HWND hWindow, uint32_t *pWidth, uint32_t *pWeight);
  * \param [in] height The new height
  * \returns \c true on success, \c false on failure
  */
-bool resizeWindow(HWND hWindow, MullionWindowState *pState, uint32_t width,
-                  uint32_t weight);
+bool resizeWindow(HWND hWindow, MullionWindowState &state, uint32_t width,
+                  uint32_t height);
 
 /**
  * \brief Sets the display mode for a window/monitor
@@ -58,17 +58,17 @@ bool setWindowMode(HMONITOR hMonitor, HWND hWindow, const WsiMode &mode);
  * \returns \c true on success, \c false on failure
  */
 bool enterFullscreenMode(HMONITOR hMonitor, HWND hWindow,
-                         MullionWindowState *pState,
+                         MullionWindowState &state,
                          [[maybe_unused]] bool modeSwitch);
 
 /**
  * \brief Exit fullscreen mode for a window
  *
  * \param [in] hWindow The window
- * \param [in] pState The swapchain's window state
+ * \param [in] state The swapchain's window state
  * \returns \c true on success, \c false on failure
  */
-bool leaveFullscreenMode(HWND hWindow, MullionWindowState *pState,
+bool leaveFullscreenMode(HWND hWindow, MullionWindowState &state,
                          bool restoreCoordinates);
 
 /**
@@ -104,7 +104,7 @@ bool isWindow(HWND hWindow);
  * (D3D9 behaviour)
  * \returns \c true on success, \c false on failure
  */
-bool updateFullscreenWindow(HMONITOR hMonitor, HWND hWindow, MullionWindowState *pState, bool forceTopmost);
+bool updateFullscreenWindow(HMONITOR hMonitor, HWND hWindow, MullionWindowState &state, bool forceTopmost);
 
 bool isForeground(HWND hWindow);
 

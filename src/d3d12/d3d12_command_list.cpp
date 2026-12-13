@@ -161,13 +161,13 @@ class MTLD3D12GraphicsCommandListImpl : public MTLD3D12DeviceChild<MTLD3D12Graph
   uint64_t va_found_end_ = 0;
 
   BufferAllocation *
-  LookupBuffer(D3D12_GPU_VIRTUAL_ADDRESS VA, uint64_t *pOffset) {
+  LookupBuffer(D3D12_GPU_VIRTUAL_ADDRESS VA, uint64_t &offset) {
     if (va_found_ && VA >= va_found_->gpuAddress() && VA < va_found_end_) {
-      *pOffset = VA - va_found_->gpuAddress();
+      offset = VA - va_found_->gpuAddress();
       return va_found_;
     }
     uint64_t end;
-    auto allocation = device_->LookupBufferByVA(VA, pOffset, allocator_->buffer_aliases_, &end);
+    auto allocation = device_->LookupBufferByVA(VA, offset, allocator_->buffer_aliases_, &end);
     if (allocation && VA < end) {
       va_found_ = allocation;
       va_found_end_ = end;
@@ -4007,7 +4007,7 @@ public:
     // the view bound already: games set one per draw
     if (pView ? index_buffer_address && !memcmp(pView, &index_view_, sizeof(*pView)) : !index_buffer_address)
       return;
-    auto index_buffer_allocation = pView ? LookupBuffer(pView->BufferLocation, &index_offset) : nullptr;
+    auto index_buffer_allocation = pView ? LookupBuffer(pView->BufferLocation, index_offset) : nullptr;
     index_view_ = index_buffer_allocation ? *pView : D3D12_INDEX_BUFFER_VIEW{};
     if (index_buffer_allocation) {
       index_buffer_address = pView->BufferLocation;
@@ -5666,7 +5666,7 @@ public:
   std::pair<obj_handle_t, uint64_t>
   At(D3D12_GPU_VIRTUAL_ADDRESS VA) {
     uint64_t offset = 0;
-    auto allocation = LookupBuffer(VA, &offset);
+    auto allocation = LookupBuffer(VA, offset);
     return {allocation ? allocation->buffer().handle : 0, offset};
   }
 
@@ -5693,7 +5693,7 @@ public:
     if (!Length)
       return;
     uint64_t offset;
-    auto allocation = LookupBuffer(VA, &offset);
+    auto allocation = LookupBuffer(VA, offset);
     if (!allocation || !PreBlit())
       return;
     auto [Mapped, Offset] = allocator_->AllocateGPUHeap(Length, sizeof(uint64_t));
@@ -6022,7 +6022,7 @@ public:
           return;
         }
         uint64_t offset;
-        auto allocation = LookupBuffer(address, &offset);
+        auto allocation = LookupBuffer(address, offset);
         const std::pair<obj_handle_t, uint64_t> places[] = {
             {allocation ? allocation->buffer().handle : 0, offset},
             {structure.compacted_size.buffer, structure.compacted_size.offset},
@@ -6216,7 +6216,7 @@ public:
     }
 
     uint64_t scratch_offset = 0;
-    auto scratch = LookupBuffer(pDesc->ScratchAccelerationStructureData, &scratch_offset);
+    auto scratch = LookupBuffer(pDesc->ScratchAccelerationStructureData, scratch_offset);
     PreAccelerationStructure(joined, header_pass, conversion_pass);
     if (allocator_->records_ && top)
       allocator_->RecordGPUHeap(

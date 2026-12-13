@@ -1341,7 +1341,7 @@ public:
     HRESULT hr;
     D3D12_SHADER_RESOURCE_VIEW_DESC ViewDesc;
     if (!pDesc) {
-      hr = ExtractEntireResourceViewDescription(desc_, &ViewDesc);
+      hr = ExtractEntireResourceViewDescription(desc_, ViewDesc);
       if (FAILED(hr))
         return hr;
     } else {
@@ -1576,7 +1576,7 @@ public:
     HRESULT hr;
     D3D12_UNORDERED_ACCESS_VIEW_DESC ViewDesc;
     if (!pDesc) {
-      hr = ExtractEntireResourceViewDescription(desc_, &ViewDesc);
+      hr = ExtractEntireResourceViewDescription(desc_, ViewDesc);
       if (FAILED(hr))
         return hr;
     } else {
@@ -1717,7 +1717,7 @@ public:
     HRESULT hr;
     D3D12_RENDER_TARGET_VIEW_DESC ViewDesc;
     if (!pDesc) {
-      hr = ExtractEntireResourceViewDescription(desc_, &ViewDesc);
+      hr = ExtractEntireResourceViewDescription(desc_, ViewDesc);
       if (FAILED(hr))
         return hr;
     } else {
@@ -1885,7 +1885,7 @@ public:
     HRESULT hr;
     D3D12_DEPTH_STENCIL_VIEW_DESC ViewDesc;
     if (!pDesc) {
-      hr = ExtractEntireResourceViewDescription(desc_, &ViewDesc);
+      hr = ExtractEntireResourceViewDescription(desc_, ViewDesc);
       if (FAILED(hr))
         return hr;
     } else {

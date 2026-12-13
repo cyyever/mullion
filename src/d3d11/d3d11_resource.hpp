@@ -126,9 +126,9 @@ struct D3D11ResourceCommon : ID3D11Resource {
 
   // the CPU's way into the resource, of the one kind it has: none for a device resource
   virtual Rc<StagingResource> staging(UINT Subresource) { return {}; }
-  virtual Rc<DynamicBuffer> dynamicBuffer(UINT *pBufferLength, UINT *pBindFlags) { return {}; }
-  virtual Rc<DynamicLinearTexture> dynamicLinearTexture(UINT *pBytesPerRow, UINT *pBytesPerImage) { return {}; }
-  virtual Rc<DynamicBuffer> dynamicTexture(UINT Subresource, UINT *pBytesPerRow, UINT *pBytesPerImage) { return {}; }
+  virtual Rc<DynamicBuffer> dynamicBuffer(UINT &bufferLength, UINT &bindFlags) { return {}; }
+  virtual Rc<DynamicLinearTexture> dynamicLinearTexture(UINT &bytesPerRow, UINT &bytesPerImage) { return {}; }
+  virtual Rc<DynamicBuffer> dynamicTexture(UINT Subresource, UINT &bytesPerRow, UINT &bytesPerImage) { return {}; }
   // the lowest mip level a texture of mip levels is sampled at (SetResourceMinLOD); none for another resource
   virtual float *minLOD() { return nullptr; }
   virtual Buffer *defaultMappableBuffer(UINT &byte_width) { return nullptr; }
@@ -177,16 +177,16 @@ inline D3D11ResourceCommon* GetResourceCommon(ID3D11Resource *pResource) {
 }
 
 inline Rc<DynamicBuffer>
-GetDynamicBuffer(ID3D11Resource *pResource, UINT *pBufferLength, UINT *pBindFlags) {
-  return static_cast<D3D11ResourceCommon *>(pResource)->dynamicBuffer(pBufferLength, pBindFlags);
+GetDynamicBuffer(ID3D11Resource *pResource, UINT &bufferLength, UINT &bindFlags) {
+  return static_cast<D3D11ResourceCommon *>(pResource)->dynamicBuffer(bufferLength, bindFlags);
 }
 inline Rc<DynamicLinearTexture>
-GetDynamicLinearTexture(ID3D11Resource *pResource, UINT *pBytesPerRow, UINT *pBytesPerImage) {
-  return static_cast<D3D11ResourceCommon *>(pResource)->dynamicLinearTexture(pBytesPerRow, pBytesPerImage);
+GetDynamicLinearTexture(ID3D11Resource *pResource, UINT &bytesPerRow, UINT &bytesPerImage) {
+  return static_cast<D3D11ResourceCommon *>(pResource)->dynamicLinearTexture(bytesPerRow, bytesPerImage);
 }
 inline Rc<DynamicBuffer>
-GetDynamicTexture(ID3D11Resource *pResource, UINT Subresource, UINT *pBytesPerRow, UINT *pBytesPerImage) {
-  return static_cast<D3D11ResourceCommon *>(pResource)->dynamicTexture(Subresource, pBytesPerRow, pBytesPerImage);
+GetDynamicTexture(ID3D11Resource *pResource, UINT Subresource, UINT &bytesPerRow, UINT &bytesPerImage) {
+  return static_cast<D3D11ResourceCommon *>(pResource)->dynamicTexture(Subresource, bytesPerRow, bytesPerImage);
 }
 inline Rc<StagingResource>
 GetStagingResource(ID3D11Resource *pResource, UINT Subresource) {
@@ -202,14 +202,14 @@ GetTexture(ID3D11Resource *pResource, UINT plane = 0) {
 // a mip's size, 1 in the dimensions the texture has not
 template <typename TEXTURE_DESC>
 void
-GetMipmapSize(const TEXTURE_DESC *pDesc, uint32_t level, uint32_t *pWidth, uint32_t *pHeight, uint32_t *pDepth) {
-  *pWidth = std::max(1u, pDesc->Width >> level);
-  *pHeight = 1;
-  *pDepth = 1;
-  if constexpr (requires { pDesc->Height; })
-    *pHeight = std::max(1u, pDesc->Height >> level);
-  if constexpr (requires { pDesc->Depth; })
-    *pDepth = std::max(1u, pDesc->Depth >> level);
+GetMipmapSize(const TEXTURE_DESC &desc, uint32_t level, uint32_t &width, uint32_t &height, uint32_t &depth) {
+  width = std::max(1u, desc.Width >> level);
+  height = 1;
+  depth = 1;
+  if constexpr (requires { desc.Height; })
+    height = std::max(1u, desc.Height >> level);
+  if constexpr (requires { desc.Depth; })
+    depth = std::max(1u, desc.Depth >> level);
 }
 
 template <typename tag, typename... Base>
@@ -379,7 +379,7 @@ public:
       surface_desc.Width = desc.ByteWidth;
     } else {
       UINT depth;
-      GetMipmapSize(&desc, Index % desc.MipLevels, &surface_desc.Width, &surface_desc.Height, &depth);
+      GetMipmapSize(desc, Index % desc.MipLevels, surface_desc.Width, surface_desc.Height, depth);
       surface_desc.Format = desc.Format;
       if constexpr (tag::dimension == D3D11_RESOURCE_DIMENSION_TEXTURE2D)
         surface_desc.SampleDesc = desc.SampleDesc;
@@ -677,23 +677,23 @@ CreateBuffer(MTLD3D11Device *pDevice, const D3D11_BUFFER_DESC *pDesc,
 
 #pragma region Helper
 template <typename RESOURCE_DESC, typename VIEW_DESC>
-HRESULT ExtractEntireResourceViewDescription(const RESOURCE_DESC *pResourceDesc,
-                                             VIEW_DESC *pViewDescOut);
+HRESULT ExtractEntireResourceViewDescription(const RESOURCE_DESC &resourceDesc,
+                                             VIEW_DESC &viewDescOut);
 
 template <typename RESOURCE_DESC, typename VIEW_DESC>
 HRESULT
-ExtractEntireResourceViewDescription(MTLD3D11Device *pDevice, const RESOURCE_DESC *pResourceDesc,
-                                    const VIEW_DESC *pViewDescIn, VIEW_DESC *pViewDescOut, DXGI_USAGE Usage) {
+ExtractEntireResourceViewDescription(MTLD3D11Device *pDevice, const RESOURCE_DESC &resourceDesc,
+                                    const VIEW_DESC *pViewDescIn, VIEW_DESC &viewDescOut, DXGI_USAGE Usage) {
   if (pViewDescIn) {
-    *pViewDescOut = *pViewDescIn;
+    viewDescOut = *pViewDescIn;
     if constexpr (!std::is_same_v<RESOURCE_DESC, D3D11_BUFFER_DESC>) {
-      if (pViewDescOut->Format == DXGI_FORMAT_UNKNOWN) {
-        pViewDescOut->Format = pResourceDesc->Format;
+      if (viewDescOut.Format == DXGI_FORMAT_UNKNOWN) {
+        viewDescOut.Format = resourceDesc.Format;
       }
     }
   } else {
-    *pViewDescOut = {};
-    if (FAILED(ExtractEntireResourceViewDescription(pResourceDesc, pViewDescOut)))
+    viewDescOut = {};
+    if (FAILED(ExtractEntireResourceViewDescription(resourceDesc, viewDescOut)))
       return E_INVALIDARG;
   }
   constexpr bool srv = std::is_same_v<VIEW_DESC, D3D11_SHADER_RESOURCE_VIEW_DESC1>;
@@ -703,7 +703,7 @@ ExtractEntireResourceViewDescription(MTLD3D11Device *pDevice, const RESOURCE_DES
                         : rtv ? D3D11_BIND_RENDER_TARGET
                         : dsv ? D3D11_BIND_DEPTH_STENCIL
                               : D3D11_BIND_UNORDERED_ACCESS;
-  if (!(pResourceDesc->BindFlags & bind))
+  if (!(resourceDesc.BindFlags & bind))
     return E_INVALIDARG;
   if constexpr (!std::is_same_v<RESOURCE_DESC, D3D11_BUFFER_DESC>) {
     constexpr UINT one = dsv ? UINT(D3D11_DSV_DIMENSION_TEXTURE1D) : UINT(D3D11_SRV_DIMENSION_TEXTURE1D);
@@ -712,7 +712,7 @@ ExtractEntireResourceViewDescription(MTLD3D11Device *pDevice, const RESOURCE_DES
     constexpr UINT two = dsv ? UINT(D3D11_DSV_DIMENSION_TEXTURE2D) : UINT(D3D11_SRV_DIMENSION_TEXTURE2D);
     constexpr UINT ms_array =
         dsv ? UINT(D3D11_DSV_DIMENSION_TEXTURE2DMSARRAY) : UINT(D3D11_SRV_DIMENSION_TEXTURE2DMSARRAY);
-    UINT dimension = pViewDescOut->ViewDimension;
+    UINT dimension = viewDescOut.ViewDimension;
     if constexpr (std::is_same_v<RESOURCE_DESC, D3D11_TEXTURE1D_DESC>) {
       if (dimension != one && dimension != one_array)
         return E_INVALIDARG;
@@ -720,7 +720,7 @@ ExtractEntireResourceViewDescription(MTLD3D11Device *pDevice, const RESOURCE_DES
       if (dimension < two || dimension > ms_array) {
         if constexpr (srv) {
           if ((dimension != D3D11_SRV_DIMENSION_TEXTURECUBE && dimension != D3D11_SRV_DIMENSION_TEXTURECUBEARRAY) ||
-              !(pResourceDesc->MiscFlags & D3D11_RESOURCE_MISC_TEXTURECUBE))
+              !(resourceDesc.MiscFlags & D3D11_RESOURCE_MISC_TEXTURECUBE))
             return E_INVALIDARG;
         } else {
           return E_INVALIDARG;
@@ -732,20 +732,20 @@ ExtractEntireResourceViewDescription(MTLD3D11Device *pDevice, const RESOURCE_DES
     }
     // D3D11.3 5.1.6: typed resources keep their format; 5.2.1: views fully qualify typeless resources
     MTL_DXGI_FORMAT_DESC resource_format, view_format;
-    if (FAILED(MTLQueryDXGIFormat(pDevice->GetMTLDevice(), pResourceDesc->Format, resource_format)) ||
-        FAILED(MTLQueryDXGIFormat(pDevice->GetMTLDevice(), pViewDescOut->Format, view_format)) ||
+    if (FAILED(MTLQueryDXGIFormat(pDevice->GetMTLDevice(), resourceDesc.Format, resource_format)) ||
+        FAILED(MTLQueryDXGIFormat(pDevice->GetMTLDevice(), viewDescOut.Format, view_format)) ||
         view_format.PixelFormat == WMTPixelFormatInvalid ||
         // a family's parent qualifies no view; the formats of a depth stencil texture's planes carry the name and do
-        ((view_format.Flag & MTL_DXGI_FORMAT_TYPELESS) && DXGIFormatType(pViewDescOut->Format) == pViewDescOut->Format))
+        ((view_format.Flag & MTL_DXGI_FORMAT_TYPELESS) && DXGIFormatType(viewDescOut.Format) == viewDescOut.Format))
       return E_INVALIDARG;
     // and an unordered access view of a 32-bit typeless texture can be R32 of any type (D3D11.3 5.3.9.5, as D3D12's
     // CastsToR32UnorderedAccess)
     constexpr bool uav = !srv && !rtv && !dsv;
-    const bool r32 = pViewDescOut->Format == DXGI_FORMAT_R32_UINT || pViewDescOut->Format == DXGI_FORMAT_R32_SINT ||
-                     pViewDescOut->Format == DXGI_FORMAT_R32_FLOAT;
-    if (!(resource_format.Flag & MTL_DXGI_FORMAT_VIDEO_PLANAR) && !(uav && r32 && CastsToR32UnorderedAccess(pResourceDesc->Format)) &&
-        (DXGIFormatType(pResourceDesc->Format) != DXGIFormatType(pViewDescOut->Format) ||
-         (pViewDescOut->Format != pResourceDesc->Format && !(resource_format.Flag & MTL_DXGI_FORMAT_TYPELESS) &&
+    const bool r32 = viewDescOut.Format == DXGI_FORMAT_R32_UINT || viewDescOut.Format == DXGI_FORMAT_R32_SINT ||
+                     viewDescOut.Format == DXGI_FORMAT_R32_FLOAT;
+    if (!(resource_format.Flag & MTL_DXGI_FORMAT_VIDEO_PLANAR) && !(uav && r32 && CastsToR32UnorderedAccess(resourceDesc.Format)) &&
+        (DXGIFormatType(resourceDesc.Format) != DXGIFormatType(viewDescOut.Format) ||
+         (viewDescOut.Format != resourceDesc.Format && !(resource_format.Flag & MTL_DXGI_FORMAT_TYPELESS) &&
           !((srv || rtv) && (Usage & DXGI_USAGE_BACK_BUFFER)))))
       return E_INVALIDARG;
     UINT support = 0;
@@ -753,7 +753,7 @@ ExtractEntireResourceViewDescription(MTLD3D11Device *pDevice, const RESOURCE_DES
                               : rtv ? D3D11_FORMAT_SUPPORT_RENDER_TARGET
                               : dsv ? D3D11_FORMAT_SUPPORT_DEPTH_STENCIL
                                     : D3D11_FORMAT_SUPPORT_TYPED_UNORDERED_ACCESS_VIEW;
-    if (FAILED(pDevice->CheckFormatSupport(pViewDescOut->Format, &support)) || !(support & required))
+    if (FAILED(pDevice->CheckFormatSupport(viewDescOut.Format, &support)) || !(support & required))
       return E_INVALIDARG;
   }
   return S_OK;
@@ -763,20 +763,20 @@ ExtractEntireResourceViewDescription(MTLD3D11Device *pDevice, const RESOURCE_DES
 // first view in another layout, which is set where the texture is made without it for that (Texture::deferFormatView)
 template <typename TEXTURE_DESC>
 HRESULT CreateMTLTextureDescriptor(MTLD3D11Device *pDevice,
-                                   const TEXTURE_DESC *pDesc,
-                                   TEXTURE_DESC *pOutDesc,
-                                   WMTTextureInfo *pMtlDescOut,
+                                   const TEXTURE_DESC &desc,
+                                   TEXTURE_DESC &outDesc,
+                                   WMTTextureInfo &mtlDescOut,
                                    bool *pDefersFormatView = nullptr);
 
 template <typename VIEW_DESC>
 HRESULT InitializeAndNormalizeViewDescriptor(
-    MTLD3D11Device *pDevice, unsigned MiplevelCount, unsigned ArraySize, Texture *pTexture, VIEW_DESC &ViewDesc,
+    MTLD3D11Device *pDevice, unsigned MiplevelCount, unsigned ArraySize, Texture &texture, VIEW_DESC &ViewDesc,
     TextureViewDescriptor &Descriptor
 );
 
 template <typename VIEW_DESC>
 HRESULT InitializeAndNormalizeViewDescriptor(
-    MTLD3D11Device *pDevice, unsigned MiplevelCount, unsigned ArraySize, Texture* pTexture,
+    MTLD3D11Device *pDevice, unsigned MiplevelCount, unsigned ArraySize, Texture &texture,
     VIEW_DESC &ViewDesc, MTL_RENDER_PASS_ATTACHMENT_DESC &AttachmentDesc, TextureViewDescriptor &Descriptor
 );
 

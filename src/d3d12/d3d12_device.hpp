@@ -1166,7 +1166,7 @@ public:
   // the buffer an address lies in, or none. pEnd, when given, is where the addresses that find the same buffer end:
   // its end, or the next buffer's start
   virtual BufferAllocation *
-  LookupBufferByVA(D3D12_GPU_VIRTUAL_ADDRESS VA, uint64_t *pOffset, BufferAliases &keep, uint64_t *pEnd = nullptr) = 0;
+  LookupBufferByVA(D3D12_GPU_VIRTUAL_ADDRESS VA, uint64_t &offset, BufferAliases &keep, uint64_t *pEnd = nullptr) = 0;
 
   virtual void UpdateSparseBufferMappings(
       BufferAllocation &buffer, const std::vector<WMTSparseBufferMapping> &ranges
@@ -1514,12 +1514,12 @@ GetSamplerDescriptor(MTLD3D12SamplerDescriptorHeap *pHeap, UINT Index) {
 }
 
 template <typename VIEW_DESC>
-HRESULT ExtractEntireResourceViewDescription(const D3D12_RESOURCE_DESC &ResourceDesc, VIEW_DESC *pViewDescOut);
+HRESULT ExtractEntireResourceViewDescription(const D3D12_RESOURCE_DESC &ResourceDesc, VIEW_DESC &viewDescOut);
 
 constexpr auto kDefaultShader4Component = 0b1'011'010'001'000;
 
 HRESULT ValidateResourceStates(
-    D3D12_RESOURCE_STATES State, const D3D12_HEAP_PROPERTIES *pHeapProps, const D3D12_RESOURCE_DESC *pDesc
+    D3D12_RESOURCE_STATES State, const D3D12_HEAP_PROPERTIES &HeapProps, const D3D12_RESOURCE_DESC &Desc
 );
 
 HRESULT ValidateHeapProperties(const D3D12_HEAP_PROPERTIES &HeapProps, D3D12_HEAP_FLAGS Flags);
@@ -1558,6 +1558,6 @@ bool ShaderFeaturesSupported(MTLD3D12Device *device, const void *container, size
 // the first dword of its DXIL, SHEX or SHDR part from bit 16. -1 where it has none
 int ShaderProgramType(const void *container, size_t size);
 
-bool IsD3D12BoxInBounds(D3D12_BOX &box, D3D12_BOX &bounds);
+bool IsD3D12BoxInBounds(const D3D12_BOX &box, const D3D12_BOX &bounds);
 
 } // namespace mullion

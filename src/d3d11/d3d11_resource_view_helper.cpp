@@ -4,9 +4,9 @@
 
 namespace mullion {
 
-void FixDepthStencilFormat(Texture *pTexture, MTL_DXGI_FORMAT_DESC &Desc) {
+void FixDepthStencilFormat(Texture &texture, MTL_DXGI_FORMAT_DESC &Desc) {
   // a Metal depth view otherwise repeats R into the missing channels (D3D11.3 19.1.3.3)
-  switch (pTexture->pixelFormat()) {
+  switch (texture.pixelFormat()) {
   case WMTPixelFormatDepth16Unorm:
     // DXGI_FORMAT_R16_TYPELESS
     // DXGI_FORMAT_R16_UNORM
@@ -33,7 +33,7 @@ ViewRange(UINT First, UINT &Count, UINT Total) {
 }
 
 // a texture view's dimension, the same for every kind of view
-enum class ViewDimension { Line, LineArray, Plane, PlaneArray, Multisample, MultisampleArray, Volume, Cube, CubeArray };
+enum class ViewDimension : uint8_t { Line, LineArray, Plane, PlaneArray, Multisample, MultisampleArray, Volume, Cube, CubeArray };
 
 // the Metal type of a view of `dimension` on a texture of `texture`'s, none where Direct3D has no such view. a
 // multisampled view of a texture of one sample views it as it is
@@ -72,7 +72,7 @@ ViewType(ViewDimension dimension, WMTTextureType texture) {
 static HRESULT
 FitView(
     ViewDimension dimension, UINT first_mip, UINT &mips, UINT first_slice, UINT &slices, unsigned MiplevelCount,
-    unsigned ArraySize, Texture *pTexture, WMTPixelFormat format, TextureViewDescriptor &Descriptor
+    unsigned ArraySize, Texture &texture, WMTPixelFormat format, TextureViewDescriptor &Descriptor
 ) {
   using enum ViewDimension;
   if (!ViewRange(first_mip, mips, MiplevelCount))
@@ -81,9 +81,9 @@ FitView(
   const UINT total = dimension == Volume ? std::max(ArraySize >> first_mip, 1u) : ArraySize;
   if (first_slice >= total || !ViewRange(0, slices, (total - first_slice) / unit))
     return E_INVALIDARG;
-  auto type = ViewType(dimension, pTexture->textureType());
+  auto type = ViewType(dimension, texture.textureType());
   if (!type) {
-    ERR("Unhandled view creation: \n Source: ", uint32_t(pTexture->textureType()), "\n Desired: ", uint32_t(dimension));
+    ERR("Unhandled view creation: \n Source: ", uint32_t(texture.textureType()), "\n Desired: ", uint32_t(dimension));
     return E_INVALIDARG;
   }
   Descriptor = {
@@ -101,29 +101,29 @@ FitView(
 static HRESULT
 FitAttachment(
     ViewDimension dimension, UINT first_mip, UINT first_slice, UINT &slices, unsigned MiplevelCount,
-    unsigned ArraySize, Texture *pTexture, WMTPixelFormat format, TextureViewDescriptor &Descriptor,
+    unsigned ArraySize, Texture &texture, WMTPixelFormat format, TextureViewDescriptor &Descriptor,
     MTL_RENDER_PASS_ATTACHMENT_DESC &AttachmentDesc
 ) {
   using enum ViewDimension;
   UINT mips = 1;
-  if (auto hr = FitView(dimension, first_mip, mips, first_slice, slices, MiplevelCount, ArraySize, pTexture, format,
+  if (auto hr = FitView(dimension, first_mip, mips, first_slice, slices, MiplevelCount, ArraySize, texture, format,
                         Descriptor);
       FAILED(hr))
     return hr;
   bool arrayed = dimension == LineArray || dimension == PlaneArray || dimension == MultisampleArray;
-  AttachmentDesc.SampleCount = pTexture->sampleCount();
+  AttachmentDesc.SampleCount = texture.sampleCount();
   AttachmentDesc.DepthPlane = dimension == Volume ? first_slice : 0;
   AttachmentDesc.RenderTargetArrayLength =
       dimension == Volume ? (slices > 1 ? slices : 0) : arrayed ? Descriptor.arraySize : 0;
-  AttachmentDesc.Width = std::max(1u, pTexture->width() >> first_mip);
-  AttachmentDesc.Height = std::max(1u, pTexture->height() >> first_mip);
+  AttachmentDesc.Width = std::max(1u, texture.width() >> first_mip);
+  AttachmentDesc.Height = std::max(1u, texture.height() >> first_mip);
   return S_OK;
 }
 
 template <>
 HRESULT
 InitializeAndNormalizeViewDescriptor(
-    MTLD3D11Device *pDevice, unsigned MiplevelCount, unsigned ArraySize, Texture *pTexture,
+    MTLD3D11Device *pDevice, unsigned MiplevelCount, unsigned ArraySize, Texture &texture,
     D3D11_SHADER_RESOURCE_VIEW_DESC1 &ViewDesc, TextureViewDescriptor &Descriptor
 ) {
   using enum ViewDimension;
@@ -132,10 +132,10 @@ InitializeAndNormalizeViewDescriptor(
     ERR("Failed to create SRV due to unsupported format ", ViewDesc.Format);
     return E_FAIL;
   }
-  FixDepthStencilFormat(pTexture, metal_format);
+  FixDepthStencilFormat(texture, metal_format);
   UINT one = 1, all = ~0u;
   auto fit = [&](ViewDimension dimension, UINT first_mip, UINT &mips, UINT first_slice, UINT &slices) {
-    return FitView(dimension, first_mip, mips, first_slice, slices, MiplevelCount, ArraySize, pTexture,
+    return FitView(dimension, first_mip, mips, first_slice, slices, MiplevelCount, ArraySize, texture,
                    metal_format.PixelFormat, Descriptor);
   };
   auto &d = ViewDesc;
@@ -170,17 +170,17 @@ InitializeAndNormalizeViewDescriptor(
 template <>
 HRESULT
 InitializeAndNormalizeViewDescriptor(
-    MTLD3D11Device *pDevice, unsigned MiplevelCount, unsigned ArraySize, Texture *pTexture,
+    MTLD3D11Device *pDevice, unsigned MiplevelCount, unsigned ArraySize, Texture &texture,
     D3D11_UNORDERED_ACCESS_VIEW_DESC1 &ViewDesc, TextureViewDescriptor &Descriptor
 ) {
   using enum ViewDimension;
   MTL_DXGI_FORMAT_DESC metal_format;
   if (FAILED(MTLQueryDXGIFormat(pDevice->GetMTLDevice(), ViewDesc.Format, metal_format)))
     return E_FAIL;
-  FixDepthStencilFormat(pTexture, metal_format);
+  FixDepthStencilFormat(texture, metal_format);
   UINT one = 1;
   auto fit = [&](ViewDimension dimension, UINT first_mip, UINT first_slice, UINT &slices) {
-    return FitView(dimension, first_mip, one, first_slice, slices, MiplevelCount, ArraySize, pTexture,
+    return FitView(dimension, first_mip, one, first_slice, slices, MiplevelCount, ArraySize, texture,
                    metal_format.PixelFormat, Descriptor);
   };
   auto &d = ViewDesc;
@@ -204,7 +204,7 @@ InitializeAndNormalizeViewDescriptor(
 template <>
 HRESULT
 InitializeAndNormalizeViewDescriptor(
-    MTLD3D11Device *pDevice, unsigned MiplevelCount, unsigned ArraySize, Texture *pTexture,
+    MTLD3D11Device *pDevice, unsigned MiplevelCount, unsigned ArraySize, Texture &texture,
     D3D11_RENDER_TARGET_VIEW_DESC1 &ViewDesc, MTL_RENDER_PASS_ATTACHMENT_DESC &AttachmentDesc,
     TextureViewDescriptor &Descriptor
 ) {
@@ -214,7 +214,7 @@ InitializeAndNormalizeViewDescriptor(
     return E_FAIL;
   UINT one = 1;
   auto fit = [&](ViewDimension dimension, UINT first_mip, UINT first_slice, UINT &slices) {
-    return FitAttachment(dimension, first_mip, first_slice, slices, MiplevelCount, ArraySize, pTexture,
+    return FitAttachment(dimension, first_mip, first_slice, slices, MiplevelCount, ArraySize, texture,
                          metal_format.PixelFormat, Descriptor, AttachmentDesc);
   };
   auto &d = ViewDesc;
@@ -242,7 +242,7 @@ InitializeAndNormalizeViewDescriptor(
 template <>
 HRESULT
 InitializeAndNormalizeViewDescriptor(
-    MTLD3D11Device *pDevice, unsigned MiplevelCount, unsigned ArraySize, Texture *pTexture,
+    MTLD3D11Device *pDevice, unsigned MiplevelCount, unsigned ArraySize, Texture &texture,
     D3D11_DEPTH_STENCIL_VIEW_DESC &ViewDesc, MTL_RENDER_PASS_ATTACHMENT_DESC &AttachmentDesc,
     TextureViewDescriptor &Descriptor
 ) {
@@ -255,7 +255,7 @@ InitializeAndNormalizeViewDescriptor(
   ViewDesc.Flags &= D3D11_DSV_READ_ONLY_DEPTH | D3D11_DSV_READ_ONLY_STENCIL;
   UINT one = 1;
   auto fit = [&](ViewDimension dimension, UINT first_mip, UINT first_slice, UINT &slices) {
-    return FitAttachment(dimension, first_mip, first_slice, slices, MiplevelCount, ArraySize, pTexture,
+    return FitAttachment(dimension, first_mip, first_slice, slices, MiplevelCount, ArraySize, texture,
                          metal_format.PixelFormat, Descriptor, AttachmentDesc);
   };
   auto &d = ViewDesc;

@@ -23,7 +23,7 @@ constexpr LONG fullscreen_exstyle_mask =
     WS_EX_OVERLAPPEDWINDOW | WS_EX_DLGMODALFRAME | WS_EX_TOOLWINDOW | WS_EX_CONTEXTHELP;
 
 static bool getMonitorDisplayMode(HMONITOR hMonitor, DWORD modeNum,
-                                  DEVMODEW *pMode) {
+                                  DEVMODEW &mode) {
   ::MONITORINFOEXW monInfo;
   monInfo.cbSize = sizeof(monInfo);
 
@@ -32,10 +32,10 @@ static bool getMonitorDisplayMode(HMONITOR hMonitor, DWORD modeNum,
     return false;
   }
 
-  return ::EnumDisplaySettingsW(monInfo.szDevice, modeNum, pMode);
+  return ::EnumDisplaySettingsW(monInfo.szDevice, modeNum, &mode);
 }
 
-static bool setMonitorDisplayMode(HMONITOR hMonitor, DEVMODEW *pMode) {
+static bool setMonitorDisplayMode(HMONITOR hMonitor, DEVMODEW &mode) {
   ::MONITORINFOEXW monInfo;
   monInfo.cbSize = sizeof(monInfo);
 
@@ -44,32 +44,32 @@ static bool setMonitorDisplayMode(HMONITOR hMonitor, DEVMODEW *pMode) {
     return false;
   }
 
-  Logger::info(str::format("Setting display mode: ", pMode->dmPelsWidth, "x",
-                           pMode->dmPelsHeight, "@",
-                           pMode->dmDisplayFrequency));
+  Logger::info(str::format("Setting display mode: ", mode.dmPelsWidth, "x",
+                           mode.dmPelsHeight, "@",
+                           mode.dmDisplayFrequency));
 
   DEVMODEW curMode = {};
   curMode.dmSize = sizeof(curMode);
 
-  if (getMonitorDisplayMode(hMonitor, ENUM_CURRENT_SETTINGS, &curMode)) {
-    bool eq = curMode.dmPelsWidth == pMode->dmPelsWidth &&
-              curMode.dmPelsHeight == pMode->dmPelsHeight &&
-              curMode.dmBitsPerPel == pMode->dmBitsPerPel;
+  if (getMonitorDisplayMode(hMonitor, ENUM_CURRENT_SETTINGS, curMode)) {
+    bool eq = curMode.dmPelsWidth == mode.dmPelsWidth &&
+              curMode.dmPelsHeight == mode.dmPelsHeight &&
+              curMode.dmBitsPerPel == mode.dmBitsPerPel;
 
-    if (pMode->dmFields & DM_DISPLAYFREQUENCY)
-      eq &= curMode.dmDisplayFrequency == pMode->dmDisplayFrequency;
+    if (mode.dmFields & DM_DISPLAYFREQUENCY)
+      eq &= curMode.dmDisplayFrequency == mode.dmDisplayFrequency;
 
     if (eq)
       return true;
   }
 
-  LONG status = ::ChangeDisplaySettingsExW(monInfo.szDevice, pMode, nullptr,
+  LONG status = ::ChangeDisplaySettingsExW(monInfo.szDevice, &mode, nullptr,
                                            CDS_FULLSCREEN, nullptr);
 
   if (status != DISP_CHANGE_SUCCESSFUL) {
-    pMode->dmFields &= ~DM_DISPLAYFREQUENCY;
+    mode.dmFields &= ~DM_DISPLAYFREQUENCY;
 
-    status = ::ChangeDisplaySettingsExW(monInfo.szDevice, pMode, nullptr,
+    status = ::ChangeDisplaySettingsExW(monInfo.szDevice, &mode, nullptr,
                                         CDS_FULLSCREEN, nullptr);
   }
 
@@ -87,7 +87,7 @@ void getWindowSize(HWND hWindow, uint32_t *pWidth, uint32_t *pHeight) {
     *pHeight = rect.bottom - rect.top;
 }
 
-bool resizeWindow(HWND hWindow, MullionWindowState *pState, uint32_t width,
+bool resizeWindow(HWND hWindow, MullionWindowState &state, uint32_t width,
                   uint32_t height) {
   // Adjust window position and size
   RECT newRect = {.left=0, .top=0, .right=0, .bottom=0};
@@ -128,14 +128,14 @@ bool setWindowMode(HMONITOR hMonitor, HWND hWindow, const WsiMode &mode) {
         mode.refreshRate.numerator / mode.refreshRate.denominator;
   }
 
-  return setMonitorDisplayMode(hMonitor, &devMode);
+  return setMonitorDisplayMode(hMonitor, devMode);
 }
 
 bool enterFullscreenMode(HMONITOR hMonitor, HWND hWindow,
-                         MullionWindowState *pState,
+                         MullionWindowState &state,
                          [[maybe_unused]] bool modeSwitch) {
   RECT rect = {};
-  if (!getDesktopCoordinates(hMonitor, &rect))
+  if (!getDesktopCoordinates(hMonitor, rect))
     return false;
 
   D3DKMT_ESCAPE escape = {};
@@ -149,8 +149,8 @@ bool enterFullscreenMode(HMONITOR hMonitor, HWND hWindow,
   LONG style = ::GetWindowLongW(hWindow, GWL_STYLE);
   LONG exstyle = ::GetWindowLongW(hWindow, GWL_EXSTYLE);
 
-  pState->style = style;
-  pState->exstyle = exstyle;
+  state.style = style;
+  state.exstyle = exstyle;
 
   style &= ~fullscreen_style_mask;
   exstyle &= ~fullscreen_exstyle_mask;
@@ -161,25 +161,25 @@ bool enterFullscreenMode(HMONITOR hMonitor, HWND hWindow,
   if (!::SetWindowPos(hWindow, HWND_TOPMOST, rect.left, rect.top,
                       rect.right - rect.left, rect.bottom - rect.top,
                       SWP_FRAMECHANGED | SWP_NOACTIVATE)) {
-    leaveFullscreenMode(hWindow, pState, true);
+    leaveFullscreenMode(hWindow, state, true);
     return false;
   }
 
   return true;
 }
 
-bool leaveFullscreenMode(HWND hWindow, MullionWindowState *pState,
+bool leaveFullscreenMode(HWND hWindow, MullionWindowState &state,
                          bool restoreCoordinates) {
   // Only restore the window style if the application hasn't
   // changed them. This is in line with what native DXGI does.
   LONG curStyle = ::GetWindowLongW(hWindow, GWL_STYLE) & ~WS_VISIBLE;
   LONG curExstyle = ::GetWindowLongW(hWindow, GWL_EXSTYLE) & ~WS_EX_TOPMOST;
 
-  if (curStyle == (pState->style & ~(WS_VISIBLE | fullscreen_style_mask)) &&
+  if (curStyle == (state.style & ~(WS_VISIBLE | fullscreen_style_mask)) &&
       curExstyle ==
-          (pState->exstyle & ~(WS_EX_TOPMOST | fullscreen_exstyle_mask))) {
-    ::SetWindowLongW(hWindow, GWL_STYLE, pState->style);
-    ::SetWindowLongW(hWindow, GWL_EXSTYLE, pState->exstyle);
+          (state.exstyle & ~(WS_EX_TOPMOST | fullscreen_exstyle_mask))) {
+    ::SetWindowLongW(hWindow, GWL_STYLE, state.style);
+    ::SetWindowLongW(hWindow, GWL_EXSTYLE, state.exstyle);
   }
 
   RECT empty = {};
@@ -192,13 +192,13 @@ bool leaveFullscreenMode(HWND hWindow, MullionWindowState *pState,
 
   // Restore window position and apply the style
   UINT flags = SWP_FRAMECHANGED | SWP_NOACTIVATE;
-  const RECT rect = pState->rect;
+  const RECT rect = state.rect;
 
   if (!restoreCoordinates)
     flags |= SWP_NOSIZE | SWP_NOMOVE;
 
   return ::SetWindowPos(hWindow,
-                        (pState->exstyle & WS_EX_TOPMOST) ? HWND_TOPMOST : HWND_NOTOPMOST,
+                        (state.exstyle & WS_EX_TOPMOST) ? HWND_TOPMOST : HWND_NOTOPMOST,
                         rect.left, rect.top, rect.right - rect.left,
                         rect.bottom - rect.top, flags);
 }
@@ -244,16 +244,16 @@ HMONITOR getWindowMonitor(HWND hWindow) {
 
 bool isWindow(HWND hWindow) { return ::IsWindow(hWindow); }
 
-bool updateFullscreenWindow(HMONITOR hMonitor, HWND hWindow, MullionWindowState *pState,
+bool updateFullscreenWindow(HMONITOR hMonitor, HWND hWindow, MullionWindowState &state,
                             bool forceTopmost) {
   RECT bounds = {};
-  if (!wsi::getDesktopCoordinates(hMonitor, &bounds))
+  if (!wsi::getDesktopCoordinates(hMonitor, bounds))
     return false;
   LONG style = ::GetWindowLongW(hWindow, GWL_STYLE), exstyle = ::GetWindowLongW(hWindow, GWL_EXSTYLE);
-  if ((style & ~WS_VISIBLE) != (pState->style & ~(WS_VISIBLE | fullscreen_style_mask)) ||
-      (exstyle & ~WS_EX_TOPMOST) != (pState->exstyle & ~(WS_EX_TOPMOST | fullscreen_exstyle_mask))) {
-    pState->style = style;
-    pState->exstyle = exstyle;
+  if ((style & ~WS_VISIBLE) != (state.style & ~(WS_VISIBLE | fullscreen_style_mask)) ||
+      (exstyle & ~WS_EX_TOPMOST) != (state.exstyle & ~(WS_EX_TOPMOST | fullscreen_exstyle_mask))) {
+    state.style = style;
+    state.exstyle = exstyle;
     ::SetWindowLongW(hWindow, GWL_STYLE, style & ~fullscreen_style_mask);
     ::SetWindowLongW(hWindow, GWL_EXSTYLE, exstyle & ~fullscreen_exstyle_mask);
   }

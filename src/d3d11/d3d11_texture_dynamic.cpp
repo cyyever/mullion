@@ -55,12 +55,12 @@ public:
       subresources_(std::move(subresources)) {
     this->texture_ = std::move(u_texture);
   }
-  Rc<DynamicBuffer> dynamicTexture(UINT subresource, UINT *bytes_per_row,
-                                   UINT *bytes_per_depth) final {
+  Rc<DynamicBuffer> dynamicTexture(UINT subresource, UINT &bytes_per_row,
+                                   UINT &bytes_per_depth) final {
     if (subresource < subresources_.size()) {
       auto &sub = subresources_[subresource];
-      *bytes_per_row = sub.bytes_per_row;
-      *bytes_per_depth = sub.bytes_per_depth;
+      bytes_per_row = sub.bytes_per_row;
+      bytes_per_depth = sub.bytes_per_depth;
       return sub.dynamic;
     }
     return {};
@@ -72,7 +72,7 @@ public:
                            ID3D11ShaderResourceView1 **ppView) override {
     D3D11_SHADER_RESOURCE_VIEW_DESC1 finalDesc;
     if (FAILED(
-            ExtractEntireResourceViewDescription(this->m_parent, &this->desc, pDesc, &finalDesc, this->dxgi_usage_))) {
+            ExtractEntireResourceViewDescription(this->m_parent, this->desc, pDesc, finalDesc, this->dxgi_usage_))) {
       ERR("DynamicTexture: Failed to create SRV descriptor");
       return E_INVALIDARG;
     }
@@ -87,7 +87,7 @@ public:
     if (!texture)
       return E_INVALIDARG;
     auto hr = InitializeAndNormalizeViewDescriptor(
-        this->m_parent, this->desc.MipLevels, arraySize, texture, finalDesc, descriptor
+        this->m_parent, this->desc.MipLevels, arraySize, *texture, finalDesc, descriptor
     );
     if (FAILED(hr)) {
       ERR("DynamicTexture: Failed to create texture SRV");
@@ -110,7 +110,7 @@ HRESULT CreateDynamicTexture(MTLD3D11Device *pDevice,
                                     typename tag::COM_IMPL **ppTexture) {
   WMTTextureInfo info{};
   typename tag::DESC1 finalDesc;
-  if (FAILED(CreateMTLTextureDescriptor(pDevice, pDesc, &finalDesc, &info))) {
+  if (FAILED(CreateMTLTextureDescriptor(pDevice, *pDesc, finalDesc, info))) {
     return E_INVALIDARG;
   }
 

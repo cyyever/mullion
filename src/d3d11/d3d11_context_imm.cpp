@@ -226,7 +226,7 @@ public:
     auto current_seq_id = cmd_queue.CurrentSeqId();
     auto coherent_seq_id = cmd_queue.CoherentSeqId();
     // a buffer's pitches are its length
-    if (auto dynamic = GetDynamicBuffer(pResource, &row_pitch, &bind_flags)) {
+    if (auto dynamic = GetDynamicBuffer(pResource, row_pitch, bind_flags)) {
       bool discard = MapType == D3D11_MAP_WRITE_DISCARD;
       if (discard)
         DirtyBindingsOf(GetResourceCommon(pResource), bind_flags);
@@ -238,7 +238,7 @@ public:
       };
       return S_OK;
     }
-    if (auto dynamic = GetDynamicTexture(pResource, Subresource, &row_pitch, &depth_pitch)) {
+    if (auto dynamic = GetDynamicTexture(pResource, Subresource, row_pitch, depth_pitch)) {
       DirtyBindingsOf(GetResourceCommon(pResource), D3D11_BIND_SHADER_RESOURCE);
       *pMappedResource = {
           .pData = MapDynamicBuffer(dynamic, current_seq_id, coherent_seq_id),
@@ -247,7 +247,7 @@ public:
       };
       return S_OK;
     }
-    if (auto dynamic = GetDynamicLinearTexture(pResource, &row_pitch, &depth_pitch)) {
+    if (auto dynamic = GetDynamicLinearTexture(pResource, row_pitch, depth_pitch)) {
       DirtyBindingsOf(GetResourceCommon(pResource), D3D11_BIND_SHADER_RESOURCE);
 
       dynamic->updateImmediateName(current_seq_id, dynamic->allocate(coherent_seq_id), false);

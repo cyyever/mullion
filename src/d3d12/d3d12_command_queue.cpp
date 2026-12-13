@@ -1962,7 +1962,7 @@ public:
           auto read = [&](D3D12_GPU_VIRTUAL_ADDRESS address, uint64_t length) {
             uint64_t offset;
             BufferAliases aliases;
-            auto allocation = device_->LookupBufferByVA(address, &offset, aliases);
+            auto allocation = device_->LookupBufferByVA(address, offset, aliases);
             WMTBufferInfo info{.length=length, .options=WMTResourceStorageModeShared};
             auto staging = device_->GetMTLDevice().newBuffer(info);
             if (diag::trace_encoders)

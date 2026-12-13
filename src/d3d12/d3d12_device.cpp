@@ -1869,7 +1869,7 @@ public:
     hr = ValidateResourceDescs(pDesc, pHeapProps, OptimizedClearValue);
     if (FAILED(hr))
       return hr;
-    hr = ValidateResourceStates(InitialState, pHeapProps, pDesc);
+    hr = ValidateResourceStates(InitialState, *pHeapProps, *pDesc);
     if (FAILED(hr))
       return hr;
     if (memory::LimitApplies()) {
@@ -1943,7 +1943,7 @@ public:
     hr = ValidateResourceDescs(pDesc, &heap_desc.Properties, OptimizedClearValue);
     if (FAILED(hr))
       return hr;
-    hr = ValidateResourceStates(InitialState, &heap_desc.Properties, pDesc);
+    hr = ValidateResourceStates(InitialState, heap_desc.Properties, *pDesc);
     if (FAILED(hr))
       return hr;
     // a buffer occupies its width, even on an imported heap smaller than the placement alignment (#32).
@@ -2001,7 +2001,7 @@ public:
     D3D12_HEAP_PROPERTIES heap{.Type=D3D12_HEAP_TYPE_DEFAULT};
     if (HRESULT hr = ValidateResourceDescs(pDesc, &heap, OptimizedClearValue); FAILED(hr))
       return hr;
-    if (HRESULT hr = ValidateResourceStates(InitialState, &heap, pDesc); FAILED(hr))
+    if (HRESULT hr = ValidateResourceStates(InitialState, heap, *pDesc); FAILED(hr))
       return hr;
     if (pDesc->Dimension == D3D12_RESOURCE_DIMENSION_BUFFER) {
       // BufferAllocation keeps one extra tile mapped
@@ -3044,17 +3044,17 @@ public:
   }
 
   BufferAllocation *
-  LookupBufferByVA(D3D12_GPU_VIRTUAL_ADDRESS VA, uint64_t *pOffset, BufferAliases &keep, uint64_t *pEnd) override {
+  LookupBufferByVA(D3D12_GPU_VIRTUAL_ADDRESS VA, uint64_t &offset, BufferAliases &keep, uint64_t *pEnd) override {
     std::shared_lock<mullion::shared_mutex> lock(va_lock_);
     auto *range = AtAddress(VA, pEnd);
     if (!range) {
-      *pOffset = 0;
+      offset = 0;
       return nullptr;
     }
     if (range->overlap)
       keep.emplace_back(range->overlap);
     auto *allocation = range->Cover();
-    *pOffset = VA - allocation->gpuAddress();
+    offset = VA - allocation->gpuAddress();
     return allocation;
   }
 

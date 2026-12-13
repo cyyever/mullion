@@ -282,7 +282,7 @@ AccelerationStructureInfo(
     return info;
   }
   auto at = [&](D3D12_GPU_VIRTUAL_ADDRESS address, obj_handle_t &buffer, uint64_t &offset) {
-    auto allocation = buffers && address ? device->LookupBufferByVA(address, &offset, *buffers) : nullptr;
+    auto allocation = buffers && address ? device->LookupBufferByVA(address, offset, *buffers) : nullptr;
     buffer = allocation ? allocation->buffer().handle : 0;
   };
   info.geometries.set(geometries);

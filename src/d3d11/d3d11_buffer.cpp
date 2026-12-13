@@ -218,9 +218,9 @@ public:
   }
 
   Rc<DynamicBuffer>
-  dynamicBuffer(UINT *pBufferLength, UINT *pBindFlags) override {
-    *pBufferLength = desc.ByteWidth;
-    *pBindFlags = desc.BindFlags;
+  dynamicBuffer(UINT &bufferLength, UINT &bindFlags) override {
+    bufferLength = desc.ByteWidth;
+    bindFlags = desc.BindFlags;
     return dynamic_;
   }
   Buffer *
@@ -236,7 +236,7 @@ public:
   STDMETHODCALLTYPE
   CreateRenderTargetView(const D3D11_RENDER_TARGET_VIEW_DESC1 *pDesc, ID3D11RenderTargetView1 **ppView) override {
     D3D11_RENDER_TARGET_VIEW_DESC1 finalDesc;
-    if (FAILED(ExtractEntireResourceViewDescription(m_parent, &desc, pDesc, &finalDesc, dxgi_usage_)) ||
+    if (FAILED(ExtractEntireResourceViewDescription(m_parent, desc, pDesc, finalDesc, dxgi_usage_)) ||
         finalDesc.ViewDimension != D3D11_RTV_DIMENSION_BUFFER)
       return E_INVALIDARG;
     MTL_DXGI_FORMAT_DESC format;
@@ -270,7 +270,7 @@ public:
   CreateShaderResourceView(const D3D11_SHADER_RESOURCE_VIEW_DESC1 *pDesc, ID3D11ShaderResourceView1 **ppView) override {
     D3D11_SHADER_RESOURCE_VIEW_DESC1 finalDesc;
     if (FAILED(
-            ExtractEntireResourceViewDescription(this->m_parent, &this->desc, pDesc, &finalDesc, this->dxgi_usage_))) {
+            ExtractEntireResourceViewDescription(this->m_parent, this->desc, pDesc, finalDesc, this->dxgi_usage_))) {
       return E_INVALIDARG;
     }
     if (finalDesc.ViewDimension != D3D11_SRV_DIMENSION_BUFFER &&
@@ -302,7 +302,7 @@ public:
       override {
     D3D11_UNORDERED_ACCESS_VIEW_DESC1 finalDesc;
     if (FAILED(
-            ExtractEntireResourceViewDescription(this->m_parent, &this->desc, pDesc, &finalDesc, this->dxgi_usage_))) {
+            ExtractEntireResourceViewDescription(this->m_parent, this->desc, pDesc, finalDesc, this->dxgi_usage_))) {
       return E_INVALIDARG;
     }
     if (finalDesc.ViewDimension != D3D11_UAV_DIMENSION_BUFFER) {

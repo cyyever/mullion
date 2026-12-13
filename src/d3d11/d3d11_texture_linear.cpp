@@ -63,9 +63,9 @@ TDynamicLinearTexture(
     }
     dynamic_ = new DynamicLinearTexture(this->texture_.ptr(), flags);
   }
-  Rc<DynamicLinearTexture> dynamicLinearTexture(UINT* pBytesPerRow, UINT* pBytesPerImage) final {
-    *pBytesPerRow = bytes_per_row_;
-    *pBytesPerImage = bytes_per_image_;
+  Rc<DynamicLinearTexture> dynamicLinearTexture(UINT &bytesPerRow, UINT &bytesPerImage) final {
+    bytesPerRow = bytes_per_row_;
+    bytesPerImage = bytes_per_image_;
     return dynamic_; 
   };
 
@@ -77,12 +77,12 @@ TDynamicLinearTexture(
 template <typename tag>
 HRESULT STDMETHODCALLTYPE TDynamicLinearTexture<tag>::CreateShaderResourceView(const D3D11_SHADER_RESOURCE_VIEW_DESC1 *pDesc, ID3D11ShaderResourceView1 **ppView){
   D3D11_SHADER_RESOURCE_VIEW_DESC1 finalDesc;
-  if (FAILED(ExtractEntireResourceViewDescription(this->m_parent, &this->desc, pDesc, &finalDesc, this->dxgi_usage_))) {
+  if (FAILED(ExtractEntireResourceViewDescription(this->m_parent, this->desc, pDesc, finalDesc, this->dxgi_usage_))) {
     return E_INVALIDARG;
   }
   TextureViewDescriptor descriptor;
   auto hr = InitializeAndNormalizeViewDescriptor(this->m_parent, this->desc.MipLevels, this->desc.ArraySize,
-                                                this->texture_.ptr(), finalDesc, descriptor);
+                                                *this->texture_, finalDesc, descriptor);
   if (FAILED(hr))
     return hr;
   if (!ppView) {
@@ -121,7 +121,7 @@ CreateDynamicLinearTexture(
   }
   WMTTextureInfo info{};
   D3D11_TEXTURE2D_DESC1 finalDesc;
-  if (FAILED(CreateMTLTextureDescriptor(pDevice, pDesc, &finalDesc, &info))) {
+  if (FAILED(CreateMTLTextureDescriptor(pDevice, *pDesc, finalDesc, info))) {
     return E_INVALIDARG;
   }
   if (info.mipmap_level_count > 1)
@@ -158,7 +158,7 @@ CreateDynamicLinearTexture(
   }
   WMTTextureInfo info{};
   D3D11_TEXTURE1D_DESC finalDesc;
-  if (FAILED(CreateMTLTextureDescriptor(pDevice, pDesc, &finalDesc, &info))) {
+  if (FAILED(CreateMTLTextureDescriptor(pDevice, *pDesc, finalDesc, info))) {
     return E_INVALIDARG;
   }
   if (info.mipmap_level_count > 1)

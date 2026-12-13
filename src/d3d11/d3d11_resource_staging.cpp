@@ -67,7 +67,7 @@ HRESULT CreateStagingTexture(MTLD3D11Device *pDevice,
   auto metal = pDevice->GetMTLDevice();
   typename tag::DESC1 finalDesc;
   WMTTextureInfo texDesc; // unused
-  if (FAILED(CreateMTLTextureDescriptor(pDevice, pDesc, &finalDesc, &texDesc))) {
+  if (FAILED(CreateMTLTextureDescriptor(pDevice, *pDesc, finalDesc, texDesc))) {
     return E_INVALIDARG;
   }
   std::vector<Rc<StagingResource>> subresources;
@@ -75,7 +75,7 @@ HRESULT CreateStagingTexture(MTLD3D11Device *pDevice,
   bool is_3d_tex = tag::dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D;
   for (auto &sub : EnumerateSubresources(finalDesc)) {
     uint32_t width, height, d;
-    GetMipmapSize(&finalDesc, sub.MipLevel, &width, &height, &d);
+    GetMipmapSize(finalDesc, sub.MipLevel, width, height, d);
     uint32_t bpr, bpi, buf_len;
     if (FAILED(GetLinearTextureLayout(pDevice, finalDesc, sub.MipLevel, bpr, bpi, buf_len))) {
       return E_FAIL;

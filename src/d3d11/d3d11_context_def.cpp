@@ -247,10 +247,10 @@ public:
       WrittenInPass(GetResourceCommon(pResource));
     UINT row_pitch = 0, depth_pitch = 0, bind_flags = 0;
     // a buffer's pitches are its length
-    if (auto dynamic = GetDynamicBuffer(pResource, &row_pitch, &bind_flags)) {
+    if (auto dynamic = GetDynamicBuffer(pResource, row_pitch, bind_flags)) {
       if (MapType == D3D11_MAP_WRITE_DISCARD) {
         DirtyBindingsOf(GetResourceCommon(pResource), bind_flags);
-        *pMappedResource = {MapDynamicBuffer(dynamic), row_pitch, row_pitch};
+        *pMappedResource = {.pData=MapDynamicBuffer(dynamic), .RowPitch=row_pitch, .DepthPitch=row_pitch};
         return S_OK;
       }
       auto ret = ctx_state.current_dynamic_buffer_allocations.find(dynamic.ptr());
@@ -259,10 +259,10 @@ public:
         return D3D11_ERROR_DEFERRED_CONTEXT_MAP_WITHOUT_INITIAL_DISCARD;
       }
       auto &state = ret->second;
-      *pMappedResource = {state.allocation->mappedMemory(state.suballocation), row_pitch, row_pitch};
+      *pMappedResource = {.pData=state.allocation->mappedMemory(state.suballocation), .RowPitch=row_pitch, .DepthPitch=row_pitch};
       return S_OK;
     }
-    if (auto dynamic = GetDynamicLinearTexture(pResource, &row_pitch, &depth_pitch)) {
+    if (auto dynamic = GetDynamicLinearTexture(pResource, row_pitch, depth_pitch)) {
       DirtyBindingsOf(GetResourceCommon(pResource), D3D11_BIND_SHADER_RESOURCE);
       Rc<TextureAllocation> new_allocation = dynamic->allocate(ctx_state.cmd_queue.CoherentSeqId());
       uint32_t id = ctx_state.current_cmdlist->used_dynamic_lineartextures.size();
@@ -281,12 +281,12 @@ public:
         auto _ = texture->rename(forward_rc(allocation));
       });
 
-      *pMappedResource = {new_allocation->mappedMemory, row_pitch, depth_pitch};
+      *pMappedResource = {.pData=new_allocation->mappedMemory, .RowPitch=row_pitch, .DepthPitch=depth_pitch};
       return S_OK;
     }
-    if (auto dynamic = GetDynamicTexture(pResource, Subresource, &row_pitch, &depth_pitch)) {
+    if (auto dynamic = GetDynamicTexture(pResource, Subresource, row_pitch, depth_pitch)) {
       DirtyBindingsOf(GetResourceCommon(pResource), D3D11_BIND_SHADER_RESOURCE);
-      *pMappedResource = {MapDynamicBuffer(dynamic), row_pitch, depth_pitch};
+      *pMappedResource = {.pData=MapDynamicBuffer(dynamic), .RowPitch=row_pitch, .DepthPitch=depth_pitch};
       return S_OK;
     }
     return E_INVALIDARG;

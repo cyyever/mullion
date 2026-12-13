@@ -1524,7 +1524,7 @@ private:
       return E_INVALIDARG;
     Desc desc;
     WMTTextureInfo info{};
-    if (FAILED(CreateMTLTextureDescriptor(this, pDesc, &desc, &info)))
+    if (FAILED(CreateMTLTextureDescriptor(this, *pDesc, desc, info)))
       return E_INVALIDARG;
     if (pInitialData) {
       for (auto sub : EnumerateSubresources(desc)) {

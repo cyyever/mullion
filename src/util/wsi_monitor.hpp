@@ -66,17 +66,17 @@ bool getDisplayName(HMONITOR hMonitor, WCHAR (&Name)[32]);
 /**
  * \brief Get the encompassing coords of a monitor
  */
-bool getDesktopCoordinates(HMONITOR hMonitor, RECT *pRect);
+bool getDesktopCoordinates(HMONITOR hMonitor, RECT &rect);
 
 /**
  * \brief Get the nth display mode
  *
  * \param [in] hMonitor The monitor
  * \param [in] modeNumber The nth mode
- * \param [out] pMode The resultant mode
+ * \param [out] mode The resultant mode
  * \returns \c true on success, \c false if the mode could not be found
  */
-bool getDisplayMode(HMONITOR hMonitor, uint32_t modeNumber, WsiMode *pMode);
+bool getDisplayMode(HMONITOR hMonitor, uint32_t modeNumber, WsiMode &mode);
 
 /**
  * \brief Get the current display mode
@@ -84,10 +84,10 @@ bool getDisplayMode(HMONITOR hMonitor, uint32_t modeNumber, WsiMode *pMode);
  * This is the display mode right now.
  *
  * \param [in] hMonitor The monitor
- * \param [out] pMode The resultant mode
+ * \param [out] mode The resultant mode
  * \returns \c true on success, \c false on failure
  */
-bool getCurrentDisplayMode(HMONITOR hMonitor, WsiMode *pMode);
+bool getCurrentDisplayMode(HMONITOR hMonitor, WsiMode &mode);
 
 /**
  * \brief Get the current display mode
@@ -96,9 +96,9 @@ bool getCurrentDisplayMode(HMONITOR hMonitor, WsiMode *pMode);
  * default desktop.
  *
  * \param [in] hMonitor The monitor
- * \param [out] pMode The resultant mode
+ * \param [out] mode The resultant mode
  * \returns \c true on success, \c false on failure
  */
-bool getDesktopDisplayMode(HMONITOR hMonitor, WsiMode *pMode);
+bool getDesktopDisplayMode(HMONITOR hMonitor, WsiMode &mode);
 
 } // namespace mullion::wsi

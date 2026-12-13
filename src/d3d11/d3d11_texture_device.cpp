@@ -292,7 +292,7 @@ public:
   HRESULT
   CreateTextureView(const Desc *pDesc, View **ppView, Make make) {
     Desc finalDesc;
-    if (FAILED(ExtractEntireResourceViewDescription(this->m_parent, &this->desc, pDesc, &finalDesc, this->dxgi_usage_)))
+    if (FAILED(ExtractEntireResourceViewDescription(this->m_parent, this->desc, pDesc, finalDesc, this->dxgi_usage_)))
       return E_INVALIDARG;
     auto texture = viewTexture(finalDesc.Format);
     if (!texture)
@@ -305,11 +305,11 @@ public:
         std::is_same_v<Desc, D3D11_RENDER_TARGET_VIEW_DESC1> || std::is_same_v<Desc, D3D11_DEPTH_STENCIL_VIEW_DESC>
     )
       hr = InitializeAndNormalizeViewDescriptor(
-          this->m_parent, this->desc.MipLevels, ViewSlices(), texture, finalDesc, attachment, descriptor
+          this->m_parent, this->desc.MipLevels, ViewSlices(), *texture, finalDesc, attachment, descriptor
       );
     else
       hr = InitializeAndNormalizeViewDescriptor(
-          this->m_parent, this->desc.MipLevels, ViewSlices(), texture, finalDesc, descriptor
+          this->m_parent, this->desc.MipLevels, ViewSlices(), *texture, finalDesc, descriptor
       );
     if (FAILED(hr))
       return hr;
@@ -468,7 +468,7 @@ HRESULT CreateDeviceTexture(MTLD3D11Device *pDevice,
                                        D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX)) &&
                  !pDevice->shares_with_d3d12;
   bool defers = false;
-  if (FAILED(CreateMTLTextureDescriptor(pDevice, pDesc, &finalDesc, &info, movable ? &defers : nullptr))) {
+  if (FAILED(CreateMTLTextureDescriptor(pDevice, *pDesc, finalDesc, info, movable ? &defers : nullptr))) {
     return E_INVALIDARG;
   }
   info.usage = WMTTextureUsage(info.usage | usage);
@@ -789,7 +789,7 @@ ImportSharedTextureInternal(
 ) {
   WMTTextureInfo info{};
   typename tag::DESC1 finalDesc;
-  if (FAILED(CreateMTLTextureDescriptor(pDevice, pDescUnchecked, &finalDesc, &info)))
+  if (FAILED(CreateMTLTextureDescriptor(pDevice, *pDescUnchecked, finalDesc, info)))
     return E_INVALIDARG;
 
   auto texture = Rc<Texture>(new Texture(info, pDevice->GetMTLDevice()));
@@ -851,7 +851,7 @@ WrapTextureInternal(
 ) {
   WMTTextureInfo info{};
   typename tag::DESC1 finalDesc;
-  if (FAILED(CreateMTLTextureDescriptor(pDevice, pDescUnchecked, &finalDesc, &info)))
+  if (FAILED(CreateMTLTextureDescriptor(pDevice, *pDescUnchecked, finalDesc, info)))
     return E_INVALIDARG;
   MTL_DXGI_FORMAT_DESC format;
   MTLQueryDXGIFormat(pDevice->GetMTLDevice(), finalDesc.Format, format);

@@ -67,7 +67,7 @@ bool getDisplayName(HMONITOR hMonitor, WCHAR (&Name)[32]) {
   return true;
 }
 
-bool getDesktopCoordinates(HMONITOR hMonitor, RECT *pRect) {
+bool getDesktopCoordinates(HMONITOR hMonitor, RECT &rect) {
   ::MONITORINFOEXW monInfo;
   monInfo.cbSize = sizeof(monInfo);
 
@@ -76,21 +76,21 @@ bool getDesktopCoordinates(HMONITOR hMonitor, RECT *pRect) {
     return false;
   }
 
-  *pRect = monInfo.rcMonitor;
+  rect = monInfo.rcMonitor;
 
   return true;
 }
 
-static inline void convertMode(const DEVMODEW &mode, WsiMode *pMode) {
-  pMode->width = mode.dmPelsWidth;
-  pMode->height = mode.dmPelsHeight;
-  pMode->refreshRate = WsiRational{.numerator=mode.dmDisplayFrequency * 1000, .denominator=1000};
-  pMode->bitsPerPixel = mode.dmBitsPerPel;
-  pMode->interlaced = mode.dmDisplayFlags & DM_INTERLACED;
+static inline void convertMode(const DEVMODEW &mode, WsiMode &outMode) {
+  outMode.width = mode.dmPelsWidth;
+  outMode.height = mode.dmPelsHeight;
+  outMode.refreshRate = WsiRational{.numerator=mode.dmDisplayFrequency * 1000, .denominator=1000};
+  outMode.bitsPerPixel = mode.dmBitsPerPel;
+  outMode.interlaced = mode.dmDisplayFlags & DM_INTERLACED;
 }
 
 static inline bool retrieveDisplayMode(HMONITOR hMonitor, DWORD modeNumber,
-                                       WsiMode *pMode) {
+                                       WsiMode &mode) {
   // Query monitor info to get the device name
   ::MONITORINFOEXW monInfo;
   monInfo.cbSize = sizeof(monInfo);
@@ -106,21 +106,21 @@ static inline bool retrieveDisplayMode(HMONITOR hMonitor, DWORD modeNumber,
   if (!::EnumDisplaySettingsW(monInfo.szDevice, modeNumber, &devMode))
     return false;
 
-  convertMode(devMode, pMode);
+  convertMode(devMode, mode);
 
   return true;
 }
 
-bool getDisplayMode(HMONITOR hMonitor, uint32_t modeNumber, WsiMode *pMode) {
-  return retrieveDisplayMode(hMonitor, modeNumber, pMode);
+bool getDisplayMode(HMONITOR hMonitor, uint32_t modeNumber, WsiMode &mode) {
+  return retrieveDisplayMode(hMonitor, modeNumber, mode);
 }
 
-bool getCurrentDisplayMode(HMONITOR hMonitor, WsiMode *pMode) {
-  return retrieveDisplayMode(hMonitor, ENUM_CURRENT_SETTINGS, pMode);
+bool getCurrentDisplayMode(HMONITOR hMonitor, WsiMode &mode) {
+  return retrieveDisplayMode(hMonitor, ENUM_CURRENT_SETTINGS, mode);
 }
 
-bool getDesktopDisplayMode(HMONITOR hMonitor, WsiMode *pMode) {
-  return retrieveDisplayMode(hMonitor, ENUM_REGISTRY_SETTINGS, pMode);
+bool getDesktopDisplayMode(HMONITOR hMonitor, WsiMode &mode) {
+  return retrieveDisplayMode(hMonitor, ENUM_REGISTRY_SETTINGS, mode);
 }
 
 } // namespace mullion::wsi

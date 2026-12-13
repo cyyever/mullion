@@ -191,7 +191,7 @@ public:
     if (pDesc == nullptr)
       return FAIL(DXGI_ERROR_INVALID_CALL);
 
-    if (!wsi::getDesktopCoordinates(monitor_, &pDesc->DesktopCoordinates)) {
+    if (!wsi::getDesktopCoordinates(monitor_, pDesc->DesktopCoordinates)) {
       ERR("Failed to query monitor coords");
       return E_FAIL;
     }
@@ -278,7 +278,7 @@ public:
     // come once a period of the current mode's refresh rate, counted from the steady clock's epoch
     wsi::WsiMode mode = {};
     double hz = 0;
-    if (wsi::getCurrentDisplayMode(monitor_, &mode) && mode.refreshRate.denominator)
+    if (wsi::getCurrentDisplayMode(monitor_, mode) && mode.refreshRate.denominator)
       hz = double(mode.refreshRate.numerator) / double(mode.refreshRate.denominator);
     // 0 or 1 is "the display hardware's default" (DEVMODE, dmDisplayFrequency)
     if (hz <= 1)
@@ -400,7 +400,7 @@ public:
 
     std::vector<DXGI_MODE_DESC1> modeList;
 
-    while (wsi::getDisplayMode(monitor_, srcModeId++, &devMode)) {
+    while (wsi::getDisplayMode(monitor_, srcModeId++, devMode)) {
       // Only enumerate interlaced modes if requested.
       if (devMode.interlaced && !(Flags & DXGI_ENUM_MODES_INTERLACED))
         continue;
@@ -468,7 +468,7 @@ public:
       return FAIL(DXGI_ERROR_INVALID_CALL);
 
     wsi::WsiMode activeWsiMode = {};
-    wsi::getCurrentDisplayMode(monitor_, &activeWsiMode);
+    wsi::getCurrentDisplayMode(monitor_, activeWsiMode);
 
     DXGI_MODE_DESC1 activeMode = ConvertDisplayMode(activeWsiMode);
 

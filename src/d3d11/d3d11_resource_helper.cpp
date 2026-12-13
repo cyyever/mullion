@@ -10,21 +10,21 @@ namespace mullion {
 
 template <>
 HRESULT
-ExtractEntireResourceViewDescription(const D3D11_BUFFER_DESC *, D3D11_RENDER_TARGET_VIEW_DESC1 *) {
+ExtractEntireResourceViewDescription(const D3D11_BUFFER_DESC &, D3D11_RENDER_TARGET_VIEW_DESC1 &) {
   return E_INVALIDARG;
 }
 
 template <>
 HRESULT ExtractEntireResourceViewDescription<D3D11_BUFFER_DESC,
                                              D3D11_SHADER_RESOURCE_VIEW_DESC1>(
-    const D3D11_BUFFER_DESC *pResourceDesc,
-    D3D11_SHADER_RESOURCE_VIEW_DESC1 *pViewDescOut) {
-  if (pResourceDesc->MiscFlags & D3D11_RESOURCE_MISC_BUFFER_STRUCTURED) {
-    pViewDescOut->Format = DXGI_FORMAT_UNKNOWN;
-    pViewDescOut->ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
-    pViewDescOut->Buffer.FirstElement = 0;
-    pViewDescOut->Buffer.NumElements =
-        pResourceDesc->ByteWidth / pResourceDesc->StructureByteStride;
+    const D3D11_BUFFER_DESC &resourceDesc,
+    D3D11_SHADER_RESOURCE_VIEW_DESC1 &viewDescOut) {
+  if (resourceDesc.MiscFlags & D3D11_RESOURCE_MISC_BUFFER_STRUCTURED) {
+    viewDescOut.Format = DXGI_FORMAT_UNKNOWN;
+    viewDescOut.ViewDimension = D3D11_SRV_DIMENSION_BUFFER;
+    viewDescOut.Buffer.FirstElement = 0;
+    viewDescOut.Buffer.NumElements =
+        resourceDesc.ByteWidth / resourceDesc.StructureByteStride;
   } else {
     return E_FAIL;
   }
@@ -34,15 +34,15 @@ HRESULT ExtractEntireResourceViewDescription<D3D11_BUFFER_DESC,
 template <>
 HRESULT ExtractEntireResourceViewDescription<D3D11_BUFFER_DESC,
                                              D3D11_UNORDERED_ACCESS_VIEW_DESC1>(
-    const D3D11_BUFFER_DESC *pResourceDesc,
-    D3D11_UNORDERED_ACCESS_VIEW_DESC1 *pViewDescOut) {
-  if (pResourceDesc->MiscFlags & D3D11_RESOURCE_MISC_BUFFER_STRUCTURED) {
-    pViewDescOut->Format = DXGI_FORMAT_UNKNOWN;
-    pViewDescOut->ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
-    pViewDescOut->Buffer.FirstElement = 0;
-    pViewDescOut->Buffer.NumElements =
-        pResourceDesc->ByteWidth / pResourceDesc->StructureByteStride;
-    pViewDescOut->Buffer.Flags = 0;
+    const D3D11_BUFFER_DESC &resourceDesc,
+    D3D11_UNORDERED_ACCESS_VIEW_DESC1 &viewDescOut) {
+  if (resourceDesc.MiscFlags & D3D11_RESOURCE_MISC_BUFFER_STRUCTURED) {
+    viewDescOut.Format = DXGI_FORMAT_UNKNOWN;
+    viewDescOut.ViewDimension = D3D11_UAV_DIMENSION_BUFFER;
+    viewDescOut.Buffer.FirstElement = 0;
+    viewDescOut.Buffer.NumElements =
+        resourceDesc.ByteWidth / resourceDesc.StructureByteStride;
+    viewDescOut.Buffer.Flags = 0;
   } else {
     return E_FAIL;
   }
@@ -80,11 +80,9 @@ template <> struct ViewDimensions<D3D11_UNORDERED_ACCESS_VIEW_DESC1> {
 // multisampled texture no unordered access view
 template <typename RESOURCE_DESC, typename VIEW_DESC>
 HRESULT
-ExtractEntireResourceViewDescription(const RESOURCE_DESC *pResourceDesc, VIEW_DESC *pViewDescOut) {
+ExtractEntireResourceViewDescription(const RESOURCE_DESC &res, VIEW_DESC &out) {
   using D = ViewDimensions<VIEW_DESC>;
   constexpr bool srv = std::is_same_v<VIEW_DESC, D3D11_SHADER_RESOURCE_VIEW_DESC1>;
-  auto &res = *pResourceDesc;
-  auto &out = *pViewDescOut;
   auto mips = [&](auto &view) {
     if constexpr (srv)
       view.MipLevels = res.MipLevels;
@@ -146,10 +144,10 @@ ExtractEntireResourceViewDescription(const RESOURCE_DESC *pResourceDesc, VIEW_DE
 }
 
 #define MULLION_WHOLE_VIEWS(RESOURCE_DESC)                                                                            \
-  template HRESULT ExtractEntireResourceViewDescription(const RESOURCE_DESC *, D3D11_SHADER_RESOURCE_VIEW_DESC1 *);   \
-  template HRESULT ExtractEntireResourceViewDescription(const RESOURCE_DESC *, D3D11_UNORDERED_ACCESS_VIEW_DESC1 *);  \
-  template HRESULT ExtractEntireResourceViewDescription(const RESOURCE_DESC *, D3D11_RENDER_TARGET_VIEW_DESC1 *);     \
-  template HRESULT ExtractEntireResourceViewDescription(const RESOURCE_DESC *, D3D11_DEPTH_STENCIL_VIEW_DESC *);
+  template HRESULT ExtractEntireResourceViewDescription(const RESOURCE_DESC &, D3D11_SHADER_RESOURCE_VIEW_DESC1 &);   \
+  template HRESULT ExtractEntireResourceViewDescription(const RESOURCE_DESC &, D3D11_UNORDERED_ACCESS_VIEW_DESC1 &);  \
+  template HRESULT ExtractEntireResourceViewDescription(const RESOURCE_DESC &, D3D11_RENDER_TARGET_VIEW_DESC1 &);     \
+  template HRESULT ExtractEntireResourceViewDescription(const RESOURCE_DESC &, D3D11_DEPTH_STENCIL_VIEW_DESC &);
 MULLION_WHOLE_VIEWS(D3D11_TEXTURE1D_DESC)
 MULLION_WHOLE_VIEWS(D3D11_TEXTURE2D_DESC1)
 MULLION_WHOLE_VIEWS(D3D11_TEXTURE3D_DESC1)
@@ -160,7 +158,7 @@ CreateMTLTextureDescriptorInternal(
     MTLD3D11Device *pDevice, D3D11_RESOURCE_DIMENSION Dimension, UINT Width,
     UINT Height, UINT Depth, UINT ArraySize, UINT SampleCount, UINT BindFlags,
     UINT CPUAccessFlags, UINT MiscFlags, D3D11_USAGE Usage, UINT MipLevels,
-    DXGI_FORMAT Format, WMTTextureInfo *pDescOut, bool *pDefersFormatView) {
+    DXGI_FORMAT Format, WMTTextureInfo &descOut, bool *pDefersFormatView) {
   if (Width == 0 || Height == 0 || Depth == 0 || ArraySize == 0 || SampleCount == 0)
     return E_INVALIDARG;
 
@@ -250,20 +248,20 @@ CreateMTLTextureDescriptorInternal(
       return E_INVALIDARG;
     }
   }
-  pDescOut->pixel_format = ORIGINAL_FORMAT(metal_format.PixelFormat);
+  descOut.pixel_format = ORIGINAL_FORMAT(metal_format.PixelFormat);
   // a stencil view's format is not one Metal makes textures in: the texture is the depth stencil one it is a view of
-  if (pDescOut->pixel_format == WMTPixelFormatX32_Stencil8)
-    pDescOut->pixel_format = WMTPixelFormatDepth32Float_Stencil8;
+  if (descOut.pixel_format == WMTPixelFormatX32_Stencil8)
+    descOut.pixel_format = WMTPixelFormatDepth32Float_Stencil8;
 
   auto capability =
-      MTLGetDXGIFormatCapability(metal_format, pDevice->GetMTLPixelFormatCapability(pDescOut->pixel_format));
+      MTLGetDXGIFormatCapability(metal_format, pDevice->GetMTLPixelFormatCapability(descOut.pixel_format));
   if ((BindFlags & D3D11_BIND_RENDER_TARGET) && !any_bit_set(capability & FormatCapability::Color))
     return E_INVALIDARG;
   // an sRGB format is asked as the format it encodes: Windows makes an sRGB texture with the flag (Wine's
   // test_create_unordered_access_view), though each view of it for unordered access is refused, "any format that
   // supports being bound at the RenderTarget except for SRGB formats" (D3D11.3 5.3.9.2)
-  auto encoded = Forget_sRGB(pDescOut->pixel_format);
-  bool srgb = encoded != pDescOut->pixel_format;
+  auto encoded = Forget_sRGB(descOut.pixel_format);
+  bool srgb = encoded != descOut.pixel_format;
   if ((BindFlags & D3D11_BIND_UNORDERED_ACCESS) &&
       ((BindFlags & D3D11_BIND_DEPTH_STENCIL) ||
        !TypedUnorderedAccess(
@@ -273,7 +271,7 @@ CreateMTLTextureDescriptorInternal(
     return E_INVALIDARG;
   // a plane's format is the one a shader reads the depth stencil texture in
   if ((BindFlags & D3D11_BIND_SHADER_RESOURCE) && any_bit_set(capability & FormatCapability::DepthStencil) &&
-      !(metal_format.Flag & MTL_DXGI_FORMAT_TYPELESS) && metal_format.PixelFormat == pDescOut->pixel_format)
+      !(metal_format.Flag & MTL_DXGI_FORMAT_TYPELESS) && metal_format.PixelFormat == descOut.pixel_format)
     return E_INVALIDARG;
   // D3D11.3 19.1.4 only permits shader reads of the shared-exponent format, even when Metal can render it
   if (Format == DXGI_FORMAT_R9G9B9E5_SHAREDEXP && (BindFlags & ~D3D11_BIND_SHADER_RESOURCE))
@@ -297,7 +295,7 @@ CreateMTLTextureDescriptorInternal(
     // typeless texture is one (CastsToR32UnorderedAccess), and so is a uint clear's integer view, but for a format
     // whose values hold all its bit patterns, which ClearUnorderedAccessViewUint writes as those values instead
     // (GetUIntClearWrite's Unorm and Float, as ClearUAV::begin does for Direct3D 12)
-    auto pixel = pDescOut->pixel_format;
+    auto pixel = descOut.pixel_format;
     auto write = GetUIntClearWrite(pixel);
     if (CastsToR32UnorderedAccess(Format) ||
         (MTLGetUnsignedIntegerFormat(pixel) != pixel && write != UIntClearWrite::Unorm && write != UIntClearWrite::Float))
@@ -318,8 +316,8 @@ CreateMTLTextureDescriptorInternal(
   // a copy into a staging depth stencil reads the stencil through an X32_Stencil8 view, as D3D12 does. A typeless
   // depth texture keeps the view its planes are read through
   if ((metal_format.Flag & (MTL_DXGI_FORMAT_VIDEO_PLANAR | MTL_DXGI_FORMAT_EMULATED_RGB32)) ||
-      pDescOut->pixel_format == WMTPixelFormatDepth32Float_Stencil8 ||
-      ((metal_format.Flag & MTL_DXGI_FORMAT_TYPELESS) && DepthStencilPlanarFlags(pDescOut->pixel_format))) {
+      descOut.pixel_format == WMTPixelFormatDepth32Float_Stencil8 ||
+      ((metal_format.Flag & MTL_DXGI_FORMAT_TYPELESS) && DepthStencilPlanarFlags(descOut.pixel_format))) {
     metal_usage |= WMTTextureUsagePixelFormatView;
   }
   // a typeless color texture's views need Metal's format view only where its family's formats differ in layout, not
@@ -330,19 +328,19 @@ CreateMTLTextureDescriptorInternal(
   // the caller can move the texture to an allocation with the usage then (pDefersFormatView, Texture::deferFormatView)
   // Apple10 GPUs (the M6) read and write a view in another layout of a texture without it, as Direct3D 12 finds
   // (PopulateWMTTextureInfo): there no typeless texture needs it
-  auto motion = MotionVectorFormat(pDescOut->pixel_format);
-  bool casts = ((metal_format.Flag & MTL_DXGI_FORMAT_TYPELESS) && !DepthStencilPlanarFlags(pDescOut->pixel_format) &&
+  auto motion = MotionVectorFormat(descOut.pixel_format);
+  bool casts = ((metal_format.Flag & MTL_DXGI_FORMAT_TYPELESS) && !DepthStencilPlanarFlags(descOut.pixel_format) &&
                 !pDevice->GetMTLDevice().supportsFamily(WMTGPUFamilyApple10) &&
                 CastsAcrossLayouts(pDevice->GetMTLDevice(), Format, false)) ||
                ((pDefersFormatView || (BindFlags & (D3D11_BIND_RENDER_TARGET | D3D11_BIND_UNORDERED_ACCESS))) &&
-                motion != WMTPixelFormatInvalid && motion != pDescOut->pixel_format);
+                motion != WMTPixelFormatInvalid && motion != descOut.pixel_format);
 
   // a resolve Metal cannot do renders its destination, any single-sampled default texture (ResolveSubresource)
   if (Usage == D3D11_USAGE_DEFAULT && Dimension == D3D11_RESOURCE_DIMENSION_TEXTURE2D && SampleCount == 1 &&
       any_bit_set(capability & FormatCapability::Color))
     metal_usage |= WMTTextureUsageRenderTarget;
 
-  if ((MiscFlags & D3D11_RESOURCE_MISC_GENERATE_MIPS) && MipmapFormat(pDescOut->pixel_format) != pDescOut->pixel_format)
+  if ((MiscFlags & D3D11_RESOURCE_MISC_GENERATE_MIPS) && MipmapFormat(descOut.pixel_format) != descOut.pixel_format)
     metal_usage |= WMTTextureUsagePixelFormatView;
 
   if (metal_format.Flag & (MTL_DXGI_FORMAT_DEPTH_PLANER | MTL_DXGI_FORMAT_STENCIL_PLANER)) {
@@ -355,7 +353,7 @@ CreateMTLTextureDescriptorInternal(
     else
       metal_usage |= WMTTextureUsagePixelFormatView;
   }
-  pDescOut->usage = metal_usage;
+  descOut.usage = metal_usage;
 
   auto options = (WMTResourceOptions)0;
   switch (Usage) {
@@ -376,16 +374,16 @@ CreateMTLTextureDescriptorInternal(
     break;
   }
 
-  pDescOut->options = options;
+  descOut.options = options;
 
   if (MipLevels == 0) {
-    pDescOut->mipmap_level_count = mip_limit;
+    descOut.mipmap_level_count = mip_limit;
   } else {
-    pDescOut->mipmap_level_count = MipLevels;
+    descOut.mipmap_level_count = MipLevels;
   }
 
-  pDescOut->sample_count = 1;
-  pDescOut->array_length = 1;
+  descOut.sample_count = 1;
+  descOut.array_length = 1;
 
   switch (Dimension) {
   default: {
@@ -394,103 +392,103 @@ CreateMTLTextureDescriptorInternal(
   }
   case D3D11_RESOURCE_DIMENSION_TEXTURE1D:
     if (ArraySize > 1) {
-      pDescOut->type = WMTTextureType2DArray;
-      pDescOut->array_length = ArraySize;
+      descOut.type = WMTTextureType2DArray;
+      descOut.array_length = ArraySize;
     } else {
-      pDescOut->type = WMTTextureType2D;
+      descOut.type = WMTTextureType2D;
     }
     break;
   case D3D11_RESOURCE_DIMENSION_TEXTURE2D:
     if (SampleCount > 1) {
-      pDescOut->sample_count = RasterSampleCount(pDevice->GetMTLDevice(), SampleCount);
-      if (!pDescOut->sample_count) {
+      descOut.sample_count = RasterSampleCount(pDevice->GetMTLDevice(), SampleCount);
+      if (!descOut.sample_count) {
         ERR("CreateMTLTextureDescriptorInternal: sample count ", SampleCount,
             " is not supported.");
         return E_INVALIDARG;
       }
       if (ArraySize > 1) {
-        pDescOut->type = WMTTextureType2DMultisampleArray;
-        pDescOut->array_length = ArraySize;
+        descOut.type = WMTTextureType2DMultisampleArray;
+        descOut.array_length = ArraySize;
       } else {
-        pDescOut->type = WMTTextureType2DMultisample;
+        descOut.type = WMTTextureType2DMultisample;
       }
     } else {
       if (ArraySize > 1) {
-        pDescOut->type = WMTTextureType2DArray;
-        pDescOut->array_length = ArraySize;
+        descOut.type = WMTTextureType2DArray;
+        descOut.array_length = ArraySize;
       } else {
-        pDescOut->type = WMTTextureType2D;
+        descOut.type = WMTTextureType2D;
       }
     }
     break;
   case D3D11_RESOURCE_DIMENSION_TEXTURE3D:
-    pDescOut->type = WMTTextureType3D;
+    descOut.type = WMTTextureType3D;
     break;
   }
-  pDescOut->width = Width;
-  pDescOut->height = Height;
-  pDescOut->depth = Depth;
+  descOut.width = Width;
+  descOut.height = Height;
+  descOut.depth = Depth;
 
   return S_OK;
 };
 
 template <>
 HRESULT CreateMTLTextureDescriptor(MTLD3D11Device *pDevice,
-                                   const D3D11_TEXTURE1D_DESC *pDesc,
-                                   D3D11_TEXTURE1D_DESC *pOutDesc,
-                                   WMTTextureInfo *pMtlDescOut, bool *pDefersFormatView) {
+                                   const D3D11_TEXTURE1D_DESC &desc,
+                                   D3D11_TEXTURE1D_DESC &outDesc,
+                                   WMTTextureInfo &mtlDescOut, bool *pDefersFormatView) {
   auto hr = CreateMTLTextureDescriptorInternal(
-      pDevice, D3D11_RESOURCE_DIMENSION_TEXTURE1D, pDesc->Width, 1, 1,
-      pDesc->ArraySize, 1, pDesc->BindFlags, pDesc->CPUAccessFlags,
-      pDesc->MiscFlags, pDesc->Usage, pDesc->MipLevels, pDesc->Format,
-      pMtlDescOut, pDefersFormatView);
+      pDevice, D3D11_RESOURCE_DIMENSION_TEXTURE1D, desc.Width, 1, 1,
+      desc.ArraySize, 1, desc.BindFlags, desc.CPUAccessFlags,
+      desc.MiscFlags, desc.Usage, desc.MipLevels, desc.Format,
+      mtlDescOut, pDefersFormatView);
   if (SUCCEEDED(hr)) {
-    *pOutDesc = *pDesc;
-    pOutDesc->MipLevels = (*pMtlDescOut).mipmap_level_count;
+    outDesc = desc;
+    outDesc.MipLevels = mtlDescOut.mipmap_level_count;
   }
   return hr;
 }
 
 template <>
 HRESULT CreateMTLTextureDescriptor(MTLD3D11Device *pDevice,
-                                   const D3D11_TEXTURE2D_DESC1 *pDesc,
-                                   D3D11_TEXTURE2D_DESC1 *pOutDesc,
-                                   WMTTextureInfo *pMtlDescOut, bool *pDefersFormatView) {
-  if (pDesc->Format == DXGI_FORMAT_NV12 && pDesc->SampleDesc.Quality)
+                                   const D3D11_TEXTURE2D_DESC1 &desc,
+                                   D3D11_TEXTURE2D_DESC1 &outDesc,
+                                   WMTTextureInfo &mtlDescOut, bool *pDefersFormatView) {
+  if (desc.Format == DXGI_FORMAT_NV12 && desc.SampleDesc.Quality)
     return E_INVALIDARG;
   UINT quality_levels = 0;
-  if (FAILED(pDevice->CheckMultisampleQualityLevels(pDesc->Format, pDesc->SampleDesc.Count, &quality_levels)) ||
+  if (FAILED(pDevice->CheckMultisampleQualityLevels(desc.Format, desc.SampleDesc.Count, &quality_levels)) ||
       !quality_levels ||
-      (pDesc->SampleDesc.Quality >= quality_levels &&
+      (desc.SampleDesc.Quality >= quality_levels &&
        (pDevice->GetFeatureLevel() < D3D_FEATURE_LEVEL_10_1 ||
-        (pDesc->SampleDesc.Quality != D3D11_STANDARD_MULTISAMPLE_PATTERN &&
-         pDesc->SampleDesc.Quality != D3D11_CENTER_MULTISAMPLE_PATTERN))))
+        (desc.SampleDesc.Quality != D3D11_STANDARD_MULTISAMPLE_PATTERN &&
+         desc.SampleDesc.Quality != D3D11_CENTER_MULTISAMPLE_PATTERN))))
     return E_INVALIDARG;
   auto hr = CreateMTLTextureDescriptorInternal(
-      pDevice, D3D11_RESOURCE_DIMENSION_TEXTURE2D, pDesc->Width, pDesc->Height,
-      1, pDesc->ArraySize, pDesc->SampleDesc.Count, pDesc->BindFlags,
-      pDesc->CPUAccessFlags, pDesc->MiscFlags, pDesc->Usage, pDesc->MipLevels,
-      pDesc->Format, pMtlDescOut, pDefersFormatView);
+      pDevice, D3D11_RESOURCE_DIMENSION_TEXTURE2D, desc.Width, desc.Height,
+      1, desc.ArraySize, desc.SampleDesc.Count, desc.BindFlags,
+      desc.CPUAccessFlags, desc.MiscFlags, desc.Usage, desc.MipLevels,
+      desc.Format, mtlDescOut, pDefersFormatView);
   if (SUCCEEDED(hr)) {
-    *pOutDesc = *pDesc;
-    pOutDesc->MipLevels = (*pMtlDescOut).mipmap_level_count;
+    outDesc = desc;
+    outDesc.MipLevels = mtlDescOut.mipmap_level_count;
   }
   return hr;
 }
 
 template <>
 HRESULT CreateMTLTextureDescriptor(MTLD3D11Device *pDevice,
-                                   const D3D11_TEXTURE3D_DESC1 *pDesc,
-                                   D3D11_TEXTURE3D_DESC1 *pOutDesc,
-                                   WMTTextureInfo *pMtlDescOut, bool *pDefersFormatView) {
+                                   const D3D11_TEXTURE3D_DESC1 &desc,
+                                   D3D11_TEXTURE3D_DESC1 &outDesc,
+                                   WMTTextureInfo &mtlDescOut, bool *pDefersFormatView) {
   auto hr = CreateMTLTextureDescriptorInternal(
-      pDevice, D3D11_RESOURCE_DIMENSION_TEXTURE3D, pDesc->Width, pDesc->Height,
-      pDesc->Depth, 1, 1, pDesc->BindFlags, pDesc->CPUAccessFlags,
-      pDesc->MiscFlags, pDesc->Usage, pDesc->MipLevels, pDesc->Format,
-      pMtlDescOut, pDefersFormatView);
+      pDevice, D3D11_RESOURCE_DIMENSION_TEXTURE3D, desc.Width, desc.Height,
+      desc.Depth, 1, 1, desc.BindFlags, desc.CPUAccessFlags,
+      desc.MiscFlags, desc.Usage, desc.MipLevels, desc.Format,
+      mtlDescOut, pDefersFormatView);
   if (SUCCEEDED(hr)) {
-    *pOutDesc = *pDesc;
-    pOutDesc->MipLevels = (*pMtlDescOut).mipmap_level_count;
+    outDesc = desc;
+    outDesc.MipLevels = mtlDescOut.mipmap_level_count;
   }
   return hr;
 }
@@ -515,7 +513,7 @@ GetLinearTextureLayout(
     return E_FAIL;
   }
   uint32_t w, h, d;
-  GetMipmapSize(&Desc, level, &w, &h, &d);
+  GetMipmapSize(Desc, level, w, h, d);
   if (metal_format.Flag & MTL_DXGI_FORMAT_BC) {
     // a row of blocks is four rows of texels
     BytesPerRow = metal_format.BytesPerTexel * align(w, 4) >> 2;

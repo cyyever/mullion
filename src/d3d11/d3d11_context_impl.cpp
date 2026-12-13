@@ -1120,7 +1120,7 @@ public:
         return;
       UINT buffer_len = 0;
       UINT unused_bind_flag = 0;
-      if (auto dynamic = GetDynamicBuffer(pDstResource, &buffer_len, &unused_bind_flag)) {
+      if (auto dynamic = GetDynamicBuffer(pDstResource, buffer_len, unused_bind_flag)) {
         // renamed or written in order with the commands: nothing on it goes before the open render pass after this
         WrittenInPass(GetResourceCommon(pDstResource));
         D3D11_MAPPED_SUBRESOURCE mapped;
@@ -3219,7 +3219,7 @@ public:
         source == GetResourceCommon(destination))
       return {};
     UINT buffer_length = 0, bind_flags = 0;
-    auto dynamic = GetDynamicBuffer(destination, &buffer_length, &bind_flags);
+    auto dynamic = GetDynamicBuffer(destination, buffer_length, bind_flags);
     if (!dynamic || length != buffer_length)
       return {};
     // renamed in order with the commands (MapResource marks it written in the pass)
@@ -4502,7 +4502,7 @@ public:
   void
   UnmapDynamicTexture(ID3D11Resource *pResource, UINT Subresource) {
     UINT row_pitch = 0, depth_pitch = 0;
-    if (auto dynamic = GetDynamicTexture(pResource, Subresource, &row_pitch, &depth_pitch)) {
+    if (auto dynamic = GetDynamicTexture(pResource, Subresource, row_pitch, depth_pitch)) {
       BlitObject texture(device, pResource);
       UpdateTexture(TextureUpdateCommand(texture, Subresource, nullptr), dynamic->buffer, row_pitch, depth_pitch);
     }
