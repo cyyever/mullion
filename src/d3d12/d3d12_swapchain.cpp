@@ -50,7 +50,7 @@ class MTLD3D12SwapChain final : public SwapChain<MTLD3D12Device> {
   D3D12_RESOURCE_DESC backbuffer_desc_;
   WMT::Reference<WMT::Texture> upscaled_;
 
-  D3D12SwapChainBufferRefs buffer_refs_{this};
+  D3D12SwapChainBufferRefs buffer_refs_{.swapchain = this};
   std::vector<Com<MTLD3D12Resource, false>> backbuffers_;
   struct PresentQueue {
     Com<ID3D12CommandQueue> queue;
@@ -220,12 +220,12 @@ public:
           );
           FAILED(hr))
         return hr;
-      backbuffers.push_back(reinterpret_cast<MTLD3D12Resource *>(backbuffer.ptr()));
+      backbuffers.emplace_back(reinterpret_cast<MTLD3D12Resource *>(backbuffer.ptr()));
     }
     Com<ID3D12CommandQueue> queue;
     Com<ID3D12Fence> finished;
     if (ppPresentQueue && !presentation_queue_) {
-      D3D12_COMMAND_QUEUE_DESC queue_desc{D3D12_COMMAND_LIST_TYPE_DIRECT};
+      D3D12_COMMAND_QUEUE_DESC queue_desc{.Type = D3D12_COMMAND_LIST_TYPE_DIRECT};
       if (HRESULT hr = CreateCommandQueue(device_.ptr(), &queue_desc, IID_PPV_ARGS(&queue)); FAILED(hr))
         return hr;
       if (HRESULT hr = CreateFence(device_.ptr(), 0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&finished)); FAILED(hr))
@@ -332,11 +332,16 @@ public:
     auto began = diag::profile ? diag::Now() : 0;
     const bool no_wait = PresentFlags & DXGI_PRESENT_DO_NOT_WAIT;
     if (!latency_->reserve(no_wait, [&] {
-          return queue_->HoldsWork() || (presentation_queue_ && presentation_queue_->HoldsWork()) ||
+          return FAILED(device_->RemovedReason()) || queue_->HoldsWork() || (presentation_queue_ && presentation_queue_->HoldsWork()) ||
                  (!present_queues_.empty() &&
                   static_cast<MTLD3D12CommandQueue *>(present_queues_[current_buffer_].queue.ptr())->HoldsWork());
         }))
       return DXGI_ERROR_WAS_STILL_DRAWING;
+    if (FAILED(device_->RemovedReason())) {
+      if (!latency_->handle())
+        latency_->release();
+      return DXGI_ERROR_DEVICE_REMOVED;
+    }
     // a window the picture keeps its size in may have another size by now
     if (settings_.Update(desc_, fullscreen_desc_.Windowed, hWnd, *presenter))
       ApplyLayerProps();
@@ -353,7 +358,12 @@ public:
     // the output is mono: a stereo buffer shows its left eye, or its right one when the present prefers it
     auto &shown = backbuffer->texture;
     auto eye = shown->createView(
-        {shown->pixelFormat(), WMTTextureType2D, 0, 1, PresentFlags & DXGI_PRESENT_STEREO_PREFER_RIGHT ? 1u : 0u, 1}
+        {.format = shown->pixelFormat(),
+         .type = WMTTextureType2D,
+         .firstMiplevel = 0,
+         .miplevelCount = 1,
+         .firstArraySlice = PresentFlags & DXGI_PRESENT_STEREO_PREFER_RIGHT ? 1u : 0u,
+         .arraySize = 1}
     );
     // full screen, the output's gamma ramp
     ApplyGammaRamp();
