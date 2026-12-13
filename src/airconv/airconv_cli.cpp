@@ -399,7 +399,7 @@ int main(int argc, char **argv) {
       return 1;
     }
     if (auto err = mullion::dxbc::convert_dxbc_vertex_for_geometry_shader(
-          (mullion::dxbc::SM50ShaderInternal *)sm50, "shader_main",
+          *(mullion::dxbc::SM50ShaderInternal *)sm50, "shader_main",
           (mullion::dxbc::SM50ShaderInternal *)sm50_geometry, Context, M, (SM50_SHADER_COMPILATION_ARGUMENT_DATA *)&data
         )) {
       errs() << toString(std::move(err)) << '\n';

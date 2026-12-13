@@ -417,7 +417,7 @@ public:
 
 std::unique_ptr<BindingMap>
 setup_binding_rootsig(
-    const ShaderInfo *shader_info, air::FunctionSignatureBuilder &func_signature, llvm::Module &module,
+    const ShaderInfo &shader_info, air::FunctionSignatureBuilder &func_signature, llvm::Module &module,
     microsoft::D3D10_SB_TOKENIZED_PROGRAM_TYPE shader_type, const void *bytecode, size_t bytecode_length,
     uint32_t root_sig_slot, uint32_t static_sampler_slot, bool local
 ) {
@@ -531,7 +531,7 @@ setup_binding_rootsig(
         };
         switch (range.RangeType) {
         case D3D12_DESCRIPTOR_RANGE_TYPE_SRV: {
-          for (auto &[_, srv] : shader_info->srvMap) {
+          for (auto &[_, srv] : shader_info.srvMap) {
             if (srv.range.space != range.RegisterSpace)
               continue;
             if (range_contained(srv.range, range)) {
@@ -546,7 +546,7 @@ setup_binding_rootsig(
           break;
         }
         case D3D12_DESCRIPTOR_RANGE_TYPE_UAV:
-          for (auto &[_, uav] : shader_info->uavMap) {
+          for (auto &[_, uav] : shader_info.uavMap) {
             if (uav.range.space != range.RegisterSpace)
               continue;
             if (range_contained(uav.range, range)) {
@@ -562,7 +562,7 @@ setup_binding_rootsig(
           }
           break;
         case D3D12_DESCRIPTOR_RANGE_TYPE_CBV:
-          for (auto &[_, cbuf] : shader_info->cbufferMap) {
+          for (auto &[_, cbuf] : shader_info.cbufferMap) {
             if (cbuf.range.space != range.RegisterSpace)
               continue;
             if (range_contained(cbuf.range, range)) {
@@ -576,7 +576,7 @@ setup_binding_rootsig(
           }
           break;
         case D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER:
-          for (auto &[_, sampler] : shader_info->samplerMap) {
+          for (auto &[_, sampler] : shader_info.samplerMap) {
             if (sampler.range.space != range.RegisterSpace)
               continue;
             if (range_contained(sampler.range, range)) {
@@ -613,7 +613,7 @@ setup_binding_rootsig(
       auto specialized = specialized_root_constants;
       bool specialize = specialized && !local && shader_type == D3D10_SB_PIXEL_SHADER && specialized->parameter == i &&
                         specialized->count == constants.Num32BitValues && specialized->values;
-      for (auto &[_, cbuf] : shader_info->cbufferMap) {
+      for (auto &[_, cbuf] : shader_info.cbufferMap) {
         if (cbuf.range.lower_bound == constants.ShaderRegister && cbuf.range.space == constants.RegisterSpace) {
           auto range_id = cbuf.range.range_id;
           binding_map->ConstantBuffers[range_id] = {cbuf, (~0u - 1)};
@@ -645,7 +645,7 @@ setup_binding_rootsig(
       );
       if (!check_visibility(Parameter.ShaderVisibility))
         break;
-      for (auto &[_, cbuf] : shader_info->cbufferMap) {
+      for (auto &[_, cbuf] : shader_info.cbufferMap) {
         if (cbuf.range.lower_bound == descriptor.ShaderRegister && cbuf.range.space == descriptor.RegisterSpace) {
           auto range_id = cbuf.range.range_id;
           binding_map->ConstantBuffers[range_id] = {cbuf, ~0u};
@@ -661,7 +661,7 @@ setup_binding_rootsig(
       );
       if (!check_visibility(Parameter.ShaderVisibility))
         break;
-      for (auto &[_, srv] : shader_info->srvMap) {
+      for (auto &[_, srv] : shader_info.srvMap) {
         if (srv.range.lower_bound == descriptor.ShaderRegister && srv.range.space == descriptor.RegisterSpace) {
           assert(srv.resource_type == shader::common::ResourceType::NonApplicable);
           auto range_id = srv.range.range_id;
@@ -676,7 +676,7 @@ setup_binding_rootsig(
       auto descriptor_index = builder.Size();
       std::optional<uint32_t> raster_order_group;
       if (check_visibility(Parameter.ShaderVisibility))
-        for (auto &[_, uav] : shader_info->uavMap) {
+        for (auto &[_, uav] : shader_info.uavMap) {
           if (uav.range.lower_bound == descriptor.ShaderRegister && uav.range.space == descriptor.RegisterSpace) {
             assert(uav.resource_type == shader::common::ResourceType::NonApplicable);
             auto range_id = uav.range.range_id;
@@ -708,20 +708,20 @@ setup_binding_rootsig(
   // headers' enumeration stops before
   constexpr uint32_t kResourceHeapDirectlyIndexed = 0x400, kSamplerHeapDirectlyIndexed = 0x800;
   if (root_sig.Flags & kResourceHeapDirectlyIndexed) {
-    auto ordered = std::ranges::any_of(shader_info->uavMap, [&](auto &entry) {
+    auto ordered = std::ranges::any_of(shader_info.uavMap, [&](auto &entry) {
       return entry.second.range.space == kDescriptorHeapSpace && entry.second.rasterizer_order;
     });
     auto heap_index = builder.DefineBuffer(
         "resource_heap", ordered ? AddressSpace::device : AddressSpace::constant, MemoryAccess::read, msl_int,
         inc_attribute_index++, ordered ? std::optional(1) : std::nullopt
     );
-    bind_heap(binding_map->SRVs, shader_info->srvMap, heap_index);
-    bind_heap(binding_map->UAVs, shader_info->uavMap, heap_index);
-    bind_heap(binding_map->ConstantBuffers, shader_info->cbufferMap, heap_index);
+    bind_heap(binding_map->SRVs, shader_info.srvMap, heap_index);
+    bind_heap(binding_map->UAVs, shader_info.uavMap, heap_index);
+    bind_heap(binding_map->ConstantBuffers, shader_info.cbufferMap, heap_index);
   }
   if (root_sig.Flags & kSamplerHeapDirectlyIndexed)
     bind_heap(
-        binding_map->Samplers, shader_info->samplerMap,
+        binding_map->Samplers, shader_info.samplerMap,
         builder.DefineBuffer("sampler_heap", AddressSpace::constant, MemoryAccess::read, msl_int, inc_attribute_index++)
     );
   // then the lock table of 64-bit atomics (AtomicLocksQword)
@@ -785,7 +785,7 @@ setup_binding_rootsig(
             D3D12_DECODE_FILTER_REDUCTION(State.Filter) == D3D12_FILTER_REDUCTION_TYPE_MAXIMUM
     );
 
-    for (auto &[_, sampler] : shader_info->samplerMap) {
+    for (auto &[_, sampler] : shader_info.samplerMap) {
       if (sampler.range.space != State.RegisterSpace)
         continue;
       if (sampler.range.lower_bound != State.ShaderRegister)
@@ -805,9 +805,9 @@ setup_binding_rootsig(
   // ordinary stages need every resource covered; ray shaders share global and local maps (Microsoft Learn,
   // Creating a Root Signature, "Root Signature in Pipeline State Objects")
   if (shader_type != kShaderLibrary &&
-      (binding_map->ConstantBuffers.size() != shader_info->cbufferMap.size() ||
-       binding_map->Samplers.size() != shader_info->samplerMap.size() ||
-       binding_map->SRVs.size() != shader_info->srvMap.size() || binding_map->UAVs.size() != shader_info->uavMap.size()))
+      (binding_map->ConstantBuffers.size() != shader_info.cbufferMap.size() ||
+       binding_map->Samplers.size() != shader_info.samplerMap.size() ||
+       binding_map->SRVs.size() != shader_info.srvMap.size() || binding_map->UAVs.size() != shader_info.uavMap.size()))
     return {};
   if (root_sig.NumStaticSamplers == 0)
     return binding_map;

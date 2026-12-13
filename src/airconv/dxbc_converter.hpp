@@ -758,7 +758,7 @@ std::vector<std::unique_ptr<BasicBlock>> read_control_flow(
 uint32_t next_pow2(uint32_t x);
 
 // the payload a hull shader's object threadgroup leaves: with `groups`, with the groups of workloads too
-size_t estimate_payload_size(SM50ShaderInternal *pHullStage, float factor, uint32_t patch_per_group, bool groups = false);
+size_t estimate_payload_size(const SM50ShaderInternal &hull_stage, float factor, uint32_t patch_per_group, bool groups = false);
 // what stream output adds to a tessellated draw's payload (tessellation_payload_type): the object threadgroup's group
 // and a qword a stream
 constexpr size_t stream_output_payload_size = sizeof(uint32_t) * 9;
@@ -766,10 +766,10 @@ constexpr size_t stream_output_payload_size = sizeof(uint32_t) * 9;
 
 // the tessellation factor a pipeline's stages are built for, and the most segments it cuts an edge into
 std::pair<float, uint32_t>
-get_final_maxtessfactor(SM50ShaderInternal *pHullStage, SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs);
+get_final_maxtessfactor(const SM50ShaderInternal &hull_stage, SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs);
 
 enum class TessellatorOutputPrimitive;
-TessellatorOutputPrimitive get_output_primitive(SM50ShaderInternal *pHullStage);
+TessellatorOutputPrimitive get_output_primitive(const SM50ShaderInternal &hull_stage);
 
 // whether a tessellation pipeline's mesh stage runs the domain shader in a geometry shader's function: with a geometry
 // shader after it (SM50_SHADER_PSO_TESSELLATOR_DATA's), or with stream output, through one that passes primitives on
@@ -779,25 +779,25 @@ bool tessellation_geometry(SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs);
 // the mesh threadgroups a workload takes: one, or in a geometry shader's function (tessellation_geometry) one for each
 // primitive the workload may have and each geometry instance
 std::pair<uint32_t, uint32_t>
-mesh_threadgroups_per_workload(SM50ShaderInternal *pHullStage, SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs, uint32_t factor_int);
+mesh_threadgroups_per_workload(const SM50ShaderInternal &hull_stage, SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs, uint32_t factor_int);
 
 // the most vertices and primitives of a group of workloads that one mesh threadgroup takes (tessellation_group_size),
 // or 0 where each workload takes its own (air_tessellation.metal's tess_output)
 uint32_t tessellation_group_limit(
-    SM50ShaderInternal *pHullStage, SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs, uint32_t factor_int
+    const SM50ShaderInternal &hull_stage, SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs, uint32_t factor_int
 );
 
 // whether a pipeline's patches whose factors all have the same points are drawn from the device's templates, whose
 // meshlets have at most these vertices and triangles (air_tessellation.metal's tess_template)
 constexpr uint32_t tessellation_template_vertices = 128, tessellation_template_primitives = 256;
 bool tessellation_templates(
-    SM50ShaderInternal *pHullStage, SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs, uint32_t factor_int
+    const SM50ShaderInternal &hull_stage, SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs, uint32_t factor_int
 );
 
 // the payload's fields where stream output keeps its own (tessellation_payload_type's `so`): there are no groups then
 enum { kTessellationPayloadGroup = 6, kTessellationPayloadBefore = 7 };
 llvm::StructType *tessellation_payload_type(
-    SM50ShaderInternal *pHullStage, uint32_t factor_int, air::AirType &types, llvm::LLVMContext &context,
+    const SM50ShaderInternal &hull_stage, uint32_t factor_int, air::AirType &types, llvm::LLVMContext &context,
     uint32_t group_limit = 0, bool so = false
 );
 
@@ -816,14 +816,14 @@ llvm::StructType *stream_output_targets_type(llvm::LLVMContext &context, air::Ai
 uint32_t stream_output_input(air::FunctionSignatureBuilder &signature, llvm::LLVMContext &context, air::AirType &types);
 
 llvm::Value *setup_domain_stage(
-    SM50ShaderInternal *pDomainStage, SM50ShaderInternal *pHullStage, llvm::StructType *payload_type,
+    const SM50ShaderInternal &domain_stage, const SM50ShaderInternal &hull_stage, llvm::StructType *payload_type,
     llvm::Value *payload_argument, llvm::Value *workload_index, struct context &ctx
 );
 
 llvm::Value *domain_location(llvm::Value *location, llvm::IRBuilder<> &builder, llvm::air::AIRBuilder &air);
 
 std::unique_ptr<BindingMap> setup_binding_table2(
-    const ShaderInfo *shader_info, air::FunctionSignatureBuilder &func_signature, llvm::Module &module,
+    const ShaderInfo &shader_info, air::FunctionSignatureBuilder &func_signature, llvm::Module &module,
     uint32_t argbuffer_constant_slot = SM50_BINDING_INDEX_CONSTANT_BUFFER, uint32_t argbuffer_slot = SM50_BINDING_INDEX_ARGUMENT_TABLE
 );
 
@@ -831,7 +831,7 @@ std::unique_ptr<BindingMap> setup_binding_table2(
 extern thread_local const SM50_SHADER_ROOT_CONSTANTS_DATA *specialized_root_constants;
 
 std::unique_ptr<BindingMap> setup_binding_rootsig(
-    const ShaderInfo *shader_info, air::FunctionSignatureBuilder &func_signature, llvm::Module &module,
+    const ShaderInfo &shader_info, air::FunctionSignatureBuilder &func_signature, llvm::Module &module,
     microsoft::D3D10_SB_TOKENIZED_PROGRAM_TYPE shader_type, const void *bytecode, size_t bytecode_length,
     uint32_t root_sig_slot = SM50_BINDING_INDEX_ROOT_ARGUMENTS,
     uint32_t static_sampler_slot = SM50_BINDING_INDEX_STATIC_SAMPLERS,
@@ -870,25 +870,25 @@ llvm::Value *
 index_from_view(llvm::IRBuilder<> &builder, air::AirType &types, llvm::Value *view, llvm::Value *format, llvm::Value *position);
 
 void setup_tgsm(
-  const ShaderInfo *shader_info, io_binding_map &resource_map, air::AirType &types, llvm::Module &module
+  const ShaderInfo &shader_info, io_binding_map &resource_map, air::AirType &types, llvm::Module &module
 );
 
 void setup_temp_register(
-  const ShaderInfo *shader_info, io_binding_map &resource_map,
+  const ShaderInfo &shader_info, io_binding_map &resource_map,
   air::AirType &types, llvm::Module &module, llvm::IRBuilder<> &builder
 );
 
 void setup_immediate_constant_buffer(
-  const ShaderInfo *shader_info, io_binding_map &resource_map,
+  const ShaderInfo &shader_info, io_binding_map &resource_map,
   air::AirType &types, llvm::Module &module, llvm::IRBuilder<> &builder
 );
 
 llvm::Error convert_null_geometry_shader(
-  const SM50ShaderInternal *pVertexStage, const char *name, llvm::LLVMContext &context, llvm::Module &module,
+  const SM50ShaderInternal &vertex_stage, const char *name, llvm::LLVMContext &context, llvm::Module &module,
   bool direct
 );
 llvm::Error convert_pass_through_geometry_shader(
-  const SM50ShaderInternal *pVertexStage, const char *name, llvm::LLVMContext &context, llvm::Module &module,
+  const SM50ShaderInternal &vertex_stage, const char *name, llvm::LLVMContext &context, llvm::Module &module,
   SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs
 );
 
@@ -910,7 +910,7 @@ uint32_t geometry_mesh_invocations(const SM50ShaderInternal &shader);
 uint32_t geometry_mesh_invocations(const SM50ShaderInternal &shader, SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs);
 
 llvm::Error convert_dxbc_vertex_for_geometry_shader(
-  const SM50ShaderInternal *pShaderInternal, const char *name,
+  const SM50ShaderInternal &shader, const char *name,
   const SM50ShaderInternal *pGeometryStage,
   llvm::LLVMContext &context, llvm::Module &module,
   SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs

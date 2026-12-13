@@ -166,13 +166,13 @@ public:
 
 std::unique_ptr<BindingMap>
 setup_binding_table2(
-    const ShaderInfo *shader_info, air::FunctionSignatureBuilder &func_signature, llvm::Module &module,
+    const ShaderInfo &shader_info, air::FunctionSignatureBuilder &func_signature, llvm::Module &module,
     uint32_t argbuffer_constant_slot, uint32_t argbuffer_slot
 ) {
   auto binding_map = std::make_unique<SM50BindingMap>();
 
-  if (!shader_info->binding_table.Empty()) {
-    auto [type, metadata] = shader_info->binding_table.Build(module.getContext(), module.getDataLayout());
+  if (!shader_info.binding_table.Empty()) {
+    auto [type, metadata] = shader_info.binding_table.Build(module.getContext(), module.getDataLayout());
     std::string arg_name = "binding_table";
     if (argbuffer_slot != SM50_BINDING_INDEX_ARGUMENT_TABLE)
       arg_name += std::to_string(argbuffer_slot);
@@ -189,8 +189,8 @@ setup_binding_table2(
         std::get<air::ArgumentBindingIndirectBuffer>(func_signature.Inputs()[binding_map->BindingTableIndex])
             .struct_type;
   }
-  if (!shader_info->binding_table_cbuffer.Empty()) {
-    auto [type, metadata] = shader_info->binding_table_cbuffer.Build(module.getContext(), module.getDataLayout());
+  if (!shader_info.binding_table_cbuffer.Empty()) {
+    auto [type, metadata] = shader_info.binding_table_cbuffer.Build(module.getContext(), module.getDataLayout());
     std::string arg_name = "cbuffer_table";
     if (argbuffer_constant_slot != SM50_BINDING_INDEX_CONSTANT_BUFFER)
       arg_name += std::to_string(argbuffer_constant_slot);
@@ -208,10 +208,10 @@ setup_binding_table2(
             .struct_type;
   }
 
-  binding_map->ConstantBuffers = shader_info->cbufferMap;
-  binding_map->Samplers = shader_info->samplerMap;
-  binding_map->SRVs = shader_info->srvMap;
-  binding_map->UAVs = shader_info->uavMap;
+  binding_map->ConstantBuffers = shader_info.cbufferMap;
+  binding_map->Samplers = shader_info.samplerMap;
+  binding_map->SRVs = shader_info.srvMap;
+  binding_map->UAVs = shader_info.uavMap;
 
   return binding_map;
 };

@@ -1062,24 +1062,24 @@ convert_dxbc_geometry_shader(
   auto gs_output_handlers = pShaderInternal->mesh_handlers(func_signature, view_idx != ~0u);
 
   auto binding_map = rootsig ? setup_binding_rootsig(
-                                   shader_info, func_signature, module, D3D10_SB_GEOMETRY_SHADER, rootsig->bytecode,
+                                   *shader_info, func_signature, module, D3D10_SB_GEOMETRY_SHADER, rootsig->bytecode,
                                    rootsig->bytecode_length
                                )
                      : pHullStage
                          ? setup_binding_table2(
-                               shader_info, func_signature, module, SM50_BINDING_INDEX_CONSTANT_BUFFER2,
+                               *shader_info, func_signature, module, SM50_BINDING_INDEX_CONSTANT_BUFFER2,
                                SM50_BINDING_INDEX_ARGUMENT_TABLE2
                            )
-                         : setup_binding_table2(shader_info, func_signature, module);
+                         : setup_binding_table2(*shader_info, func_signature, module);
   if (!binding_map)
     return llvm::make_error<UnsupportedFeature>("invalid root signature or missing resource binding");
   auto domain_binding = !pHullStage ? nullptr
                         : rootsig_ds
                             ? setup_binding_rootsig(
-                                  &pVertexStage->shader_info, func_signature, module, D3D11_SB_DOMAIN_SHADER,
+                                  pVertexStage->shader_info, func_signature, module, D3D11_SB_DOMAIN_SHADER,
                                   rootsig_ds->bytecode, rootsig_ds->bytecode_length
                               )
-                            : setup_binding_table2(&pVertexStage->shader_info, func_signature, module);
+                            : setup_binding_table2(pVertexStage->shader_info, func_signature, module);
   if (pHullStage && !domain_binding)
     return llvm::make_error<UnsupportedFeature>("invalid root signature or missing resource binding");
 
@@ -1104,7 +1104,7 @@ convert_dxbc_geometry_shader(
   // the hull stage's payload has the workloads whose primitives the mesh threadgroups take
   auto tessellation_payload =
       pHullStage ? tessellation_payload_type(
-                       pHullStage, get_final_maxtessfactor(pHullStage, pArgs).second, types, context, 0, so != nullptr
+                       *pHullStage, get_final_maxtessfactor(*pHullStage, pArgs).second, types, context, 0, so != nullptr
                    )
                  : nullptr;
   uint32_t payload_idx = func_signature.DefineInput(air::InputPayload{
@@ -1866,8 +1866,8 @@ convert_dxbc_geometry_shader(
   resource_map.output = alloca_registers(builder, types._int4, types._float4, max_output_register, true);
   resource_map.output_element_count = max_output_register;
 
-  setup_temp_register(shader_info, resource_map, types, module, builder);
-  setup_immediate_constant_buffer(shader_info, resource_map, types, module, builder);
+  setup_temp_register(*shader_info, resource_map, types, module, builder);
+  setup_immediate_constant_buffer(*shader_info, resource_map, types, module, builder);
 
   // this invocation's place: draw instance, object threadgroup, primitive, geometry instance. after a tessellator, its
   // place in its draw instance's patch group (`so_warp`, which the hull stage leaves in the payload): its workload
@@ -1880,10 +1880,10 @@ convert_dxbc_geometry_shader(
   std::optional<std::array<uint32_t, 4>> so_fixed;
   pvalue so_tessellated = nullptr;
   if (so && pHullStage) {
-    auto factor = get_final_maxtessfactor(pHullStage, pArgs).second;
+    auto factor = get_final_maxtessfactor(*pHullStage, pArgs).second;
     so_workloads = get_max_potential_workload_count(factor, pHullStage->tessellation_domain, pHullStage->tessellation_partition) *
                    next_pow2(32 / next_pow2(pHullStage->hull_maximum_threads_per_patch));
-    auto [primitives, instances] = mesh_threadgroups_per_workload(pHullStage, pArgs, factor);
+    auto [primitives, instances] = mesh_threadgroups_per_workload(*pHullStage, pArgs, factor);
     so_per_workload = primitives * instances;
     so_fixed = fixed_stream_primitives(*pShaderInternal);
     so_tessellated = builder.CreateBitCast(function->getArg(payload_idx), llvm::PointerType::get(builder.getContext(), 6));
@@ -2054,14 +2054,14 @@ convert_dxbc_geometry_shader(
   dxbc::Converter domain(air, domain_context, domain_map);
   pvalue workloads = nullptr;
   if (pHullStage) {
-    setup_temp_register(&pVertexStage->shader_info, domain_map, types, module, builder);
-    setup_immediate_constant_buffer(&pVertexStage->shader_info, domain_map, types, module, builder);
-    workloads = setup_domain_stage(pVertexStage, pHullStage, tessellation_payload, payload, workload, domain_context);
+    setup_temp_register(pVertexStage->shader_info, domain_map, types, module, builder);
+    setup_immediate_constant_buffer(pVertexStage->shader_info, domain_map, types, module, builder);
+    workloads = setup_domain_stage(*pVertexStage, *pHullStage, tessellation_payload, payload, workload, domain_context);
     // every primitive of a patch has the patch's number (D3D11.3 11.7.9.1)
     resource_map.patch_id = domain_map.patch_id;
   }
   auto corner_location = [&](pvalue corner) {
-    return domain.DomainGetPrimitiveLocation(workload, primitive_id_in_warp, corner, get_output_primitive(pHullStage), workloads);
+    return domain.DomainGetPrimitiveLocation(workload, primitive_id_in_warp, corner, get_output_primitive(*pHullStage), workloads);
   };
   if (pHullStage) {
     auto first = llvm::BasicBlock::Create(context, "first_thread", function, active_);
@@ -2411,13 +2411,13 @@ convert_dxbc_geometry_shader(
 // the object stage's (SM50StreamOutputDirect)
 llvm::Error
 convert_null_geometry_shader(
-    const SM50ShaderInternal *pVertexStage, const char *name, llvm::LLVMContext &context, llvm::Module &module,
+    const SM50ShaderInternal &vertex_stage, const char *name, llvm::LLVMContext &context, llvm::Module &module,
     bool direct
 ) {
   air::FunctionSignatureBuilder func_signature;
   func_signature.DefineInput(air::InputPayload{
       .size = direct ? uint32_t(SM50_STREAM_OUTPUT_DIRECT_PAYLOAD_SIZE)
-                     : SM50GeometryPayloadSize(pVertexStage->max_output_register)
+                     : SM50GeometryPayloadSize(vertex_stage.max_output_register)
   });
   func_signature.DefineInput(air::InputMesh{.vertex_count=1, .primitive_count=1, .topology=air::MeshOutputTopology::Point});
   auto [function, function_metadata] = func_signature.CreateFunction(name, context, module, 0, false);
@@ -2474,9 +2474,10 @@ own_vertex(
 // (D3D11.3 15.4.2)
 llvm::Error
 convert_pass_through_geometry_shader(
-    const SM50ShaderInternal *pVertexStage, const char *name, llvm::LLVMContext &context, llvm::Module &module,
+    const SM50ShaderInternal &vertex_stage, const char *name, llvm::LLVMContext &context, llvm::Module &module,
     SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs
 ) {
+  const SM50ShaderInternal *pVertexStage = &vertex_stage;
   SM50_SHADER_PSO_GEOMETRY_SHADER_DATA *pso_data = nullptr;
   args_get_data<SM50_SHADER_PSO_GEOMETRY_SHADER, SM50_SHADER_PSO_GEOMETRY_SHADER_DATA>(pArgs, &pso_data);
   auto primitive = (D3D10_SB_PRIMITIVE)pso_data->input_primitive;
@@ -3350,9 +3351,10 @@ stream_out_vertex(
 
 llvm::Error
 convert_dxbc_vertex_for_geometry_shader(
-    const SM50ShaderInternal *pShaderInternal, const char *name, const SM50ShaderInternal *pGeometryStage,
+    const SM50ShaderInternal &shader, const char *name, const SM50ShaderInternal *pGeometryStage,
     llvm::LLVMContext &context, llvm::Module &module, SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs
 ) {
+  const SM50ShaderInternal *pShaderInternal = &shader;
   auto func_signature = pShaderInternal->func_signature; // copy
   auto shader_info = &(pShaderInternal->shader_info);
 
@@ -3419,10 +3421,10 @@ convert_dxbc_vertex_for_geometry_shader(
   }
 
   auto binding_map = rootsig ? setup_binding_rootsig(
-                                   shader_info, func_signature, module, D3D10_SB_VERTEX_SHADER, rootsig->bytecode,
+                                   *shader_info, func_signature, module, D3D10_SB_VERTEX_SHADER, rootsig->bytecode,
                                    rootsig->bytecode_length
                                )
-                             : setup_binding_table2(shader_info, func_signature, module);
+                             : setup_binding_table2(*shader_info, func_signature, module);
   if (!binding_map)
     return llvm::make_error<UnsupportedFeature>("invalid root signature or missing resource binding");
 
@@ -3677,8 +3679,8 @@ convert_dxbc_vertex_for_geometry_shader(
       "valid_vertex_mask", nullptr, llvm::GlobalValue::NotThreadLocal, (uint32_t)air::AddressSpace::threadgroup
   );
 
-  setup_temp_register(shader_info, resource_map, types, module, builder);
-  setup_immediate_constant_buffer(shader_info, resource_map, types, module, builder);
+  setup_temp_register(*shader_info, resource_map, types, module, builder);
+  setup_immediate_constant_buffer(*shader_info, resource_map, types, module, builder);
 
   struct context ctx{
       .builder = builder,

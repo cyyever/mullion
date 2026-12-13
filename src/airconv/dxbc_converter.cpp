@@ -112,19 +112,19 @@ uint32_t next_pow2(uint32_t x) {
 
 
 void setup_immediate_constant_buffer(
-  const ShaderInfo *shader_info, io_binding_map &resource_map,
+  const ShaderInfo &shader_info, io_binding_map &resource_map,
   air::AirType &types, llvm::Module &module, llvm::IRBuilder<> &builder
 ) {
-  if (!shader_info->immConstantBufferData.size()) {
+  if (!shader_info.immConstantBufferData.size()) {
     return;
   }
   auto &context = module.getContext();
   auto type = llvm::ArrayType::get(
-    types._int4, shader_info->immConstantBufferData.size()
+    types._int4, shader_info.immConstantBufferData.size()
   );
   auto const_data = llvm::ConstantArray::get(
     type,
-    shader_info->immConstantBufferData |
+    shader_info.immConstantBufferData |
       [&](auto data) {
         return llvm::ConstantVector::get(
           {llvm::ConstantInt::get(context, llvm::APInt{32, data[0], false}),
@@ -142,16 +142,16 @@ void setup_immediate_constant_buffer(
   resource_map.icb = icb;
   resource_map.icb_float = builder.CreateBitCast(
     resource_map.icb, llvm::PointerType::get(llvm::ArrayType::get(
-                        types._float4, shader_info->immConstantBufferData.size()
+                        types._float4, shader_info.immConstantBufferData.size()
                       )->getContext(), 2)
   );
 }
 
 void setup_tgsm(
-  const ShaderInfo *shader_info, io_binding_map &resource_map,
+  const ShaderInfo &shader_info, io_binding_map &resource_map,
   air::AirType &types, llvm::Module &module
 ) {
-  for (auto &[id, tgsm] : shader_info->tgsmMap) {
+  for (auto &[id, tgsm] : shader_info.tgsmMap) {
     auto type = llvm::ArrayType::get(types._int, tgsm.size_in_uint);
     auto *tgsm_h = new llvm::GlobalVariable(
       module, type, false, llvm::GlobalValue::InternalLinkage,
@@ -201,11 +201,11 @@ index_from_view(llvm::IRBuilder<> &builder, air::AirType &types, llvm::Value *vi
 }
 
 void setup_temp_register(
-  const ShaderInfo *shader_info, io_binding_map &resource_map,
+  const ShaderInfo &shader_info, io_binding_map &resource_map,
   air::AirType &types, llvm::Module &module, llvm::IRBuilder<> &builder
 ) {
-  resource_map.temp = alloca_registers(builder, types._int, types._float, 4 * shader_info->tempRegisterCount);
-  for (auto &phase : shader_info->phases) {
+  resource_map.temp = alloca_registers(builder, types._int, types._float, 4 * shader_info.tempRegisterCount);
+  for (auto &phase : shader_info.phases) {
     resource_map.phases.push_back({});
     auto &phase_temp = resource_map.phases.back();
     phase_temp.temp = alloca_registers(builder, types._int, types._float, 4 * phase.tempRegisterCount);
@@ -223,7 +223,7 @@ void setup_temp_register(
       };
     }
   }
-  for (auto &[idx, info] : shader_info->indexableTempRegisterCounts) {
+  for (auto &[idx, info] : shader_info.indexableTempRegisterCounts) {
     auto &[numRegisters, mask] = info;
     auto channel_count = std::bit_width(mask);
     auto type_int_vec = llvm::ArrayType::get(types._int, numRegisters * channel_count);
@@ -235,7 +235,7 @@ void setup_temp_register(
       .ptr_int_vec=ptr_int_vec, .ptr_float_vec=ptr_float_vec, .vec_size=(uint32_t)channel_count, .type_int_vec=type_int_vec
     };
   }
-  if (shader_info->use_cmp_exch) {
+  if (shader_info.use_cmp_exch) {
     resource_map.cmp_exch_temp = builder.CreateAlloca(types._int);
   }
 }
@@ -932,10 +932,10 @@ llvm::Error convert_dxbc_pixel_shader(
     coarse.emplace(func_signature, pso_data->shading_rate_varying);
 
   auto binding_map = rootsig ? setup_binding_rootsig(
-                                   shader_info, func_signature, module, D3D10_SB_PIXEL_SHADER, rootsig->bytecode,
+                                   *shader_info, func_signature, module, D3D10_SB_PIXEL_SHADER, rootsig->bytecode,
                                    rootsig->bytecode_length
                                )
-                             : setup_binding_table2(shader_info, func_signature, module);
+                             : setup_binding_table2(*shader_info, func_signature, module);
   if (!binding_map)
     return llvm::make_error<UnsupportedFeature>("invalid root signature or missing resource binding");
 
@@ -1269,9 +1269,9 @@ llvm::Error convert_dxbc_pixel_shader(
   resource_map.output = alloca_registers(builder, types._int4, types._float4, max_output_register);
   resource_map.output_element_count = max_output_register;
 
-  setup_temp_register(shader_info, resource_map, types, module, builder);
+  setup_temp_register(*shader_info, resource_map, types, module, builder);
   setup_immediate_constant_buffer(
-    shader_info, resource_map, types, module, builder
+    *shader_info, resource_map, types, module, builder
   );
 
   struct context ctx{
@@ -1423,13 +1423,13 @@ llvm::Error convert_dxbc_compute_shader(
   }
 
   auto binding_map = rootsig ? setup_binding_rootsig(
-                                   shader_info, func_signature, module, D3D11_SB_COMPUTE_SHADER, rootsig->bytecode,
+                                   *shader_info, func_signature, module, D3D11_SB_COMPUTE_SHADER, rootsig->bytecode,
                                    rootsig->bytecode_length
                                )
-                             : setup_binding_table2(shader_info, func_signature, module);
+                             : setup_binding_table2(*shader_info, func_signature, module);
   if (!binding_map)
     return llvm::make_error<UnsupportedFeature>("invalid root signature or missing resource binding");
-  setup_tgsm(shader_info, resource_map, types, module);
+  setup_tgsm(*shader_info, resource_map, types, module);
 
   auto [function, function_metadata] =
     func_signature.CreateFunction(name, context, module, 0, false);
@@ -1443,9 +1443,9 @@ llvm::Error convert_dxbc_compute_shader(
   llvm::air::AIRBuilder air(shader_flags, builder, nulldbg);
 
   setup_metal_version(module, metal_version);
-  setup_temp_register(shader_info, resource_map, types, module, builder);
+  setup_temp_register(*shader_info, resource_map, types, module, builder);
   setup_immediate_constant_buffer(
-    shader_info, resource_map, types, module, builder
+    *shader_info, resource_map, types, module, builder
   );
 
   struct context ctx{
@@ -1556,10 +1556,10 @@ llvm::Error convert_dxbc_vertex_shader(
       cull_out_idx.push_back(func_signature.DefineOutput(air::OutputVertex{.user = cull_varying_name(i), .type = air::msl_float}));
 
   auto binding_map = rootsig ? setup_binding_rootsig(
-                                   shader_info, func_signature, module, D3D10_SB_VERTEX_SHADER, rootsig->bytecode,
+                                   *shader_info, func_signature, module, D3D10_SB_VERTEX_SHADER, rootsig->bytecode,
                                    rootsig->bytecode_length
                                )
-                             : setup_binding_table2(shader_info, func_signature, module);
+                             : setup_binding_table2(*shader_info, func_signature, module);
   if (!binding_map)
     return llvm::make_error<UnsupportedFeature>("invalid root signature or missing resource binding");
 
@@ -1616,9 +1616,9 @@ llvm::Error convert_dxbc_vertex_shader(
   resource_map.output = alloca_registers(builder, types._int4, types._float4, max_output_register, true);
   resource_map.output_element_count = max_output_register;
 
-  setup_temp_register(shader_info, resource_map, types, module, builder);
+  setup_temp_register(*shader_info, resource_map, types, module, builder);
   setup_immediate_constant_buffer(
-    shader_info, resource_map, types, module, builder
+    *shader_info, resource_map, types, module, builder
   );
 
   struct context ctx{
@@ -2227,7 +2227,7 @@ static int SM50InitializeUncached(
       float max_tesselation_factor = sm50_shader->max_tesselation_factor;
 
       // with room for stream output, which a pipeline may add to the hull shader later
-      while (estimate_payload_size(sm50_shader, max_tesselation_factor, patch_per_group) + stream_output_payload_size > 16384) {
+      while (estimate_payload_size(*sm50_shader, max_tesselation_factor, patch_per_group) + stream_output_payload_size > 16384) {
         if (patch_per_group == 1) {
           if (max_tesselation_factor > 1.0f) {
             max_tesselation_factor = std::max(max_tesselation_factor - 2.0f, 1.0f);
@@ -2244,7 +2244,7 @@ static int SM50InitializeUncached(
 
       pRefl->ThreadsPerPatch = sm50_shader->hull_maximum_threads_per_patch;
       // an upper bound of the payload a draw's object threadgroup declares, for the draw's memory budget
-      pRefl->MeshPayloadSize = uint32_t(estimate_payload_size(sm50_shader, max_tesselation_factor, patch_per_group, true));
+      pRefl->MeshPayloadSize = uint32_t(estimate_payload_size(*sm50_shader, max_tesselation_factor, patch_per_group, true));
       pRefl->Tessellator = {
         .Partition = sm50_shader->tessellation_partition,
         .MaxFactor = sm50_shader->max_tesselation_factor,
@@ -2690,7 +2690,7 @@ AIRCONV_API int SM50CompileGeometryPipelineVertex(
   auto &shader_info = ((mullion::dxbc::SM50ShaderInternal *)pVertexShader)->shader_info;
 
   if (auto err = mullion::dxbc::convert_dxbc_vertex_for_geometry_shader(
-          (dxbc::SM50ShaderInternal *)pVertexShader, FunctionName, (dxbc::SM50ShaderInternal *)pGeometryShader,
+          *(dxbc::SM50ShaderInternal *)pVertexShader, FunctionName, (dxbc::SM50ShaderInternal *)pGeometryShader,
           c.context, *c.module, pVertexShaderArgs
       ))
     return c.Fail(std::move(err));
@@ -2732,10 +2732,10 @@ AIRCONV_API int SM50CompileGeometryPipelineGeometry(
                             )
           : pass_through
               ? mullion::dxbc::convert_pass_through_geometry_shader(
-                    (dxbc::SM50ShaderInternal *)pVertexShader, FunctionName, c.context, *c.module, pGeometryShaderArgs
+                    *(dxbc::SM50ShaderInternal *)pVertexShader, FunctionName, c.context, *c.module, pGeometryShaderArgs
                 )
               : mullion::dxbc::convert_null_geometry_shader(
-                    (dxbc::SM50ShaderInternal *)pVertexShader, FunctionName, c.context, *c.module, direct
+                    *(dxbc::SM50ShaderInternal *)pVertexShader, FunctionName, c.context, *c.module, direct
                 ))
     return c.Fail(std::move(err));
 

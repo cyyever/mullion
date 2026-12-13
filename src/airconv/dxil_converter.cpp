@@ -5529,13 +5529,13 @@ convert_dxil_mesh_stage(
     });
 
   auto binding_map = rootsig ? setup_binding_rootsig(
-                                   shader_info, func_signature, module, pShaderInternal->shader_type, rootsig->bytecode,
+                                   *shader_info, func_signature, module, pShaderInternal->shader_type, rootsig->bytecode,
                                    rootsig->bytecode_length
                                )
-                             : setup_binding_table2(shader_info, func_signature, module);
+                             : setup_binding_table2(*shader_info, func_signature, module);
   if (!binding_map)
     return llvm::make_error<UnsupportedFeature>("invalid root signature or missing resource binding");
-  setup_tgsm(shader_info, resource_map, types, module);
+  setup_tgsm(*shader_info, resource_map, types, module);
 
   // a mesh shader without an amplification shader, or an amplification shader whose grid is split across chunks,
   // adds the chunk's origin from the raster scale's buffer to SV_GroupID
@@ -5555,8 +5555,8 @@ convert_dxil_mesh_stage(
     binding_map->TouchIndirectBuffers(function, builder);
 
   setup_metal_version(module, metal_version);
-  setup_temp_register(shader_info, resource_map, types, module, builder);
-  setup_immediate_constant_buffer(shader_info, resource_map, types, module, builder);
+  setup_temp_register(*shader_info, resource_map, types, module, builder);
+  setup_immediate_constant_buffer(*shader_info, resource_map, types, module, builder);
 
   // the thread's IDs: in its group, the group's, in the dispatch (the group's times the group's size, plus its own),
   // and flattened in its group
@@ -5676,7 +5676,7 @@ convert_dxil_ray_shader(
   air::FunctionSignatureBuilder unused;
   auto binding = [&](SM50_SHADER_ROOT_SIGNATURE_DATA *rootsig, bool local) {
     return rootsig ? setup_binding_rootsig(
-                         shader_info, unused, module, pShaderInternal->shader_type, rootsig->bytecode,
+                         *shader_info, unused, module, pShaderInternal->shader_type, rootsig->bytecode,
                          rootsig->bytecode_length, SM50_BINDING_INDEX_ROOT_ARGUMENTS,
                          SM50_BINDING_INDEX_STATIC_SAMPLERS, local
                      )
@@ -5698,8 +5698,8 @@ convert_dxil_ray_shader(
   llvm::raw_null_ostream nulldbg{};
   llvm::air::AIRBuilder air(shader_flags, builder, nulldbg);
   setup_metal_version(module, metal_version);
-  setup_temp_register(shader_info, resource_map, types, module, builder);
-  setup_immediate_constant_buffer(shader_info, resource_map, types, module, builder);
+  setup_temp_register(*shader_info, resource_map, types, module, builder);
+  setup_immediate_constant_buffer(*shader_info, resource_map, types, module, builder);
 
   auto ray_context = function->getArg(0);
   auto field = [&](unsigned i) {

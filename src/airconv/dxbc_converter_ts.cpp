@@ -30,9 +30,9 @@ struct TessMeshWorkload {
 };
 
 TessellatorPartitioning
-get_partitioning(SM50ShaderInternal *pHullStage) {
+get_partitioning(const SM50ShaderInternal &hull_stage) {
   TessellatorPartitioning partitioning;
-  switch (pHullStage->tessellation_partition) {
+  switch (hull_stage.tessellation_partition) {
   case microsoft::D3D11_SB_TESSELLATOR_PARTITIONING_POW2:
     partitioning = TessellatorPartitioning::pow2;
     break;
@@ -50,9 +50,9 @@ get_partitioning(SM50ShaderInternal *pHullStage) {
 }
 
 TessellatorOutputPrimitive
-get_output_primitive(SM50ShaderInternal *pHullStage) {
+get_output_primitive(const SM50ShaderInternal &hull_stage) {
   TessellatorOutputPrimitive primitive;
-  switch (pHullStage->tessellator_output_primitive) {
+  switch (hull_stage.tessellator_output_primitive) {
   case microsoft::D3D11_SB_TESSELLATOR_OUTPUT_LINE:
     primitive = TessellatorOutputPrimitive::line;
     break;
@@ -81,16 +81,16 @@ tessellation_groups() {
 }
 
 size_t
-estimate_payload_size(SM50ShaderInternal *pHullStage, float factor, uint32_t patch_per_group, bool groups) {
-  auto max_hs_output_register = pHullStage->max_output_register;
+estimate_payload_size(const SM50ShaderInternal &hull_stage, float factor, uint32_t patch_per_group, bool groups) {
+  auto max_hs_output_register = hull_stage.max_output_register;
   auto cp_size_per_point = sizeof(uint32_t) * 4 * max_hs_output_register;
-  auto cp_size_per_patch = cp_size_per_point * pHullStage->output_control_point_count;
+  auto cp_size_per_patch = cp_size_per_point * hull_stage.output_control_point_count;
   auto cp_size_per_group = cp_size_per_patch * patch_per_group;
-  auto pc_size_per_patch = sizeof(uint32_t) * pHullStage->patch_constant_scalars.size();
+  auto pc_size_per_patch = sizeof(uint32_t) * hull_stage.patch_constant_scalars.size();
   auto pc_size_per_group = pc_size_per_patch * patch_per_group;
 
-  auto factor_int = get_integer_factor(factor, pHullStage->tessellation_partition);
-  uint32_t max_workload_count = get_max_potential_workload_count(factor_int, pHullStage->tessellation_domain, pHullStage->tessellation_partition);
+  auto factor_int = get_integer_factor(factor, hull_stage.tessellation_partition);
+  uint32_t max_workload_count = get_max_potential_workload_count(factor_int, hull_stage.tessellation_domain, hull_stage.tessellation_partition);
   constexpr uint32_t size_workload_info = sizeof(TessMeshWorkload);
 
   // the patches' control points and constants, the first patch's number, the workloads, the grid's first
@@ -110,29 +110,29 @@ tessellation_geometry(SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs) {
 
 std::pair<uint32_t, uint32_t>
 mesh_threadgroups_per_workload(
-    SM50ShaderInternal *pHullStage, SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs, uint32_t factor_int
+    const SM50ShaderInternal &hull_stage, SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs, uint32_t factor_int
 ) {
   SM50_SHADER_PSO_TESSELLATOR_DATA *pso_tess = nullptr;
   args_get_data<SM50_SHADER_PSO_TESSELLATOR, SM50_SHADER_PSO_TESSELLATOR_DATA>(pArgs, &pso_tess);
   // without a geometry shader, as many as share the workload's primitives
   if (!tessellation_geometry(pArgs))
     return {tessellation_pieces(
-                factor_int, pHullStage->tessellation_domain, pHullStage->tessellator_output_primitive,
+                factor_int, hull_stage.tessellation_domain, hull_stage.tessellator_output_primitive,
                 pso_tess ? pso_tess->mesh_vertex_size : 0, pso_tess && pso_tess->conservative
             )
                 .count,
             1};
   // a workload's primitives do not outnumber its vertices
-  return {get_max_workload_vertices(factor_int, pHullStage->tessellation_domain),
+  return {get_max_workload_vertices(factor_int, hull_stage.tessellation_domain),
           pso_tess->geometry ? ((SM50ShaderInternal *)pso_tess->geometry)->gs_instance_count : 1};
 }
 
 std::pair<float, uint32_t>
-get_final_maxtessfactor(SM50ShaderInternal *pHullStage, SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs) {
+get_final_maxtessfactor(const SM50ShaderInternal &hull_stage, SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs) {
   SM50_SHADER_PSO_TESSELLATOR_DATA *pso_tess = nullptr;
   args_get_data<SM50_SHADER_PSO_TESSELLATOR, SM50_SHADER_PSO_TESSELLATOR_DATA>(pArgs, &pso_tess);
   return get_final_factor(
-      pHullStage->max_tesselation_factor, pHullStage->tessellation_partition,
+      hull_stage.max_tesselation_factor, hull_stage.tessellation_partition,
       pso_tess ? pso_tess->max_potential_tess_factor : UINT32_MAX
   );
 }
@@ -141,7 +141,7 @@ get_final_maxtessfactor(SM50ShaderInternal *pHullStage, SM50_SHADER_COMPILATION_
 // threads make their primitives together, one SIMD group of 32 as on every GPU with mesh shaders. not with a geometry
 // shader, which takes a workload's primitives one a threadgroup, nor where threadgroups share a workload's primitives
 uint32_t
-tessellation_group_limit(SM50ShaderInternal *pHullStage, SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs, uint32_t factor_int) {
+tessellation_group_limit(const SM50ShaderInternal &hull_stage, SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs, uint32_t factor_int) {
   SM50_SHADER_PSO_TESSELLATOR_DATA *pso_tess = nullptr;
   SM50_SHADER_COMMON_DATA *sm50_common = nullptr;
   if (!tessellation_groups() ||
@@ -152,18 +152,18 @@ tessellation_group_limit(SM50ShaderInternal *pHullStage, SM50_SHADER_COMPILATION
       sm50_common->simd_width != 32)
     return 0;
   if (tessellation_pieces(
-          factor_int, pHullStage->tessellation_domain, pHullStage->tessellator_output_primitive,
+          factor_int, hull_stage.tessellation_domain, hull_stage.tessellator_output_primitive,
           pso_tess->mesh_vertex_size, pso_tess->conservative
       )
           .primitives)
     return 0;
   // the hull shader's patches per object threadgroup and its largest factor were chosen for a payload without groups
   // (SM50Initialize), and groups do not change them: a payload they would take past its limit has none
-  uint32_t patch_per_group = next_pow2(32 / next_pow2(pHullStage->hull_maximum_threads_per_patch));
-  if (estimate_payload_size(pHullStage, float(factor_int), patch_per_group, true) > 16384)
+  uint32_t patch_per_group = next_pow2(32 / next_pow2(hull_stage.hull_maximum_threads_per_patch));
+  if (estimate_payload_size(hull_stage, float(factor_int), patch_per_group, true) > 16384)
     return 0;
   return tessellation_group_size(
-      factor_int, pHullStage->tessellation_domain, pHullStage->tessellator_output_primitive, pso_tess->mesh_vertex_size
+      factor_int, hull_stage.tessellation_domain, hull_stage.tessellator_output_primitive, pso_tess->mesh_vertex_size
   );
 }
 
@@ -181,12 +181,12 @@ tessellation_templates_enabled() {
 // (air_tessellation.metal's tess_template): with groups, for a tessellator of triangles, where a mesh has room for a
 // template's meshlet. its object and mesh stages then read the templates (SM50_BINDING_INDEX_TESSELLATION_TEMPLATES)
 bool
-tessellation_templates(SM50ShaderInternal *pHullStage, SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs, uint32_t factor_int) {
+tessellation_templates(const SM50ShaderInternal &hull_stage, SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs, uint32_t factor_int) {
   SM50_SHADER_PSO_TESSELLATOR_DATA *pso_tess = nullptr;
-  if (!tessellation_templates_enabled() || !tessellation_group_limit(pHullStage, pArgs, factor_int) ||
+  if (!tessellation_templates_enabled() || !tessellation_group_limit(hull_stage, pArgs, factor_int) ||
       !args_get_data<SM50_SHADER_PSO_TESSELLATOR, SM50_SHADER_PSO_TESSELLATOR_DATA>(pArgs, &pso_tess))
     return false;
-  auto primitive = pHullStage->tessellator_output_primitive;
+  auto primitive = hull_stage.tessellator_output_primitive;
   return (primitive == microsoft::D3D11_SB_TESSELLATOR_OUTPUT_TRIANGLE_CW ||
           primitive == microsoft::D3D11_SB_TESSELLATOR_OUTPUT_TRIANGLE_CCW) &&
          mesh_size(tessellation_template_vertices, pso_tess->mesh_vertex_size, tessellation_template_primitives) <=
@@ -197,19 +197,19 @@ tessellation_templates(SM50ShaderInternal *pHullStage, SM50_SHADER_COMPILATION_A
 // patches, its first patch's number, and its workloads
 llvm::StructType *
 tessellation_payload_type(
-    SM50ShaderInternal *pHullStage, uint32_t factor_int, air::AirType &types, llvm::LLVMContext &context,
+    const SM50ShaderInternal &hull_stage, uint32_t factor_int, air::AirType &types, llvm::LLVMContext &context,
     uint32_t group_limit, bool so
 ) {
-  uint32_t patch_per_group = next_pow2(32 / next_pow2(pHullStage->hull_maximum_threads_per_patch));
+  uint32_t patch_per_group = next_pow2(32 / next_pow2(hull_stage.hull_maximum_threads_per_patch));
   auto per_patch = llvm::ArrayType::get(
-      llvm::ArrayType::get(types._int4, pHullStage->max_output_register), pHullStage->output_control_point_count
+      llvm::ArrayType::get(types._int4, hull_stage.max_output_register), hull_stage.output_control_point_count
   );
   std::vector<llvm::Type *> fields{
       llvm::ArrayType::get(per_patch, patch_per_group),
-      llvm::ArrayType::get(llvm::ArrayType::get(types._int, pHullStage->patch_constant_scalars.size()), patch_per_group)
+      llvm::ArrayType::get(llvm::ArrayType::get(types._int, hull_stage.patch_constant_scalars.size()), patch_per_group)
   };
   uint32_t workloads =
-      get_max_potential_workload_count(factor_int, pHullStage->tessellation_domain, pHullStage->tessellation_partition) *
+      get_max_potential_workload_count(factor_int, hull_stage.tessellation_domain, hull_stage.tessellation_partition) *
       patch_per_group;
   fields.insert(fields.end(), {
       types._int, llvm::ArrayType::get(types._int, workloads * sizeof(TessMeshWorkload) / 4),
@@ -233,14 +233,14 @@ tessellation_payload_type(
 // first fields), and its registers
 void
 setup_domain_patch(
-    SM50ShaderInternal *pDomainStage, SM50ShaderInternal *pHullStage, llvm::StructType *payload_type,
+    const SM50ShaderInternal &domain_stage, const SM50ShaderInternal &hull_stage, llvm::StructType *payload_type,
     llvm::Value *payload, llvm::Value *patch_index, llvm::Value *patch_id, struct context &ctx
 ) {
   auto &builder = ctx.builder;
   auto &types = ctx.types;
   auto &resource_map = ctx.resource;
-  uint32_t max_input_register = pDomainStage->max_input_register;
-  uint32_t max_output_register = pDomainStage->max_output_register;
+  uint32_t max_input_register = domain_stage.max_input_register;
+  uint32_t max_output_register = domain_stage.max_output_register;
   auto address_space = cast<llvm::PointerType>(payload->getType())->getAddressSpace();
   resource_map.patch_id = patch_id;
 
@@ -253,13 +253,13 @@ setup_domain_patch(
        patch_index}
   );
   resource_map.input.type_float4 = llvm::ArrayType::get(
-      llvm::ArrayType::get(types._float4, pHullStage->max_output_register), pHullStage->output_control_point_count
+      llvm::ArrayType::get(types._float4, hull_stage.max_output_register), hull_stage.output_control_point_count
   );
   resource_map.input.ptr_float4 = builder.CreateBitCast(
       resource_map.input.ptr_int4,
       llvm::PointerType::get(resource_map.input.type_float4->getContext(), address_space)
   );
-  resource_map.input_element_count = pHullStage->max_output_register;
+  resource_map.input_element_count = hull_stage.max_output_register;
 
   resource_map.patch_constant_output = alloca_registers(builder, types._int4, types._float4, max_input_register);
 
@@ -267,7 +267,7 @@ setup_domain_patch(
   resource_map.output_element_count = max_output_register;
 
   /* setup patch constant register */
-  for (auto [x_index, x_value] : std::views::enumerate(pHullStage->patch_constant_scalars)) {
+  for (auto [x_index, x_value] : std::views::enumerate(hull_stage.patch_constant_scalars)) {
     if (x_value.reg >= max_input_register)
       continue;
     auto src_ptr = builder.CreateGEP(
@@ -288,7 +288,7 @@ setup_domain_patch(
 // and registers for what it outputs. returns the payload's workloads
 llvm::Value *
 setup_domain_stage(
-    SM50ShaderInternal *pDomainStage, SM50ShaderInternal *pHullStage, llvm::StructType *payload_type,
+    const SM50ShaderInternal &domain_stage, const SM50ShaderInternal &hull_stage, llvm::StructType *payload_type,
     llvm::Value *payload_argument, llvm::Value *workload_index, struct context &ctx
 ) {
   auto &builder = ctx.builder;
@@ -300,7 +300,7 @@ setup_domain_stage(
       builder.CreateLoad(types._int, builder.CreateGEP(payload_type, payload, {builder.getInt32(0), builder.getInt32(2)}));
   auto patch_index = dxbc::Converter(ctx.air, ctx, resource_map).DomainGetPatchIndex(workload_index, data);
   setup_domain_patch(
-      pDomainStage, pHullStage, payload_type, payload, patch_index, builder.CreateAdd(batched_patch_start, patch_index), ctx
+      domain_stage, hull_stage, payload_type, payload, patch_index, builder.CreateAdd(batched_patch_start, patch_index), ctx
   );
   return data;
 }
@@ -340,7 +340,7 @@ convert_dxbc_vertex_hull_shader(
   uint32_t max_hs_output_register = pHullStage->max_output_register;
   uint32_t max_patch_constant_output_register = pHullStage->max_patch_constant_output_register;
 
-  auto [final_maxtessfactor, factor_int] = get_final_maxtessfactor(pHullStage, pArgs);
+  auto [final_maxtessfactor, factor_int] = get_final_maxtessfactor(*pHullStage, pArgs);
 
   SM50_SHADER_METAL_VERSION metal_version = SM50_SHADER_METAL_400;
   SM50_SHADER_FLAG shader_flags = {};
@@ -384,20 +384,20 @@ convert_dxbc_vertex_hull_shader(
   }
 
   auto binding_map = rootsig_vs ? setup_binding_rootsig(
-                                   &vertex_shader_info, func_signature, module, D3D10_SB_VERTEX_SHADER,
+                                   vertex_shader_info, func_signature, module, D3D10_SB_VERTEX_SHADER,
                                    rootsig_vs->bytecode, rootsig_vs->bytecode_length
                                )
                              : setup_binding_table2(
-                                   &vertex_shader_info, func_signature, module, SM50_BINDING_INDEX_CONSTANT_BUFFER2,
+                                   vertex_shader_info, func_signature, module, SM50_BINDING_INDEX_CONSTANT_BUFFER2,
                                    SM50_BINDING_INDEX_ARGUMENT_TABLE2
                                );
   if (!binding_map)
     return llvm::make_error<UnsupportedFeature>("invalid root signature or missing resource binding");
   auto binding_map_hs = rootsig ? setup_binding_rootsig(
-                                      &hull_shader_info, func_signature, module, D3D11_SB_HULL_SHADER,
+                                      hull_shader_info, func_signature, module, D3D11_SB_HULL_SHADER,
                                       rootsig->bytecode, rootsig->bytecode_length
                                   )
-                                : setup_binding_table2(&hull_shader_info, func_signature, module);
+                                : setup_binding_table2(hull_shader_info, func_signature, module);
   if (!binding_map_hs)
     return llvm::make_error<UnsupportedFeature>("invalid root signature or missing resource binding");
 
@@ -417,7 +417,7 @@ convert_dxbc_vertex_hull_shader(
   auto hs_pcout_per_patch_type_float = llvm::ArrayType::get(types._float4, max_patch_constant_output_register);
 
   uint32_t max_workload_count = get_max_potential_workload_count(factor_int, pHullStage->tessellation_domain, pHullStage->tessellation_partition);
-  auto [workload_primitives, geometry_instances] = mesh_threadgroups_per_workload(pHullStage, pArgs, factor_int);
+  auto [workload_primitives, geometry_instances] = mesh_threadgroups_per_workload(*pHullStage, pArgs, factor_int);
   SM50_SHADER_PSO_TESSELLATOR_DATA *pso_tess = nullptr;
   args_get_data<SM50_SHADER_PSO_TESSELLATOR, SM50_SHADER_PSO_TESSELLATOR_DATA>(pArgs, &pso_tess);
   // the most a grid has (tessellation_grids). left out when the device tells no limit, for Metal to apply its own
@@ -432,8 +432,8 @@ convert_dxbc_vertex_hull_shader(
   args_get_data<SM50_SHADER_STREAM_OUTPUT, SM50_SHADER_STREAM_OUTPUT_DATA>(pArgs, &so);
   if (so && so->single_pass)
     return llvm::make_error<UnsupportedFeature>("one-pass stream output of a tessellated draw");
-  uint32_t group_limit = tessellation_group_limit(pHullStage, pArgs, factor_int);
-  auto payload_struct_type = tessellation_payload_type(pHullStage, factor_int, types, context, group_limit, so != nullptr);
+  uint32_t group_limit = tessellation_group_limit(*pHullStage, pArgs, factor_int);
+  auto payload_struct_type = tessellation_payload_type(*pHullStage, factor_int, types, context, group_limit, so != nullptr);
   uint32_t payload_struct_size = module.getDataLayout().getTypeAllocSize(payload_struct_type);
   // SM50Initialize chose the hull shader's patches per object threadgroup and largest factor for a payload without it
   if (so && payload_struct_size > 16384)
@@ -476,7 +476,7 @@ convert_dxbc_vertex_hull_shader(
     });
   }
 
-  bool templates = tessellation_templates(pHullStage, pArgs, factor_int);
+  bool templates = tessellation_templates(*pHullStage, pArgs, factor_int);
   uint32_t templates_idx = ~0u;
   if (templates)
     templates_idx = func_signature.DefineInput(air::ArgumentBindingBuffer{
@@ -525,10 +525,10 @@ convert_dxbc_vertex_hull_shader(
   llvm::Value *patch_id = nullptr;
   llvm::Value *patch_count = nullptr;
 
-  setup_temp_register(&vertex_shader_info, resource_map_vs, types, module, builder);
-  setup_temp_register(&hull_shader_info, resource_map_hs, types, module, builder);
-  setup_immediate_constant_buffer(&vertex_shader_info, resource_map_vs, types, module, builder);
-  setup_immediate_constant_buffer(&hull_shader_info, resource_map_hs, types, module, builder);
+  setup_temp_register(vertex_shader_info, resource_map_vs, types, module, builder);
+  setup_temp_register(hull_shader_info, resource_map_hs, types, module, builder);
+  setup_immediate_constant_buffer(vertex_shader_info, resource_map_vs, types, module, builder);
+  setup_immediate_constant_buffer(hull_shader_info, resource_map_hs, types, module, builder);
 
   auto output_reg_per_point_type = llvm::ArrayType::get(types._int4, max_vs_output_register);
   auto output_reg_per_patch_type =
@@ -940,7 +940,7 @@ convert_dxbc_vertex_hull_shader(
       // with templates, a patch a template draws is its meshlets (air_tessellation.metal's emit_template)
       dxbc.HullGenerateWorkload(
           domain.first, patch_offset_in_group, next_workload, workloads, capacity, groups,
-          templates && groups ? group_limit | 0x80000000u : group_limit, get_partitioning(pHullStage),
+          templates && groups ? group_limit | 0x80000000u : group_limit, get_partitioning(*pHullStage),
           llvm::ArrayRef(factors).take_front(domain.second.size()),
           templates ? function->getArg(templates_idx) : nullptr
       );
@@ -1121,7 +1121,7 @@ convert_dxbc_tesselator_domain_shader(
   SM50_SHADER_ROOT_SIGNATURE_DATA *rootsig = nullptr;
   args_get_data<SM50_SHADER_ROOT_SIGNATURE, SM50_SHADER_ROOT_SIGNATURE_DATA>(pArgs, &rootsig);
 
-  auto [final_maxtessfactor, factor_int] = get_final_maxtessfactor(pHullStage, pArgs);
+  auto [final_maxtessfactor, factor_int] = get_final_maxtessfactor(*pHullStage, pArgs);
 
   std::vector<IREffect> prologue;
   std::vector<IRStep> epilogue;
@@ -1142,10 +1142,10 @@ convert_dxbc_tesselator_domain_shader(
   auto ds_output_handlers = pShaderInternal->mesh_handlers(func_signature, view_idx != ~0u);
 
   auto binding_map = rootsig ? setup_binding_rootsig(
-                                   shader_info, func_signature, module, D3D11_SB_DOMAIN_SHADER, rootsig->bytecode,
+                                   *shader_info, func_signature, module, D3D11_SB_DOMAIN_SHADER, rootsig->bytecode,
                                    rootsig->bytecode_length
                                )
-                             : setup_binding_table2(shader_info, func_signature, module);
+                             : setup_binding_table2(*shader_info, func_signature, module);
   if (!binding_map)
     return llvm::make_error<UnsupportedFeature>("invalid root signature or missing resource binding");
 
@@ -1157,14 +1157,14 @@ convert_dxbc_tesselator_domain_shader(
 
   // with groups, a threadgroup takes a group of workloads, one after another, of at most the vertices and primitives
   // `group_limit` packs
-  uint32_t group_limit = tessellation_group_limit(pHullStage, pArgs, factor_int);
-  auto payload_struct_type = tessellation_payload_type(pHullStage, factor_int, types, context, group_limit);
+  uint32_t group_limit = tessellation_group_limit(*pHullStage, pArgs, factor_int);
+  auto payload_struct_type = tessellation_payload_type(*pHullStage, factor_int, types, context, group_limit);
   uint32_t payload_struct_size = module.getDataLayout().getTypeAllocSize(payload_struct_type);
 
   uint32_t payload_idx = func_signature.DefineInput(air::InputPayload{.size = payload_struct_size});
   uint32_t templates_idx = ~0u;
   // groups have no pieces (tessellation_group_limit)
-  bool templates = tessellation_templates(pHullStage, pArgs, factor_int);
+  bool templates = tessellation_templates(*pHullStage, pArgs, factor_int);
   if (templates)
     templates_idx = func_signature.DefineInput(air::ArgumentBindingBuffer{
         .buffer_size = {},
@@ -1294,8 +1294,8 @@ convert_dxbc_tesselator_domain_shader(
   LoadViewInstance(air, function, view_idx, true);
 
   setup_metal_version(module, metal_version);
-  setup_temp_register(shader_info, resource_map, types, module, builder);
-  setup_immediate_constant_buffer(shader_info, resource_map, types, module, builder);
+  setup_temp_register(*shader_info, resource_map, types, module, builder);
+  setup_immediate_constant_buffer(*shader_info, resource_map, types, module, builder);
 
   // the threadgroup's workload: its place in the grid, counted on from the grid's first (the hull stage shares the
   // patches' workloads between the grids of several object threadgroups)
@@ -1359,7 +1359,7 @@ convert_dxbc_tesselator_domain_shader(
   dxbc::Converter dxbc(ctx.air, ctx, ctx.resource);
 
   auto data = setup_domain_stage(
-      pShaderInternal, pHullStage, payload_struct_type, function->getArg(payload_idx), workload_index, ctx
+      *pShaderInternal, *pHullStage, payload_struct_type, function->getArg(payload_idx), workload_index, ctx
   );
 
   // no corner is the piece's until it is made
@@ -1396,7 +1396,7 @@ convert_dxbc_tesselator_domain_shader(
   auto [location, active, iterate] =
       pieces.primitives ? dxbc.DomainGetPieceLocation(
                               workload_index, first_primitive, actual_thread_index, pieces.primitives,
-                              get_output_primitive(pHullStage), data
+                              get_output_primitive(*pHullStage), data
                           )
                         : group_limit
                             ? dxbc.DomainGetGroupLocation(
@@ -1592,11 +1592,11 @@ convert_dxbc_tesselator_domain_shader(
       behind ? builder.CreateInBoundsGEP(behind->getValueType(), behind, {builder.getInt32(0), builder.getInt32(0)}) : nullptr;
   if (pieces.primitives)
     dxbc.DomainGeneratePiece(
-        workload_index, first_primitive, pieces.primitives, data, get_output_primitive(pHullStage), behind_ptr
+        workload_index, first_primitive, pieces.primitives, data, get_output_primitive(*pHullStage), behind_ptr
     );
   else if (group_limit) {
     dxbc.DomainGenerateGroup(
-        workload_index, group_end, data, get_output_primitive(pHullStage), behind_ptr, thread_index, templates_ptr
+        workload_index, group_end, data, get_output_primitive(*pHullStage), behind_ptr, thread_index, templates_ptr
     );
     // a group may have more primitives than vertices, and only as many have their patch's number from the vertices'
     // threads: every primitive the mesh may have gets it here
@@ -1615,7 +1615,7 @@ convert_dxbc_tesselator_domain_shader(
       }
     }
   } else
-    dxbc.DomainGeneratePrimitives(workload_index, data, get_output_primitive(pHullStage), behind_ptr);
+    dxbc.DomainGeneratePrimitives(workload_index, data, get_output_primitive(*pHullStage), behind_ptr);
 
   builder.CreateBr(real_return);
   builder.SetInsertPoint(real_return);
