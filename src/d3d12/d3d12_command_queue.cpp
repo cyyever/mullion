@@ -26,6 +26,7 @@
 #include "d3d12_acceleration_structure.hpp"
 #include "d3d12_command_allocator.hpp"
 #include "d3d12_device.hpp"
+#include "d3d12_queue_watch.hpp"
 #include "mullion_scaler.hpp"
 #include "d3d12_pageable.hpp"
 #include "dxgi_interfaces.h"
@@ -905,9 +906,8 @@ private:
   std::array<InflightCommandBuffer, kCommandQueueSize> inflight_cmdbuf_pool_;
   mullion::thread inflight_cmdbuf_wait_thread_;
 
-  // a command buffer that does not complete stops the queue with no error from Metal: a thread reports the one the
-  // completion thread has waited on for StuckTime(), with what Metal says of it and what is in it. a warning: one
-  // list of very many draws takes as long
+  // Reporting slow work is independent of the optional device timeout. A list
+  // with many draws can take as long as the diagnostic interval.
   static std::chrono::milliseconds
   StuckTime() {
     // MULLION_TRACE_GPU reports a command buffer sooner: after MULLION_TRACE_GPU_HANG_MS, 2 s unless it says
@@ -921,35 +921,75 @@ private:
   }
   mullion::mutex watch_mutex_;
   mullion::condition_variable watch_changed_;
+  std::chrono::milliseconds gpu_timeout_{};
   uint64_t watched_seq_ = 0;
-  std::chrono::steady_clock::time_point watch_deadline_;
   bool watch_stop_ = false;
   mullion::thread watch_thread_;
 
   void
   Watch() {
     env::setThreadName("mullion-cmdbuf-watch-thread");
-    std::unique_lock<mullion::mutex> lock(watch_mutex_);
-    while (!watch_stop_) {
-      auto seq = watched_seq_;
-      // a replacement buffer's deadline can only be later, so only shutdown needs to wake us
-      auto delay = seq ? std::chrono::ceil<std::chrono::milliseconds>(watch_deadline_ - std::chrono::steady_clock::now())
-                       : StuckTime();
-      if (delay.count() > 0) {
-        watch_changed_.wait_for(lock, delay);
-        continue;
-      }
-      watched_seq_ = 0;
+    std::unique_lock lock(watch_mutex_);
+    for (;;) {
+      watch_changed_.wait(lock, [&] { return watch_stop_ || watched_seq_; });
+      if (watch_stop_)
+        return;
+      const auto seq = watched_seq_;
+      auto changed = [&] { return watch_stop_ || watched_seq_ != seq; };
       auto &inflight = inflight_cmdbuf_pool_[seq % kCommandQueueSize];
-      std::string encoders;
-      for (auto count : inflight.encoders)
-        encoders += std::to_string(count) + " ";
-      WARN("command buffer ", seq, " of queue ", this, " has not completed for ", StuckTime().count(),
-          " ms; Metal's status of it is ", uint64_t(inflight.cmdbuf.status()), " (2 committed, 3 scheduled); encoders by kind: ",
-          encoders, inflight.presents ? "and a present" : "");
-      FLIGHT_IN(Gpu, "queue %p: command buffer %llu has not completed in %lld ms, status %llu", this, seq,
-             int64_t(StuckTime().count()), uint64_t(inflight.cmdbuf.status()));
-      WMTFlightDump("a stuck command buffer");
+      auto wait = [&](auto delay) { watch_changed_.wait_for(lock, delay); };
+      // Take a reference only on the slow path. Completion may recycle the
+      // slot while we are in Metal or writing the flight record.
+      auto inspect = [&](std::invocable<MetalCommandBuffer> auto inspect_buffer) {
+        auto buffer = inflight.cmdbuf;
+        lock.unlock();
+        inspect_buffer(buffer);
+        buffer = nullptr;
+        lock.lock();
+      };
+      auto report = [&] {
+        const auto counts = inflight.encoders;
+        const auto presents = inflight.presents;
+        inspect([&](MetalCommandBuffer buffer) {
+          const auto status = uint64_t(buffer.status());
+          std::string encoders;
+          for (auto count : counts)
+            encoders += std::to_string(count) + " ";
+          WARN(
+              "command buffer ", seq, " of queue ", this, " has not completed for ", StuckTime().count(),
+              " ms; Metal's status of it is ", status, " (2 committed, 3 scheduled); encoders by kind: ", encoders,
+              presents ? "and a present" : ""
+          );
+          FLIGHT_IN(
+              Gpu, "queue %p: command buffer %llu has not completed in %lld ms, status %llu", this, seq,
+              int64_t(StuckTime().count()), status
+          );
+          FLIGHT_IN(
+              Gpu, "command buffer %llu: render %llu, compute %llu, blit %llu", seq,
+              uint64_t(counts[size_t(EncoderType::Render)]), uint64_t(counts[size_t(EncoderType::Compute)]),
+              uint64_t(counts[size_t(EncoderType::Blit)])
+          );
+          WMTFlightDump("a stuck command buffer");
+        });
+      };
+      auto pending = [&] {
+        WMTCommandBufferStatus status{};
+        inspect([&](MetalCommandBuffer buffer) { status = buffer.status(); });
+        return status == WMTCommandBufferStatusCommitted || status == WMTCommandBufferStatusScheduled;
+      };
+      if (GpuWaitExpired(StuckTime(), gpu_timeout_, changed, wait, report, pending) &&
+          SUCCEEDED(device_->RemovedReason())) {
+        // Removal signals fences and can re-enter a queue. Only the completion
+        // thread can retire this slot and release the GPU's resources.
+        lock.unlock();
+        FLIGHT_IN(
+            Gpu, "queue %p: command buffer %llu timed out after %lld ms", this, seq, int64_t(gpu_timeout_.count())
+        );
+        ERR("GPU timeout on queue ", this, ", command buffer ", seq, " after ", gpu_timeout_.count(), " ms");
+        device_->LoseDevice(DXGI_ERROR_DEVICE_HUNG);
+        lock.lock();
+      }
+      watch_changed_.wait(lock, changed);
     }
   }
 
@@ -958,8 +998,7 @@ private:
   Watched(uint64_t seq) {
     std::lock_guard<mullion::mutex> lock(watch_mutex_);
     watched_seq_ = seq;
-    if (seq)
-      watch_deadline_ = std::chrono::steady_clock::now() + StuckTime();
+    watch_changed_.notify_all();
   }
 
   mullion::mutex mutex_commit_;
@@ -1409,6 +1448,8 @@ public:
     // TODO: validate and normalize
     desc_ = *pDesc;
     desc_.NodeMask = 1; // typically 1 GPU only
+    gpu_timeout_ = GpuTimeout(env::getEnvVar("MULLION_D3D12_GPU_TIMEOUT_MS"),
+                              desc_.Flags & D3D12_COMMAND_QUEUE_FLAG_DISABLE_GPU_TIMEOUT);
 
     auto metal_device = device_->GetMTLDevice();
     if constexpr (Metal4) {
@@ -1643,6 +1684,10 @@ public:
   MULLION_HOTPATCHABLE
   void STDMETHODCALLTYPE
   ExecuteCommandLists(UINT Count, ID3D12CommandList *const *ppCommandLists) {
+    // The encoder can be blocked on a full ring. Reject new work before
+    // retaining any allocators or adding to the held queue.
+    if (FAILED(device_->RemovedReason()))
+      return;
     device_->AgeTexturePool();
     for (UINT i = 0; i < Count; i++)
       if (static_cast<MTLD3D12GraphicsCommandList *>(ppCommandLists[i])->encoder_count ==
@@ -2527,7 +2572,7 @@ public:
   }
 
   // what EncodeParallel did with a run: a run it declines is the queue's thread's to encode
-  enum class Parts { Encoded, Declined, Lost };
+  enum class Parts : uint8_t { Encoded, Declined, Lost };
 
   // encodes passes on the encoding threads, in parts of about the same cost: the first part follows what the scope's
   // command buffer has, and the scope ends with the last part's
@@ -2817,6 +2862,8 @@ public:
   MULLION_HOTPATCHABLE
   HRESULT STDMETHODCALLTYPE
   Signal(ID3D12Fence *pFence, UINT64 Value) {
+    if (FAILED(device_->RemovedReason()))
+      return DXGI_ERROR_DEVICE_REMOVED;
     // from the CPU, once the work before has completed and what it left for the CPU is done
     auto work = [this, fence = Com<MTLD3D12Fence, false>(static_cast<MTLD3D12Fence *>(pFence)), Value,
                  targets = device_->TargetVersion()] {
@@ -2901,6 +2948,8 @@ private:
 public:
   HRESULT STDMETHODCALLTYPE
   Wait(ID3D12Fence *pFence, UINT64 Value) {
+    if (FAILED(device_->RemovedReason()))
+      return DXGI_ERROR_DEVICE_REMOVED;
     auto gate = WaitGate(static_cast<MTLD3D12Fence *>(pFence), Value);
     bool closed = gate && gate->closed;
     bool waits = gate && gate->Waits();
