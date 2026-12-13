@@ -94,7 +94,7 @@ class TextureRecycler {
 public:
   virtual ~TextureRecycler() = default;
   // true where the recycler keeps it, holding a reference again
-  virtual bool recycle(TextureAllocation *allocation) = 0;
+  virtual bool recycle(TextureAllocation &allocation) = 0;
 };
 
 class TextureView {
@@ -117,9 +117,9 @@ public:
   TextureView(TextureView &&) = delete;
   TextureView &operator=(const TextureView &) = delete;
   TextureView &operator=(TextureView &&) = delete;
-  TextureView(TextureAllocation *allocation);
-  TextureView(TextureAllocation *allocation, unsigned index, TextureViewDescriptor descriptor);
-  TextureView(TextureAllocation *allocation, unsigned index, TextureViewDescriptor descriptor, std::nullptr_t);
+  TextureView(TextureAllocation &allocation);
+  TextureView(TextureAllocation &allocation, unsigned index, TextureViewDescriptor descriptor);
+  TextureView(TextureAllocation &allocation, unsigned index, TextureViewDescriptor descriptor, std::nullptr_t);
 
 private:
   std::atomic<uint32_t> refcount_ = {0u};
@@ -174,11 +174,11 @@ public:
 
 private:
   TextureAllocation(
-      Texture *descriptor, WMT::Reference<WMT::Buffer> &&buffer, void *mapped_buffer, const WMTTextureInfo &info,
+      Texture &descriptor, WMT::Reference<WMT::Buffer> &&buffer, void *mapped_buffer, const WMTTextureInfo &info,
       unsigned bytes_per_row, Flags<TextureAllocationFlag> flags
   );
   TextureAllocation(
-      Texture *descriptor, WMT::Reference<WMT::Texture> &&texture, const WMTTextureInfo &textureDescriptor,
+      Texture &descriptor, WMT::Reference<WMT::Texture> &&texture, const WMTTextureInfo &textureDescriptor,
       Flags<TextureAllocationFlag> flags
   );
 
@@ -377,7 +377,7 @@ public:
   Rc<TextureAllocation> wrap(WMT::Reference<WMT::Texture> &&texture, const WMTTextureInfo &info, Flags<TextureAllocationFlag> flags);
 
   TextureView &view(TextureViewKey key);
-  TextureView &view(TextureViewKey key, TextureAllocation *allocation);
+  TextureView &view(TextureViewKey key, TextureAllocation &allocation);
 
   TextureViewKey checkViewUseArray(TextureViewKey key, bool isArray);
   TextureViewKey checkViewUseFormat(TextureViewKey key, WMTPixelFormat format);
@@ -391,7 +391,7 @@ public:
 
 private:
   friend class TextureAllocation;
-  void prepareAllocationViews(TextureAllocation* allocation);
+  void prepareAllocationViews(TextureAllocation &allocation);
   // a view in another layout than the texture's own, not its sRGB twin, needs Metal's format view
   bool castsLayout(WMTPixelFormat format) const;
 
@@ -419,7 +419,7 @@ public:
   void decRef();
   Rc<TextureAllocation> getNext(uint64_t frame_);
 
-  RenamableTexturePool(Texture *texture, size_t capacity,Flags<TextureAllocationFlag> allocation_flags);
+  RenamableTexturePool(Texture &texture, size_t capacity, Flags<TextureAllocationFlag> allocation_flags);
 
 private:
   Rc<Texture> texture_;

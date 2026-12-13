@@ -4543,13 +4543,13 @@ public:
     SharedComputePass shared(this);
     switch (Descriptor.type) {
     case ShaderVisibleDescriptorType::UAVBuffer:
-      allocator_->clear_uav_.begin(color, Descriptor.UAVBuffer.buffer);
+      allocator_->clear_uav_.begin(color, *Descriptor.UAVBuffer.buffer);
       break;
     case ShaderVisibleDescriptorType::UAVTexture:
-      allocator_->clear_uav_.begin(color, Descriptor.UAVTexture.texture, Descriptor.UAVTexture.view);
+      allocator_->clear_uav_.begin(color, *Descriptor.UAVTexture.texture, Descriptor.UAVTexture.view);
       break;
     case ShaderVisibleDescriptorType::UAVTexelBuffer:
-      allocator_->clear_uav_.begin(color, Descriptor.UAVTexelBuffer.buffer, Descriptor.UAVTexelBuffer.view);
+      allocator_->clear_uav_.begin(color, *Descriptor.UAVTexelBuffer.buffer, Descriptor.UAVTexelBuffer.view);
       break;
     default:
       allocator_->clear_uav_.end();
@@ -4581,13 +4581,13 @@ public:
     SharedComputePass shared(this);
     switch (Descriptor.type) {
     case ShaderVisibleDescriptorType::UAVBuffer:
-      allocator_->clear_uav_.begin(color, Descriptor.UAVBuffer.buffer);
+      allocator_->clear_uav_.begin(color, *Descriptor.UAVBuffer.buffer);
       break;
     case ShaderVisibleDescriptorType::UAVTexture:
-      allocator_->clear_uav_.begin(color, Descriptor.UAVTexture.texture, Descriptor.UAVTexture.view);
+      allocator_->clear_uav_.begin(color, *Descriptor.UAVTexture.texture, Descriptor.UAVTexture.view);
       break;
     case ShaderVisibleDescriptorType::UAVTexelBuffer:
-      allocator_->clear_uav_.begin(color, Descriptor.UAVTexelBuffer.buffer, Descriptor.UAVTexelBuffer.view);
+      allocator_->clear_uav_.begin(color, *Descriptor.UAVTexelBuffer.buffer, Descriptor.UAVTexelBuffer.view);
       break;
     default:
       allocator_->clear_uav_.end();
@@ -4620,12 +4620,12 @@ public:
         return;
     }
     resource->texture->needs_zero.store(false, std::memory_order_release);
-    DiscardTexture(resource->texture.ptr());
+    DiscardTexture(*resource->texture);
   };
 
   void
-  DiscardTexture(Texture *texture) {
-    const TextureAllocation *allocation = texture->current();
+  DiscardTexture(Texture &texture) {
+    const TextureAllocation *allocation = texture.current();
     auto uses = [&](const EncoderData *encoder) {
       if (!encoder || encoder->type != EncoderType::Render)
         return false;
@@ -4638,7 +4638,7 @@ public:
     if (uses(allocator_->encoder_current))
       allocator_->InvalidateCurrentPass();
     if (!allocator_->encoder_current && allocator_->encoder_last && allocator_->encoder_last->type == EncoderType::Render)
-      static_cast<RenderEncoderData *>(allocator_->encoder_last)->discard(allocation);
+      static_cast<RenderEncoderData *>(allocator_->encoder_last)->discard(*allocation);
     if (discard_last_ != allocator_->encoder_last || discard_current_ != allocator_->encoder_current)
       discarded_.clear();
     discarded_.push_back(allocation);
@@ -5831,7 +5831,7 @@ public:
       resolve(pDepthStencil->StencilEndingAccess);
     }
     for (auto texture : begin_discards)
-      DiscardTexture(texture);
+      DiscardTexture(*texture);
   }
 
   void STDMETHODCALLTYPE
@@ -5856,7 +5856,7 @@ public:
     }
     pass_resolves_.clear();
     for (auto texture : pass_discards_)
-      DiscardTexture(texture);
+      DiscardTexture(*texture);
     pass_discards_.clear();
     // the pass's targets "are not propagated out to the Command List": a draw after it has none
     OMSetRenderTargets(0, nullptr, FALSE, nullptr);

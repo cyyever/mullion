@@ -651,7 +651,7 @@ HRESULT CreateDeviceTexture(MTLD3D11Device *pDevice,
   if (finalDesc.Usage == D3D11_USAGE_IMMUTABLE)
     flags.set(TextureAllocationFlag::GpuReadonly);
   if (single_subresource && (finalDesc.BindFlags & D3D11_BIND_DEPTH_STENCIL)) {
-    Rc<RenamableTexturePool> renamable = new RenamableTexturePool(texture.ptr(), 32, flags);
+    Rc<RenamableTexturePool> renamable = new RenamableTexturePool(*texture, 32, flags);
     HRESULT hr = initialize(renamable->getNext(0));
     if (FAILED(hr))
       return hr;
@@ -724,9 +724,9 @@ D3D11TexturePool::evict(std::vector<Rc<TextureAllocation>> &freed, size_t index)
 }
 
 bool
-D3D11TexturePool::recycle(TextureAllocation *allocation) {
+D3D11TexturePool::recycle(TextureAllocation &allocation) {
   static const uint64_t limit = std::min<uint64_t>(512ull << 20, memory::Limit(device_) / 16);
-  if (allocation->recycle_size > limit || memory::Budget(device_) < memory::Limit(device_))
+  if (allocation.recycle_size > limit || memory::Budget(device_) < memory::Limit(device_))
     return false;
   std::vector<Rc<TextureAllocation>> freed;
   {
@@ -734,9 +734,9 @@ D3D11TexturePool::recycle(TextureAllocation *allocation) {
     if (closed_)
       return false;
     // the last reference went: this one holds it again
-    entries_.push_back({.allocation=Rc<TextureAllocation>(allocation), .at=std::max<uint64_t>(GetTickCount64(), 1)});
-    bytes_ += allocation->recycle_size;
-    adapter_->PooledMemory(allocation->recycle_size);
+    entries_.push_back({.allocation=Rc<TextureAllocation>(&allocation), .at=std::max<uint64_t>(GetTickCount64(), 1)});
+    bytes_ += allocation.recycle_size;
+    adapter_->PooledMemory(allocation.recycle_size);
     while (bytes_ > limit)
       evict(freed, 0);
     oldest_.store(entries_.empty() ? 0 : entries_.front().at, std::memory_order_relaxed);

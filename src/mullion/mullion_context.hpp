@@ -261,9 +261,9 @@ struct RenderEncoderData : EncoderData {
   RenderEncoderDepthAttachmentData depth;
   RenderEncoderStencilAttachmentData stencil;
 
-  void discard(const TextureAllocation *allocation) {
+  void discard(const TextureAllocation &allocation) {
     auto drop = [&](auto &target) {
-      if (!target.attachment || target.attachment->allocation != allocation)
+      if (!target.attachment || target.attachment->allocation != &allocation)
         return;
       if (target.store_action == WMTStoreActionStore)
         target.store_action = WMTStoreActionDontCare;
@@ -491,11 +491,11 @@ private:
 public:
   template <PipelineStage stage>
   void
-  trackBuffer(BufferAllocation *allocation, int flags) {
-    retainAllocation(allocation);
-    if (allocation->flags().test(BufferAllocationFlag::GpuReadonly))
+  trackBuffer(BufferAllocation &allocation, int flags) {
+    retainAllocation(&allocation);
+    if (allocation.flags().test(BufferAllocationFlag::GpuReadonly))
       return;
-    auto &tracker = allocation->fenceTrackers[allocation->currentSuballocation()];
+    auto &tracker = allocation.fenceTrackers[allocation.currentSuballocation()];
     track<stage>(tracker, flags);
   }
 
@@ -504,7 +504,7 @@ public:
   std::pair<BufferAllocation *, uint64_t>
   access(Rc<Buffer> const &buffer, uint64_t offset, unsigned length, int flags) {
     auto allocation = buffer->current();
-    trackBuffer<stage>(allocation, flags);
+    trackBuffer<stage>(*allocation, flags);
     return {allocation, allocation->currentSuballocationOffset()};
   }
 
@@ -512,9 +512,9 @@ public:
   std::pair<BufferView &, uint64_t>
   accessView(Rc<Buffer> const &buffer, uint64_t viewId, int flags, uint64_t first) {
     auto allocation = buffer->current();
-    trackBuffer<stage>(allocation, flags);
-    auto texel = first + allocation->currentSuballocationOffset(buffer->view_(viewId, allocation).suballocation_texel);
-    return buffer->view_(viewId, allocation, texel);
+    trackBuffer<stage>(*allocation, flags);
+    auto texel = first + allocation->currentSuballocationOffset(buffer->view_(viewId, *allocation).suballocation_texel);
+    return buffer->view_(viewId, *allocation, texel);
   }
 
   template<PipelineStage stage = PipelineStage::Compute>
@@ -539,7 +539,7 @@ public:
     assert(viewId);
     auto allocation = texture->current();
     retainAllocation(allocation);
-    auto &view = texture->view(viewId, allocation);
+    auto &view = texture->view(viewId, *allocation);
     if (!allocation->flags().test(TextureAllocationFlag::GpuReadonly)) {
       if (likely(allocation->flags().test(TextureAllocationFlag::ShaderReadonly))) {
         track<stage>(allocation->fenceTrackers[0], flags);
@@ -563,7 +563,7 @@ public:
   access(Rc<Counter> const &counter, Rc<Buffer> const &buffer_to_synchronize) {
     auto allocation = getCounterAllocation(counter);
     retainAllocation(allocation);
-    trackBuffer<stage>(buffer_to_synchronize->current(), ResourceAccess::All);
+    trackBuffer<stage>(*buffer_to_synchronize->current(), ResourceAccess::All);
     return {allocation->buffer(), allocation->offset()};
   }
 
@@ -755,7 +755,7 @@ public:
   }
   template <PipelineStage stage, PipelineKind kind>
   void
-  makeResident(Counter *counter) {
+  makeResident(const Rc<Counter> &counter) {
     auto allocation = getCounterAllocation(counter)->buffer();
     uint64_t encoder_id = currentEncoder()->id;
     MULLION_RESOURCE_RESIDENCY requested = GetResidencyMask<kind>(stage, true, true);
@@ -765,8 +765,8 @@ public:
   }
   template <PipelineStage stage, PipelineKind kind>
   void
-  makeResident(Buffer *buffer, bool read = true, bool write = false) {
-    auto allocation = buffer->current();
+  makeResident(Buffer &buffer, bool read = true, bool write = false) {
+    auto allocation = buffer.current();
     uint64_t encoder_id = currentEncoder()->id;
     MULLION_RESOURCE_RESIDENCY requested = GetResidencyMask<kind>(stage, read, write);
     if (CheckResourceResidency(allocation->residencyState, encoder_id, requested)) {
@@ -775,12 +775,12 @@ public:
   }
   template <PipelineStage stage, PipelineKind kind>
   void
-  makeResident(Buffer *buffer, uint64_t viewId, bool read = true, bool write = false) {
-    auto allocation = buffer->current();
+  makeResident(Buffer &buffer, uint64_t viewId, bool read = true, bool write = false) {
+    auto &allocation = *buffer.current();
     uint64_t encoder_id = currentEncoder()->id;
     MULLION_RESOURCE_RESIDENCY requested = GetResidencyMask<kind>(stage, read, write);
-    if (CheckResourceResidency(buffer->residency(viewId, allocation), encoder_id, requested)) {
-      makeResident<stage, kind>(buffer->view(viewId, allocation), requested);
+    if (CheckResourceResidency(buffer.residency(viewId, allocation), encoder_id, requested)) {
+      makeResident<stage, kind>(buffer.view(viewId, allocation), requested);
     };
   }
   template <PipelineStage stage, PipelineKind kind>
@@ -792,11 +792,11 @@ public:
   }
   template <PipelineStage stage, PipelineKind kind>
   void
-  makeResident(Texture *texture, uint64_t viewId, bool read = true, bool write = false) {
-    auto allocation = texture->current();
+  makeResident(Texture &texture, uint64_t viewId, bool read = true, bool write = false) {
+    auto &allocation = *texture.current();
     uint64_t encoder_id = currentEncoder()->id;
     MULLION_RESOURCE_RESIDENCY requested = GetResidencyMask<kind>(stage, read, write);
-    auto &view = texture->view(viewId, allocation);
+    auto &view = texture.view(viewId, allocation);
     if (CheckResourceResidency(view.residency, encoder_id, requested)) {
       makeResident<stage, kind>(view.texture, requested);
     };
@@ -932,9 +932,9 @@ public:
   // after it, stores none of it (a 4x target resolved there resolves without its samples), and the next pass loads none
   // of it while no encoder came between (discarded)
   void discardTexture(Texture &texture);
-  bool discarded(const TextureAllocation *allocation) const {
+  bool discarded(const TextureAllocation &allocation) const {
     return !discarded_.empty() && discard_last_ == encoder_last &&
-           std::find(discarded_.begin(), discarded_.end(), allocation) != discarded_.end();
+           std::find(discarded_.begin(), discarded_.end(), &allocation) != discarded_.end();
   }
 
   constexpr EncoderData *

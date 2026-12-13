@@ -77,7 +77,7 @@ public:
       backbuffer_desc_.BindFlags |= D3D11_BIND_UNORDERED_ACCESS;
   };
 
-  ~MTLD3D11SwapChain() {
+  ~MTLD3D11SwapChain() override {
     device_context_->WaitUntilGPUIdle();
   }
 
@@ -297,9 +297,9 @@ public:
     if (frame_latency_fence_) {
       if (current_frame_id > frame_latency)
         frame_latency_fence_->wait(current_frame_id - frame_latency);
-      return SyncFrameState(current_frame_id, frame_latency_fence_.get());
+      return {current_frame_id, frame_latency_fence_.get()};
     }
-    return SyncFrameState();
+    return {};
   };
 
   HRESULT
@@ -341,7 +341,14 @@ public:
     // the frame presented last is the last buffer, which the frame shown keeps where it is not new
     if (hr == S_OK && desc_.SwapEffect >= DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL && backbuffers_.size() > 1)
       for (auto [to, from] : PresentCopies(pPresentParameters, desc_.Width, desc_.Height)) {
-        D3D11_BOX box{UINT(to.left + from.x), UINT(to.top + from.y), 0, UINT(to.right + from.x), UINT(to.bottom + from.y), 1};
+        D3D11_BOX box{
+            .left = UINT(to.left + from.x),
+            .top = UINT(to.top + from.y),
+            .front = 0,
+            .right = UINT(to.right + from.x),
+            .bottom = UINT(to.bottom + from.y),
+            .back = 1,
+        };
         for (UINT eye = 0; eye < backbuffer_desc_.ArraySize; eye++)
           device_context_->CopySubresourceRegion(
               backbuffers_[0].ptr(), eye, to.left, to.top, 0, backbuffers_.back().ptr(), eye, &box
@@ -381,9 +388,14 @@ public:
     ApplyGammaRamp();
     // the output is mono: a stereo buffer shows its left eye, or its right one when the present prefers it
     auto &shown = backbuffers_[0]->texture();
-    auto eye = shown->createView(
-        {shown->pixelFormat(), WMTTextureType2D, 0, 1, PresentFlags & DXGI_PRESENT_STEREO_PREFER_RIGHT ? 1u : 0u, 1}
-    );
+    auto eye = shown->createView({
+        .format = shown->pixelFormat(),
+        .type = WMTTextureType2D,
+        .firstMiplevel = 0,
+        .miplevelCount = 1,
+        .firstArraySlice = PresentFlags & DXGI_PRESENT_STEREO_PREFER_RIGHT ? 1u : 0u,
+        .arraySize = 1,
+    });
     chunk->emitcc([this, vsync_duration, backbuffer = backbuffers_[0]->texture(), eye,
                    sync_state = SyncFrame(++presentation_count_),
                    upscaled = upscaled_backbuffer_ ? upscaled_backbuffer_->texture() : Rc<Texture>(),
@@ -443,8 +455,8 @@ public:
             fps = parsed;
         }
         if (fps <= 0)
-          return {std::chrono::nanoseconds{0}, is_explicit};
-        return {std::chrono::nanoseconds{1'000'000'000LL / fps}, is_explicit};
+          return {.interval = std::chrono::nanoseconds{0}, .explicit_env = is_explicit};
+        return {.interval = std::chrono::nanoseconds{1'000'000'000LL / fps}, .explicit_env = is_explicit};
       }();
       if (cfg.interval.count() > 0 && (cfg.explicit_env || SyncInterval == 0)) {
         thread_local clock::time_point next_present_time_{};
@@ -544,9 +556,9 @@ CreateSwapChain(
     IDXGIFactory1 *pFactory, MTLD3D11Device *pDevice, HWND hWnd, const DXGI_SWAP_CHAIN_DESC1 *pDesc,
     const DXGI_SWAP_CHAIN_FULLSCREEN_DESC *pFullscreenDesc, IDXGISwapChain1 **ppSwapChain
 ) {
-  if (pDesc == NULL)
+  if (pDesc == nullptr)
     return DXGI_ERROR_INVALID_CALL;
-  if (ppSwapChain == NULL)
+  if (ppSwapChain == nullptr)
     return DXGI_ERROR_INVALID_CALL;
   InitReturnPtr(ppSwapChain);
 

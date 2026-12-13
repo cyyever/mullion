@@ -806,7 +806,7 @@ public:
         height = uav->texture()->height(uav->viewId());
         EmitST([=, texture = uav->texture(),
                 view = uav->viewId()](ArgumentEncodingContext &enc) {
-          enc.clear_uav_cmd.begin(color, texture.ptr(), view);
+          enc.clear_uav_cmd.begin(color, *texture, view);
         });
       } else {
         auto slice = uav->bufferSlice();
@@ -816,12 +816,12 @@ public:
           first_element = slice.byteOffset / sizeof(uint32_t);
           element_stride = slice.byteLength / (desc.Buffer.NumElements * sizeof(uint32_t));
           EmitST([=, buffer = uav->buffer()](ArgumentEncodingContext &enc) {
-            enc.clear_uav_cmd.begin(color, buffer.ptr());
+            enc.clear_uav_cmd.begin(color, *buffer);
           });
         } else {
           first_element = slice.firstElement;
           EmitST([=, buffer = uav->buffer(), view = uav->viewId()](ArgumentEncodingContext &enc) {
-            enc.clear_uav_cmd.begin(color, buffer.ptr(), view);
+            enc.clear_uav_cmd.begin(color, *buffer, view);
           });
         }
       }
@@ -1358,7 +1358,7 @@ public:
         auto [index_buffer, index_sub_offset] = Indexed ? enc.currentIndexBuffer() : decltype(enc.currentIndexBuffer()){};
         if (enc.pipelineStatisticsActive()) {
           // the count's vertex function reads the arguments by address
-          enc.makeResident<PipelineStage::Vertex, PipelineKind::Ordinary>(arg_buffer.ptr());
+          enc.makeResident<PipelineStage::Vertex, PipelineKind::Ordinary>(*arg_buffer);
           enc.countPipelineStatistics(
               0, 0, get_primitive_vertex_count(primitive),
               Indexed ? (index_type == WMTIndexTypeUInt32 ? sizeof(uint32_t) : sizeof(uint16_t)) : 0,
@@ -3237,7 +3237,7 @@ public:
   RenamedCopyWrite(ArgumentEncodingContext &enc, BufferAllocation *allocation, uint32_t suballocation) {
     auto current = allocation->currentSuballocation();
     allocation->useSuballocation(suballocation);
-    enc.trackBuffer<PipelineStage::Compute>(allocation, ResourceAccess::Write);
+    enc.trackBuffer<PipelineStage::Compute>(*allocation, ResourceAccess::Write);
     allocation->useSuballocation(current);
     return {allocation->buffer(), allocation->suballocationOffset(suballocation)};
   }
@@ -4303,7 +4303,7 @@ public:
           // Metal copies within one format: an sRGB twin copies from a view of the source in the destination's
           cmd_cptex.src = dst_format == src_format
                               ? src
-                              : src_->view(src_->checkViewUseFormat(src_->fullView, dst_format), src_->current()).texture;
+                              : src_->view(src_->checkViewUseFormat(src_->fullView, dst_format), *src_->current()).texture;
           cmd_cptex.src_slice = cmd.Src.ArraySlice;
           cmd_cptex.src_level = cmd.Src.MipLevel;
           cmd_cptex.src_origin = cmd.SrcOrigin;
@@ -4893,7 +4893,7 @@ public:
           auto &color = info.colors[rtv.RenderTargetIndex];
           color.attachment = ctx.access<PipelineStage::Pixel>(rtv.Texture, rtv.viewId, ResourceAccess::ReadWrite);
           color.depth_plane = rtv.DepthPlane;
-          color.load_action = ctx.discarded(color.attachment->allocation) ? WMTLoadActionDontCare : WMTLoadActionLoad;
+          color.load_action = ctx.discarded(*color.attachment->allocation) ? WMTLoadActionDontCare : WMTLoadActionLoad;
           color.store_action = WMTStoreActionStore;
           info.tile_barrier_pso_key.color_formats[rtv.RenderTargetIndex] = rtv.PixelFormat;
         };
@@ -4904,7 +4904,7 @@ public:
           // TODO: ...should know more about store behavior (e.g. DiscardView)
           auto attach = [&](auto &plane) {
             plane.attachment = ctx.access<PipelineStage::Pixel>(dsv.Texture, dsv.viewId, ResourceAccess::Read);
-            plane.load_action = ctx.discarded(plane.attachment->allocation) ? WMTLoadActionDontCare : WMTLoadActionLoad;
+            plane.load_action = ctx.discarded(*plane.attachment->allocation) ? WMTLoadActionDontCare : WMTLoadActionLoad;
             plane.store_action = WMTStoreActionStore;
           };
           if (dsv_planar_flags & 1)

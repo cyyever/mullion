@@ -72,25 +72,25 @@ void TextureAllocation::createSignedBC() {
     obj_ = {};
 }
 
-TextureView::TextureView(TextureAllocation *allocation) :
-    texture(allocation->texture()),
-    gpuResourceID(allocation->gpuResourceID),
-    allocation(allocation),
-    key(allocation->descriptor->fullView) {
-  if (allocation->signedBC && SignedBCFormat(allocation->descriptor->pixelFormat()) != WMTPixelFormatInvalid) {
-    texture = allocation->signedBC;
-    gpuResourceID = allocation->signedBCResourceID;
+TextureView::TextureView(TextureAllocation &allocation) :
+    texture(allocation.texture()),
+    gpuResourceID(allocation.gpuResourceID),
+    allocation(&allocation),
+    key(allocation.descriptor->fullView) {
+  if (allocation.signedBC && SignedBCFormat(allocation.descriptor->pixelFormat()) != WMTPixelFormatInvalid) {
+    texture = allocation.signedBC;
+    gpuResourceID = allocation.signedBCResourceID;
   }
 }
 
-TextureView::TextureView(TextureAllocation *allocation, unsigned index, TextureViewDescriptor descriptor) :
+TextureView::TextureView(TextureAllocation &allocation, unsigned index, TextureViewDescriptor descriptor) :
     gpuResourceID(0),
-    allocation(allocation),
-    key(descriptor, index, allocation->descriptor->miplevelCount()) {
-  auto parent = allocation->texture();
+    allocation(&allocation),
+    key(descriptor, index, allocation.descriptor->miplevelCount()) {
+  auto parent = allocation.texture();
   auto decoded = SignedBCFormat(descriptor.format);
-  if (allocation->signedBC && decoded != WMTPixelFormatInvalid) {
-    parent = allocation->signedBC;
+  if (allocation.signedBC && decoded != WMTPixelFormatInvalid) {
+    parent = allocation.signedBC;
     descriptor.format = decoded;
   }
   texture = parent.newTextureView(
@@ -100,17 +100,17 @@ TextureView::TextureView(TextureAllocation *allocation, unsigned index, TextureV
   );
 }
 
-TextureView::TextureView(TextureAllocation *allocation, unsigned index, TextureViewDescriptor descriptor, std::nullptr_t) :
+TextureView::TextureView(TextureAllocation &allocation, unsigned index, TextureViewDescriptor descriptor, std::nullptr_t) :
     gpuResourceID(0),
-    allocation(allocation),
-    key(descriptor, index, allocation->descriptor->miplevelCount()),
+    allocation(&allocation),
+    key(descriptor, index, allocation.descriptor->miplevelCount()),
     awaitsMove(true) {}
 
 TextureAllocation::TextureAllocation(
-    Texture *descriptor, WMT::Reference<WMT::Buffer> &&buffer, void *mapped_buffer, const WMTTextureInfo &info,
+    Texture &descriptor, WMT::Reference<WMT::Buffer> &&buffer, void *mapped_buffer, const WMTTextureInfo &info,
     unsigned bytes_per_row, Flags<TextureAllocationFlag> flags
 ) :
-    descriptor(descriptor),
+    descriptor(&descriptor),
     mappedMemory(mapped_buffer),
     formatView(info.usage & WMTTextureUsagePixelFormatView),
     buffer_(std::move(buffer)),
@@ -122,16 +122,16 @@ TextureAllocation::TextureAllocation(
   gpuResourceID = info_copy.gpu_resource_id;
   machPort = 0;
   fenceTrackers.resize(
-      flags.test(TextureAllocationFlag::ShaderReadonly) ? 1 : descriptor->arrayLength() * descriptor->miplevelCount()
+      flags.test(TextureAllocationFlag::ShaderReadonly) ? 1 : descriptor.arrayLength() * descriptor.miplevelCount()
   );
   createSignedBC();
 };
 
 TextureAllocation::TextureAllocation(
-    Texture *descriptor, WMT::Reference<WMT::Texture> &&texture, const WMTTextureInfo &textureDescriptor,
+    Texture &descriptor, WMT::Reference<WMT::Texture> &&texture, const WMTTextureInfo &textureDescriptor,
     Flags<TextureAllocationFlag> flags
 ) :
-    descriptor(descriptor),
+    descriptor(&descriptor),
     formatView(textureDescriptor.usage & WMTTextureUsagePixelFormatView),
     obj_(std::move(texture)),
     flags_(flags) {
@@ -144,14 +144,14 @@ TextureAllocation::TextureAllocation(
                                       textureDescriptor.depth * textureDescriptor.array_length *
                                       std::max(1u, uint32_t(textureDescriptor.sample_count)) * 4);
   fenceTrackers.resize(
-      flags.test(TextureAllocationFlag::ShaderReadonly) ? 1 : descriptor->arrayLength() * descriptor->miplevelCount()
+      flags.test(TextureAllocationFlag::ShaderReadonly) ? 1 : descriptor.arrayLength() * descriptor.miplevelCount()
   );
   createSignedBC();
 };
 
 void
 TextureAllocation::free(){
-  if (recycler && recycler->recycle(this))
+  if (recycler && recycler->recycle(*this))
     return;
   if (kept_)
     heartbeat::Release(buffer_ ? WMT::Allocation(buffer_) : WMT::Allocation(obj_));
@@ -185,22 +185,22 @@ TextureAllocation::publishViews() {
 }
 
 void
-Texture::prepareAllocationViews(TextureAllocation *allocation) {
+Texture::prepareAllocationViews(TextureAllocation &allocation) {
   std::unique_lock<mullion::shared_mutex> lock(mutex_);
-  if (allocation->version_ < 1) {
-    allocation->cached_view_.push_back(new TextureView(allocation));
-    allocation->version_ = 1;
+  if (allocation.version_ < 1) {
+    allocation.cached_view_.push_back(new TextureView(allocation));
+    allocation.version_ = 1;
   }
-  bool deferred = format_view_.load(std::memory_order_acquire) != FormatView::Fixed && !allocation->formatView;
-  for (unsigned version = allocation->version_; version < version_; version++) {
+  bool deferred = format_view_.load(std::memory_order_acquire) != FormatView::Fixed && !allocation.formatView;
+  for (unsigned version = allocation.version_; version < version_; version++) {
     auto &descriptor = viewDescriptors_[version];
-    allocation->cached_view_.push_back(
+    allocation.cached_view_.push_back(
         deferred && castsLayout(descriptor.format) ? new TextureView(allocation, version, descriptor, nullptr)
                                                    : new TextureView(allocation, version, descriptor)
     );
   }
-  allocation->version_ = version_;
-  allocation->publishViews();
+  allocation.version_ = version_;
+  allocation.publishViews();
 }
 
 // a view's fields, which fill 64 bits between them
@@ -301,10 +301,10 @@ Texture::allocate(Flags<TextureAllocationFlag> flags, WMTTextureUsage usage) {
     buffer_info.memory.set(wsi::aligned_malloc(bytes_per_image_, MULLION_PAGE_SIZE));
 #endif
     auto buffer = device_.newBuffer(buffer_info);
-    return new TextureAllocation(this, std::move(buffer), buffer_info.memory.get(), info, bytes_per_row_, flags);
+    return new TextureAllocation(*this, std::move(buffer), buffer_info.memory.get(), info, bytes_per_row_, flags);
   }
   auto texture = flags.test(TextureAllocationFlag::Shared) ? device_.newSharedTexture(info) : device_.newTexture(info);
-  return new TextureAllocation(this, std::move(texture), info, flags);
+  return new TextureAllocation(*this, std::move(texture), info, flags);
 }
 
 Rc<TextureAllocation>
@@ -325,7 +325,7 @@ Texture::allocate(Flags<TextureAllocationFlag> flags, WMT::Heap heap, uint64_t h
   if (!bytes_per_image_ && !flags.test(TextureAllocationFlag::Shared) && memory::Lossy(device_, info))
     info.usage = WMTTextureUsage(info.usage | WMTTextureUsageLossyCompression);
   flags.set(TextureAllocationFlag::AllocatedOnHeap);
-  return new TextureAllocation(this, heap.newTexture(info, heap_offset), info, flags);
+  return new TextureAllocation(*this, heap.newTexture(info, heap_offset), info, flags);
 }
 
 Rc<TextureAllocation>
@@ -357,30 +357,30 @@ Texture::wrap(WMT::Reference<WMT::Texture> &&texture, const WMTTextureInfo &info
     return nullptr;
   if (!(info.usage & (WMTTextureUsageShaderWrite | WMTTextureUsageRenderTarget)))
     flags.set(TextureAllocationFlag::ShaderReadonly);
-  return new TextureAllocation(this, std::move(texture), info, flags);
+  return new TextureAllocation(*this, std::move(texture), info, flags);
 }
 
 TextureView &
 Texture::view(TextureViewKey key) {
-  return view(key, current_.ptr());
+  return view(key, *current_);
 }
 
 TextureView &
-Texture::view(TextureViewKey key, TextureAllocation* allocation) {
+Texture::view(TextureViewKey key, TextureAllocation &allocation) {
   // a view the allocation has is read without the lock (TextureAllocation::publishViews)
-  if (likely(key.index < allocation->published_count_.load(std::memory_order_acquire))) {
-    auto &view = *allocation->published_views_.load(std::memory_order_acquire)[key.index];
+  if (likely(key.index < allocation.published_count_.load(std::memory_order_acquire))) {
+    auto &view = *allocation.published_views_.load(std::memory_order_acquire)[key.index];
     assert(!view.awaitsMove && "a view in another layout used before its texture moved to Metal's format view");
     return view;
   }
   // read under the lock too: adding a view may move the list, though not the views it points to
   std::shared_lock<mullion::shared_mutex> lock(mutex_);
-  if (unlikely(allocation->version_ != version_)) {
+  if (unlikely(allocation.version_ != version_)) {
     lock.unlock();
     prepareAllocationViews(allocation);
     lock.lock();
   }
-  auto &view = *allocation->cached_view_[key.index];
+  auto &view = *allocation.cached_view_[key.index];
   assert(!view.awaitsMove && "a view in another layout used before its texture moved to Metal's format view");
   return view;
 }
@@ -473,7 +473,7 @@ Texture::formatViewMove() {
   WMTTextureInfo info = info_;
   info.usage = WMTTextureUsage(info.usage | WMTTextureUsagePixelFormatView);
   if (!memory::Admit(device_, [&] { return device_.heapTextureSizeAndAlign(info).size; }))
-    return new TextureAllocation(this, WMT::Reference<WMT::Texture>(), info, current_->flags());
+    return new TextureAllocation(*this, WMT::Reference<WMT::Texture>(), info, current_->flags());
   auto moved = allocate(current_->flags(), WMTTextureUsagePixelFormatView);
   if (moved->texture())
     format_view_.store(FormatView::Moved, std::memory_order_release);
@@ -509,9 +509,9 @@ void Texture::decRef(){
 };
 
 RenamableTexturePool::RenamableTexturePool(
-    Texture *texture, size_t capacity, Flags<TextureAllocationFlag> allocation_flags
+    Texture &texture, size_t capacity, Flags<TextureAllocationFlag> allocation_flags
 ) :
-    texture_(texture),
+    texture_(&texture),
     allocations_(capacity, nullptr),
     allocation_flags_(allocation_flags),
     capacity_(capacity) {}

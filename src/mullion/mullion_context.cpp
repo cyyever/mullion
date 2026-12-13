@@ -165,7 +165,7 @@ ArgumentEncodingContext::encodeVertexBuffers(uint32_t slot_mask, uint64_t offset
     entries[index].stride = state.stride;
     entries[index++].length = valid_length;
     // FIXME: did we intended to use the whole buffer?
-    makeResident<PipelineStage::Vertex, kind>(buffer.ptr());
+    makeResident<PipelineStage::Vertex, kind>(*buffer);
   };
   encodeBufferOffset<PipelineStage::Vertex, kind>(
       offset, SM50_BINDING_INDEX_VERTEX_BUFFER, SM50_BINDING_INDEX_VERTEX_BUFFER
@@ -244,8 +244,8 @@ ArgumentEncodingContext::encodeStreamOutputTargets(
     }
     auto [area, area_offset] = access<PipelineStage::Vertex>(so_scratch_, 0, so_scratch_->length(), ResourceAccess::ReadWrite);
     access<PipelineStage::Geometry>(so_scratch_, 0, so_scratch_->length(), ResourceAccess::ReadWrite);
-    makeResident<PipelineStage::Vertex, PipelineKind::Geometry>(so_scratch_.ptr(), true, true);
-    makeResident<PipelineStage::Geometry, PipelineKind::Geometry>(so_scratch_.ptr(), true, true);
+    makeResident<PipelineStage::Vertex, PipelineKind::Geometry>(*so_scratch_, true, true);
+    makeResident<PipelineStage::Geometry, PipelineKind::Geometry>(*so_scratch_, true, true);
     encoder->so_scratch = area->buffer();
     encoder->so_scratch_va = area->gpuAddress() + area_offset;
     encoder->so_scratch_size = so_scratch_->length();
@@ -262,18 +262,18 @@ ArgumentEncodingContext::encodeStreamOutputTargets(
     targets->size[slot] = target->length();
     auto [counter, counter_offset] = access<PipelineStage::Geometry>(filled, target);
     targets->filled[slot] = counter->gpuAddress() + counter_offset;
-    makeResident<PipelineStage::Vertex, PipelineKind::Geometry>(target.ptr(), true, true);
-    makeResident<PipelineStage::Geometry, PipelineKind::Geometry>(target.ptr(), true, true);
-    makeResident<PipelineStage::Vertex, PipelineKind::Geometry>(filled.ptr());
-    makeResident<PipelineStage::Geometry, PipelineKind::Geometry>(filled.ptr());
+    makeResident<PipelineStage::Vertex, PipelineKind::Geometry>(*target, true, true);
+    makeResident<PipelineStage::Geometry, PipelineKind::Geometry>(*target, true, true);
+    makeResident<PipelineStage::Vertex, PipelineKind::Geometry>(filled);
+    makeResident<PipelineStage::Geometry, PipelineKind::Geometry>(filled);
   }
   auto [statistics, statistics_offset] =
       access<PipelineStage::Vertex>(so_statistics_, 0, so_statistics_->length(), ResourceAccess::Write);
   access<PipelineStage::Geometry>(so_statistics_, 0, so_statistics_->length(), ResourceAccess::Write);
   for (unsigned stream = 0; stream < kStreamOutputSlots; stream++)
     targets->statistics[stream] = statistics->gpuAddress() + statistics_offset + sizeof(uint64_t) * 2 * stream;
-  makeResident<PipelineStage::Vertex, PipelineKind::Geometry>(so_statistics_.ptr(), true, true);
-  makeResident<PipelineStage::Geometry, PipelineKind::Geometry>(so_statistics_.ptr(), true, true);
+  makeResident<PipelineStage::Vertex, PipelineKind::Geometry>(*so_statistics_, true, true);
+  makeResident<PipelineStage::Geometry, PipelineKind::Geometry>(*so_statistics_, true, true);
   encoder->so_targets = buffer;
   return {offset, address};
 }
@@ -347,7 +347,7 @@ ArgumentEncodingContext::encodeConstantBuffers(const MTL_SHADER_REFLECTION &refl
       auto [argbuf_alloc, argbuf_offset] = access<stage>(argbuf, cbuf.offset, valid_length, ResourceAccess::Read);
       encoded_buffer[arg.StructurePtrOffset] = argbuf_alloc->gpuAddress() + argbuf_offset + cbuf.offset;
       encoded_buffer[arg.StructurePtrOffset + 1] = std::min<uint64_t>(cbuf.length, valid_length);
-      makeResident<stage, kind>(argbuf.ptr());
+      makeResident<stage, kind>(*argbuf);
       break;
     }
     default:
@@ -448,7 +448,7 @@ ArgumentEncodingContext::encodeShaderResources(
           auto [srv_alloc, offset] = access<stage>(srv.buffer, srv.slice.byteOffset, srv.slice.byteLength, ResourceAccess::Read);
           encoded_buffer[arg.StructurePtrOffset] = srv_alloc->gpuAddress() + offset + srv.slice.byteOffset;
           encoded_buffer[arg.StructurePtrOffset + 1] = srv.slice.byteLength;
-          makeResident<stage, kind>(srv.buffer.ptr());
+          makeResident<stage, kind>(*srv.buffer);
         } else {
           // a load from a slot without a buffer reads the zeros of a slot without a constant buffer, and drops them
           encoded_buffer[arg.StructurePtrOffset] = dummy_cbuffer_info_.gpu_address;
@@ -482,7 +482,7 @@ ArgumentEncodingContext::encodeShaderResources(
                   (srv.texture->sampleCount() == 1 ? uint64_t(SM50_TEXTURE_MULTISAMPLE_METADATA_SINGLE) : uint64_t{0}) |
                   (srv.texture->centered ? uint64_t(SM50_TEXTURE_MULTISAMPLE_METADATA_CENTERED) : uint64_t{0}) |
                   (srv.texture->paired ? uint64_t(SM50_TEXTURE_MULTISAMPLE_METADATA_PAIRED) : uint64_t{0});
-            makeResident<stage, kind>(srv.texture.ptr(), viewIdChecked);
+            makeResident<stage, kind>(*srv.texture, viewIdChecked);
           }
         } else {
           unbound(arg, false);
@@ -507,7 +507,7 @@ ArgumentEncodingContext::encodeShaderResources(
           auto [uav_alloc, offset] = access<stage>(uav.buffer, uav.slice.byteOffset, uav.slice.byteLength, access_flags);
           encoded_buffer[arg.StructurePtrOffset] = uav_alloc->gpuAddress() + offset + uav.slice.byteOffset;
           encoded_buffer[arg.StructurePtrOffset + 1] = uav.slice.byteLength;
-          makeResident<stage, kind>(uav.buffer.ptr(), read, write);
+          makeResident<stage, kind>(*uav.buffer, read, write);
         } else {
           // its size of 0 drops every store and atomic, so the zeros stay
           encoded_buffer[arg.StructurePtrOffset] = dummy_cbuffer_info_.gpu_address;
@@ -527,7 +527,7 @@ ArgumentEncodingContext::encodeShaderResources(
           encoded_buffer[arg.StructurePtrOffset] = access<stage>(uav.texture, viewIdChecked, access_flags).gpuResourceID;
           encoded_buffer[arg.StructurePtrOffset + 1] =
               uav.w_range ? uav.w_range : TextureMetadata(uav.texture->arrayLength(viewIdChecked), 0);
-          makeResident<stage, kind>(uav.texture.ptr(), viewIdChecked, read, write);
+          makeResident<stage, kind>(*uav.texture, viewIdChecked, read, write);
         } else {
           unbound(arg, true);
         }
@@ -536,7 +536,7 @@ ArgumentEncodingContext::encodeShaderResources(
         if (uav.counter) {
           auto [counter_alloc, offset] = access<stage>(uav.counter);
           encoded_buffer[arg.StructurePtrOffset + 2] = counter_alloc->gpuAddress() + offset;
-          makeResident<stage, kind>(uav.counter.ptr());
+          makeResident<stage, kind>(uav.counter);
         } else {
           /*
            * potentially cause gpu pagefault, even providing a dummy buffer doesn't improve since the returned
@@ -907,7 +907,7 @@ ArgumentEncodingContext::discardTexture(Texture &texture) {
       resolve->discards_src = true;
   }
   if (!encoder_current && encoder_last && encoder_last->type == EncoderType::Render)
-    static_cast<RenderEncoderData *>(encoder_last)->discard(allocation);
+    static_cast<RenderEncoderData *>(encoder_last)->discard(*allocation);
   if (encoder_current) {
     discarded_.clear();
     return;
@@ -997,7 +997,7 @@ void ArgumentEncodingContext::countPipelineStatistics(PipelineStatisticsDraw dra
     query->statistics.emplace_back(statistics_page_, statistics_offset_);
   if (draw.first && draw.index_stride && ibuf_) {
     auto [indices, offset] = access<PipelineStage::Vertex>(ibuf_, 0, ibuf_->length(), ResourceAccess::Read);
-    makeResident<PipelineStage::Vertex, PipelineKind::Ordinary>(ibuf_.ptr());
+    makeResident<PipelineStage::Vertex, PipelineKind::Ordinary>(*ibuf_);
     draw.start -= offset / draw.index_stride;
     draw.indices = indices->gpuAddress() + offset;
     draw.index_bytes = ibuf_->length();

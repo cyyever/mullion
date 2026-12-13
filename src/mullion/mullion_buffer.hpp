@@ -228,15 +228,15 @@ public:
   Buffer(uint64_t length, WMT::Device device) : length_(length), device_(device) {}
 
   WMT::Texture view(BufferViewKey key);
-  WMT::Texture view(BufferViewKey key, BufferAllocation *allocation);
+  WMT::Texture view(BufferViewKey key, BufferAllocation &allocation);
 
-  BufferView const &view_(BufferViewKey key); 
-  BufferView const &view_(BufferViewKey key, BufferAllocation *allocation);
+  BufferView const &view_(BufferViewKey key);
+  BufferView const &view_(BufferViewKey key, BufferAllocation &allocation);
   // the window that holds a view whose first texel is `texel`, and that texel's index in it
-  std::pair<BufferView &, uint64_t> view_(BufferViewKey key, BufferAllocation *allocation, uint64_t texel);
+  std::pair<BufferView &, uint64_t> view_(BufferViewKey key, BufferAllocation &allocation, uint64_t texel);
 
   MULLION_RESOURCE_RESIDENCY_STATE &residency(BufferViewKey key);
-  MULLION_RESOURCE_RESIDENCY_STATE &residency(BufferViewKey key, BufferAllocation *allocation);
+  MULLION_RESOURCE_RESIDENCY_STATE &residency(BufferViewKey key, BufferAllocation &allocation);
 
   constexpr uint64_t
   length() {
@@ -250,8 +250,8 @@ public:
   }
 
 private:
-  void prepareAllocationViews(BufferAllocation *allocation);
-  BufferView &cachedView(BufferViewKey key, BufferAllocation *allocation);
+  void prepareAllocationViews(BufferAllocation &allocation);
+  BufferView &cachedView(BufferViewKey key, BufferAllocation &allocation);
 
   uint64_t length_;
 

@@ -114,26 +114,26 @@ BufferAllocation::free() {
 
 WMT::Texture
 Buffer::view(BufferViewKey key) {
-  return view(key, current_.ptr());
+  return view(key, *current_);
 };
 
 WMT::Texture
-Buffer::view(BufferViewKey key, BufferAllocation *allocation) {
+Buffer::view(BufferViewKey key, BufferAllocation &allocation) {
   return view_(key, allocation).texture;
 };
 
 BufferView const &
 Buffer::view_(BufferViewKey key) {
-  return view_(key, current_.ptr());
+  return view_(key, *current_);
 };
 
 BufferView const &
-Buffer::view_(BufferViewKey key, BufferAllocation *allocation) {
+Buffer::view_(BufferViewKey key, BufferAllocation &allocation) {
   return cachedView(key, allocation);
 };
 
 std::pair<BufferView &, uint64_t>
-Buffer::view_(BufferViewKey key, BufferAllocation *allocation, uint64_t texel) {
+Buffer::view_(BufferViewKey key, BufferAllocation &allocation, uint64_t texel) {
   auto &view = cachedView(key, allocation);
   auto window = std::min<uint64_t>(texel / kTextureBufferStep, view.windows.size());
   return {window ? *view.windows[window - 1] : view, texel - window * kTextureBufferStep};
@@ -141,36 +141,36 @@ Buffer::view_(BufferViewKey key, BufferAllocation *allocation, uint64_t texel) {
 
 MULLION_RESOURCE_RESIDENCY_STATE &
 Buffer::residency(BufferViewKey key) {
-  return residency(key, current_.ptr());
+  return residency(key, *current_);
 }
 
 MULLION_RESOURCE_RESIDENCY_STATE &
-Buffer::residency(BufferViewKey key, BufferAllocation *allocation) {
+Buffer::residency(BufferViewKey key, BufferAllocation &allocation) {
   return cachedView(key, allocation).residency;
 }
 
 // views are made on any thread while others read them (Texture::view): the list is read under the lock too, as adding
 // a view may move it, though not the views it points to
 BufferView &
-Buffer::cachedView(BufferViewKey key, BufferAllocation *allocation) {
+Buffer::cachedView(BufferViewKey key, BufferAllocation &allocation) {
   std::shared_lock<mullion::shared_mutex> lock(mutex_);
-  if (unlikely(allocation->version_ != version_)) {
+  if (unlikely(allocation.version_ != version_)) {
     lock.unlock();
     prepareAllocationViews(allocation);
     lock.lock();
   }
-  return *allocation->cached_view_[key.index];
+  return *allocation.cached_view_[key.index];
 }
 
 void
-Buffer::prepareAllocationViews(BufferAllocation *allocation) {
+Buffer::prepareAllocationViews(BufferAllocation &allocation) {
   std::unique_lock<mullion::shared_mutex> lock(mutex_);
-  for (unsigned version = allocation->version_; version < version_; version++) {
+  for (unsigned version = allocation.version_; version < version_; version++) {
     auto format = viewDescriptors_[version].format;
     auto texel_size = MTLGetTexelSize(format);
     assert(texel_size);
-    assert(!(allocation->suballocation_size_ & (texel_size - 1)));
-    uint64_t texels = (uint64_t)allocation->suballocation_size_ * allocation->suballocation_count_ / texel_size;
+    assert(!(allocation.suballocation_size_ & (texel_size - 1)));
+    uint64_t texels = (uint64_t)allocation.suballocation_size_ * allocation.suballocation_count_ / texel_size;
     WMTTextureInfo info{};
     info.type = WMTTextureTypeTextureBuffer;
     info.height = 1;
@@ -179,9 +179,9 @@ Buffer::prepareAllocationViews(BufferAllocation *allocation) {
     info.mipmap_level_count = 1;
     info.sample_count = 1;
     info.pixel_format = format;
-    info.options = allocation->info_.options;
+    info.options = allocation.info_.options;
     auto usage = WMTTextureUsageShaderRead;
-    if (viewDescriptors_[version].write && !allocation->flags().test(BufferAllocationFlag::GpuReadonly)) {
+    if (viewDescriptors_[version].write && !allocation.flags().test(BufferAllocationFlag::GpuReadonly)) {
       usage |= WMTTextureUsageShaderWrite;
       if (format == WMTPixelFormatR32Uint || format == WMTPixelFormatR32Sint ||
           (format == WMTPixelFormatRG32Uint && device_.supportsFamily(WMTGPUFamilyApple8))) {
@@ -191,7 +191,7 @@ Buffer::prepareAllocationViews(BufferAllocation *allocation) {
     info.usage = usage;
 
     std::unique_ptr<BufferView> first;
-    if (allocation->sparse_tile_bytes) {
+    if (allocation.sparse_tile_bytes) {
       // Metal does not support creating a MTLTextureTypeTextureBuffer on a placement sparse MTLBuffer
       // (newTextureWithDescriptor returns nil); shaders fall back to raw device-pointer loads/stores.
       first = std::make_unique<BufferView>(WMT::Reference<WMT::Texture>{}, 0, texels);
@@ -199,16 +199,16 @@ Buffer::prepareAllocationViews(BufferAllocation *allocation) {
       for (uint64_t start = 0; !first || start + kTextureBufferWidth - kTextureBufferStep < texels;
            start += kTextureBufferStep) {
         info.width = std::min(texels - start, kTextureBufferWidth);
-        auto view = allocation->obj_.newTexture(info, start * texel_size, uint64_t(info.width) * texel_size);
+        auto view = allocation.obj_.newTexture(info, start * texel_size, uint64_t(info.width) * texel_size);
         auto window = std::make_unique<BufferView>(
-            std::move(view), info.gpu_resource_id, allocation->suballocation_size_ / texel_size
+            std::move(view), info.gpu_resource_id, allocation.suballocation_size_ / texel_size
         );
         first ? (void)first->windows.push_back(std::move(window)) : (void)(first = std::move(window));
       }
     }
-    allocation->cached_view_.push_back(std::move(first));
+    allocation.cached_view_.push_back(std::move(first));
   }
-  allocation->version_ = version_;
+  allocation.version_ = version_;
 };
 
 BufferViewKey

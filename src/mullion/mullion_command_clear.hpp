@@ -51,27 +51,27 @@ public:
   }
 
   void
-  begin(const std::array<float, 4> &color, Texture *texture, TextureViewKey view) {
-    auto format = texture->pixelFormat(view);
+  begin(const std::array<float, 4> &color, Texture &texture, TextureViewKey view) {
+    auto format = texture.pixelFormat(view);
     if (IsIntegerFormat(format))
       return begin(clearColor(color, format), texture, view);
 
-    clearing_texture_ = texture;
+    clearing_texture_ = &texture;
     clearing_view_ = view;
     ctx_.startComputePass();
 
     setClearColor(color);
 
     bool is_array = false, is_3d = false;
-    switch (texture->textureType(view)) {
+    switch (texture.textureType(view)) {
     case WMTTextureType1DArray:
     case WMTTextureType2DArray:
       is_array = true;
-      dispatch_depth_ = texture->arrayLength(view);
+      dispatch_depth_ = texture.arrayLength(view);
       break;
     case WMTTextureType3D:
       is_3d = true;
-      dispatch_depth_ = texture->depth(view);
+      dispatch_depth_ = texture.depth(view);
       break;
     case WMTTextureTypeCube:
     case WMTTextureTypeCubeArray:
@@ -90,14 +90,14 @@ public:
   }
 
   void
-  begin(const std::array<uint32_t, 4> &color, Texture *texture, TextureViewKey view) {
-    auto view_format = texture->pixelFormat(view);
+  begin(const std::array<uint32_t, 4> &color, Texture &texture, TextureViewKey view) {
+    auto view_format = texture.pixelFormat(view);
     auto uint_format = MTLGetUnsignedIntegerFormat(view_format);
     if (view_format == WMTPixelFormatRG11B10Float || view_format == WMTPixelFormatRGB9E5Float) {
       uint_format = WMTPixelFormatR32Uint;
     }
     // a texture made without Metal's format view has no integer view (d3d12_texture.cpp, PopulateWMTTextureInfo)
-    auto write = view_format == uint_format || (texture->usage() & WMTTextureUsagePixelFormatView)
+    auto write = view_format == uint_format || (texture.usage() & WMTTextureUsagePixelFormatView)
                      ? UIntClearWrite::IntegerView : GetUIntClearWrite(view_format);
     if (write == UIntClearWrite::Unorm || write == UIntClearWrite::Float) {
       auto ones = clearColor(std::array<uint32_t, 4>{~0u, ~0u, ~0u, ~0u}, view_format);
@@ -121,27 +121,27 @@ public:
       );
     }
 
-    clearing_texture_ = texture;
+    clearing_texture_ = &texture;
     clearing_view_ = view;
     ctx_.startComputePass();
 
     if (write == UIntClearWrite::IntegerView && view_format != uint_format) {
-      clearing_view_ = texture->checkViewUseFormat(clearing_view_, uint_format);
+      clearing_view_ = texture.checkViewUseFormat(clearing_view_, uint_format);
     }
 
     auto packed = clearColor(color, view_format);
     memcpy(meta_temp_.color_u32, packed.data(), sizeof(meta_temp_.color_u32));
 
     bool is_array = false, is_3d = false;
-    switch (texture->textureType(view)) {
+    switch (texture.textureType(view)) {
     case WMTTextureType1DArray:
     case WMTTextureType2DArray:
       is_array = true;
-      dispatch_depth_ = texture->arrayLength(view);
+      dispatch_depth_ = texture.arrayLength(view);
       break;
     case WMTTextureType3D:
       is_3d = true;
-      dispatch_depth_ = texture->depth(view);
+      dispatch_depth_ = texture.depth(view);
       break;
     case WMTTextureTypeCube:
     case WMTTextureTypeCubeArray:
@@ -166,12 +166,12 @@ public:
   }
 
   void
-  begin(const std::array<float, 4> &color, Buffer *buffer, BufferViewKey view) {
-    auto format = buffer->pixelFormat(view);
+  begin(const std::array<float, 4> &color, Buffer &buffer, BufferViewKey view) {
+    auto format = buffer.pixelFormat(view);
     if (IsIntegerFormat(format))
       return begin(clearColor(color, format), buffer, view);
 
-    clearing_buffer_ = buffer;
+    clearing_buffer_ = &buffer;
     clearing_view_ = view;
 
     ctx_.startComputePass();
@@ -180,14 +180,14 @@ public:
   }
 
   void
-  begin(const std::array<uint32_t, 4> &color, Buffer *buffer, BufferViewKey view) {
+  begin(const std::array<uint32_t, 4> &color, Buffer &buffer, BufferViewKey view) {
 
-    clearing_buffer_ = buffer;
+    clearing_buffer_ = &buffer;
     clearing_view_ = view;
 
     ctx_.startComputePass();
 
-    auto view_format = buffer->pixelFormat(view);
+    auto view_format = buffer.pixelFormat(view);
     auto uint_format = MTLGetUnsignedIntegerFormat(view_format);
     if (view_format == WMTPixelFormatRG11B10Float) {
       uint_format = WMTPixelFormatR32Uint;
@@ -197,7 +197,7 @@ public:
       BufferViewDescriptor view;
       view.format = uint_format;
       view.write = true;
-      clearing_view_ = buffer->createView(view);
+      clearing_view_ = buffer.createView(view);
     }
 
     auto packed = clearColor(color, view_format);
@@ -206,9 +206,9 @@ public:
   }
 
   void
-  begin(const std::array<float, 4> &color, Buffer *buffer) {
+  begin(const std::array<float, 4> &color, Buffer &buffer) {
 
-    clearing_buffer_ = buffer;
+    clearing_buffer_ = &buffer;
     clearing_view_ = 0;
 
     ctx_.startComputePass();
@@ -217,9 +217,9 @@ public:
   }
 
   void
-  begin(const std::array<uint32_t, 4> &color, Buffer *buffer) {
+  begin(const std::array<uint32_t, 4> &color, Buffer &buffer) {
 
-    clearing_buffer_ = buffer;
+    clearing_buffer_ = &buffer;
     clearing_view_ = 0;
 
     ctx_.startComputePass();

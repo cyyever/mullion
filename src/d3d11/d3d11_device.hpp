@@ -52,7 +52,7 @@ class MTLCompiledTessellationMeshPipeline;
 class D3D11TexturePool final : public TextureRecycler, public std::enable_shared_from_this<D3D11TexturePool> {
 public:
   D3D11TexturePool(WMT::Device device, IMTLDXGIAdapter *adapter) : device_(device), adapter_(adapter) {}
-  bool recycle(TextureAllocation *allocation) override;
+  bool recycle(TextureAllocation &allocation) override;
   // the latest given back of this description, or none
   Rc<TextureAllocation> take(const WMTTextureInfo &info);
   // gives back what was pooled before `age` milliseconds ago, everything with 0

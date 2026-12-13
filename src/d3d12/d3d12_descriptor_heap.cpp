@@ -338,7 +338,7 @@ public:
     if (mapped_argument_buffer_) { 
       auto &gpu_storage = mapped_argument_buffer_[Index];
       if (UAVBuffer) {
-        auto [buffer_view, first] = UAVBuffer->view_(View, UAVBuffer->current(), Slice.firstElement);
+        auto [buffer_view, first] = UAVBuffer->view_(View, *UAVBuffer->current(), Slice.firstElement);
         uint32_t low = buffer_view.gpu_resource_id
             ? uint32_t(first)
             : (SM50_TEXEL_BUFFER_METADATA_SPARSE | uint32_t(ORIGINAL_FORMAT(UAVBuffer->pixelFormat(View))));
@@ -390,7 +390,7 @@ public:
     if (mapped_argument_buffer_) { 
       auto &gpu_storage = mapped_argument_buffer_[Index];
       if (Buffer) {
-        auto [buffer_view, first] = Buffer->view_(View, Buffer->current(), Slice.firstElement);
+        auto [buffer_view, first] = Buffer->view_(View, *Buffer->current(), Slice.firstElement);
         uint32_t low = buffer_view.gpu_resource_id
             ? uint32_t(first)
             : (SM50_TEXEL_BUFFER_METADATA_SPARSE | uint32_t(ORIGINAL_FORMAT(Buffer->pixelFormat(View))));
