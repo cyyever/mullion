@@ -17,4 +17,8 @@ template <typename T, typename U = T> constexpr T align(T what, U to) {
   return (what + mask) & ~mask;
 }
 
+template <typename T, typename U = T> constexpr T alignDown(T what, U to) {
+  return (what / to) * to;
+}
+
 } // namespace mullion
