@@ -23,7 +23,7 @@ private:
 
   HRESULT
   GetData(void *data) override {
-    if (state_ == QueryState::Signaled || query_->getValue(&accumulated_value_)) {
+    if (state_ == QueryState::Signaled || query_->getValue(accumulated_value_)) {
       if (desc_.Query == D3D11_QUERY_OCCLUSION_PREDICATE) {
         *((BOOL *)data) = accumulated_value_ != 0;
       } else if (desc_.Query == D3D11_QUERY_PIPELINE_STATISTICS) {
@@ -109,7 +109,7 @@ class MTLD3D11TimestampQueryImpl : public MTLD3DQueryBase<MTLD3D11TimestampQuery
       return S_OK;
     }
     if (state_ != QueryState::Signaled) {
-      latest_status_ = query_->getValue(&latest_value_);
+      latest_status_ = query_->getValue(latest_value_);
       if (latest_status_ == S_FALSE)
         return S_FALSE;
       query_ = new TimestampQuery();

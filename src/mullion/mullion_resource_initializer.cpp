@@ -46,16 +46,16 @@ ResourceInitializer::~ResourceInitializer() {
 }
 
 uint64_t
-ResourceInitializer::initWithZero(BufferAllocation *buffer, uint64_t offset, uint64_t length) {
+ResourceInitializer::initWithZero(BufferAllocation &buffer, uint64_t offset, uint64_t length) {
   return retryWithFlush([&] {
     CommandTransaction tx(*this);
-    if (!retainAllocation(buffer))
+    if (!retainAllocation(&buffer))
       return false;
     wmtcmd_blit_fillbuffer *fill = nullptr;
     if (!allocateBlit(&fill))
       return false;
     fill->type = WMTBlitCommandFillBuffer;
-    fill->buffer = buffer->buffer();
+    fill->buffer = buffer.buffer();
     fill->offset = offset;
     fill->length = length;
     fill->value = 0;
@@ -66,14 +66,14 @@ ResourceInitializer::initWithZero(BufferAllocation *buffer, uint64_t offset, uin
 
 uint64_t
 ResourceInitializer::initDepthStencilWithZero(
-    const Texture *texture, TextureAllocation *allocation, uint32_t slice, uint32_t level, uint32_t dsv_planar
+    const Texture &texture, TextureAllocation &allocation, uint32_t slice, uint32_t level, uint32_t dsv_planar
 ) {
-  auto width_sub = std::max(1u, texture->width() >> level);
-  auto height_sub = std::max(1u, texture->height() >> level);
+  auto width_sub = std::max(1u, texture.width() >> level);
+  auto height_sub = std::max(1u, texture.height() >> level);
 
   return retryWithFlush([&] {
     CommandTransaction tx(*this);
-    if (!retainAllocation(allocation))
+    if (!retainAllocation(&allocation))
       return false;
     WMTRenderPassInfo *info = nullptr;
     if (!allocateClear(&info))
@@ -83,7 +83,7 @@ ResourceInitializer::initDepthStencilWithZero(
     info->render_target_width = width_sub;
     info->render_target_height = height_sub;
     if (dsv_planar & 1) {
-      info->depth.texture = allocation->texture();
+      info->depth.texture = allocation.texture();
       info->depth.clear_depth = 0;
       info->depth.load_action = WMTLoadActionClear;
       info->depth.store_action = WMTStoreActionStore;
@@ -91,7 +91,7 @@ ResourceInitializer::initDepthStencilWithZero(
       info->depth.level = level;
     }
     if (dsv_planar & 2) {
-      info->stencil.texture = allocation->texture();
+      info->stencil.texture = allocation.texture();
       info->stencil.clear_stencil = 0;
       info->stencil.load_action = WMTLoadActionClear;
       info->stencil.store_action = WMTStoreActionStore;
@@ -106,23 +106,23 @@ ResourceInitializer::initDepthStencilWithZero(
 
 uint64_t
 ResourceInitializer::initRenderTargetWithZero(
-    const Texture *texture, TextureAllocation *allocation, uint32_t slice, uint32_t level
+    const Texture &texture, TextureAllocation &allocation, uint32_t slice, uint32_t level
 ) {
-  auto width_sub = std::max(1u, texture->width() >> level);
-  auto height_sub = std::max(1u, texture->height() >> level);
+  auto width_sub = std::max(1u, texture.width() >> level);
+  auto height_sub = std::max(1u, texture.height() >> level);
 
   return retryWithFlush([&] {
     CommandTransaction tx(*this);
-    if (!retainAllocation(allocation))
+    if (!retainAllocation(&allocation))
       return false;
     WMTRenderPassInfo *info = nullptr;
     if (!allocateClear(&info))
       return false;
 
-    info->render_target_array_length = texture->textureType() == WMTTextureType3D ? (texture->depth() >> level) : 0;
+    info->render_target_array_length = texture.textureType() == WMTTextureType3D ? (texture.depth() >> level) : 0;
     info->render_target_width = width_sub;
     info->render_target_height = height_sub;
-    info->colors[0].texture = allocation->texture();
+    info->colors[0].texture = allocation.texture();
     info->colors[0].load_action = WMTLoadActionClear;
     info->colors[0].clear_color = {.r=0, .g=0, .b=0, .a=0};
     info->colors[0].store_action = WMTStoreActionStore;
@@ -136,22 +136,22 @@ ResourceInitializer::initRenderTargetWithZero(
 
 uint64_t
 ResourceInitializer::initWithZero(
-    const Texture *texture, TextureAllocation *allocation, uint32_t slice, uint32_t level
+    const Texture &texture, TextureAllocation &allocation, uint32_t slice, uint32_t level
 ) {
-  if (auto dsv_planar = DepthStencilPlanarFlags(texture->pixelFormat())) {
+  if (auto dsv_planar = DepthStencilPlanarFlags(texture.pixelFormat())) {
     return initDepthStencilWithZero(texture, allocation, slice, level, dsv_planar);
   }
-  if (texture->usage() & WMTTextureUsageRenderTarget) {
+  if (texture.usage() & WMTTextureUsageRenderTarget) {
     return initRenderTargetWithZero(texture, allocation, slice, level);
   }
 
-  auto width_sub = std::max(1u, texture->width() >> level);
-  auto height_sub = std::max(1u, texture->height() >> level);
-  auto depth_sub = std::max(1u, texture->depth() >> level);
+  auto width_sub = std::max(1u, texture.width() >> level);
+  auto height_sub = std::max(1u, texture.height() >> level);
+  auto depth_sub = std::max(1u, texture.depth() >> level);
 
   auto block_size = 1u;
 
-  switch (texture->pixelFormat()) {
+  switch (texture.pixelFormat()) {
   case WMTPixelFormatBC1_RGBA:
   case WMTPixelFormatBC1_RGBA_sRGB:
   case WMTPixelFormatBC2_RGBA:
@@ -172,9 +172,9 @@ ResourceInitializer::initWithZero(
     break;
   }
 
-  bool is_3d_tex = texture->textureType() == WMTTextureType3D;
+  bool is_3d_tex = texture.textureType() == WMTTextureType3D;
   // a multisampled texel is its samples
-  size_t texel_size = MTLGetTexelSize(texture->pixelFormat()) * texture->sampleCount();
+  size_t texel_size = MTLGetTexelSize(texture.pixelFormat()) * texture.sampleCount();
   size_t bytes_per_row_needed = texel_size * align(width_sub, block_size) / block_size;
   size_t bytes_per_image_needed = bytes_per_row_needed * align(height_sub, block_size) / block_size;
   size_t total_bytes_needed = bytes_per_image_needed * depth_sub;
@@ -186,7 +186,7 @@ ResourceInitializer::initWithZero(
     if (!zero)
       return false;
     CommandTransaction tx(*this);
-    if (!retainAllocation(allocation))
+    if (!retainAllocation(&allocation))
       return false;
     wmtcmd_blit_copy_from_buffer_to_texture *copy = nullptr;
     if (!allocateBlit(&copy))
@@ -199,7 +199,7 @@ ResourceInitializer::initWithZero(
     copy->bytes_per_row = bytes_per_row_needed;
     copy->bytes_per_image = is_3d_tex ? bytes_per_image_needed : 0;
     copy->size = {.width=width_sub, .height=height_sub, .depth=depth_sub};
-    copy->dst = allocation->texture();
+    copy->dst = allocation.texture();
     copy->slice = slice;
     copy->level = level;
     copy->origin = {.x=0, .y=0, .z=0};
@@ -207,13 +207,13 @@ ResourceInitializer::initWithZero(
     return true;
   });
 
-  if (allocation->signedBC) {
+  if (allocation.signedBC) {
     runWithFlushLocked([&] {
-      bool is_bc7 = texture->pixelFormat() == WMTPixelFormatBC7_RGBAUnorm ||
-                    texture->pixelFormat() == WMTPixelFormatBC7_RGBAUnorm_sRGB;
+      bool is_bc7 = texture.pixelFormat() == WMTPixelFormatBC7_RGBAUnorm ||
+                    texture.pixelFormat() == WMTPixelFormatBC7_RGBAUnorm_sRGB;
       if (is_bc7) {
         CommandTransaction tx(*this);
-        if (!retainAllocation(allocation))
+        if (!retainAllocation(&allocation))
           return false;
         size_t bc7_zero_offset = 0;
         WMT::Buffer bc7_zero = allocateGpuHeap(total_bytes_needed, bc7_zero_offset);
@@ -232,22 +232,22 @@ ResourceInitializer::initWithZero(
         bc7_copy->bytes_per_row = bytes_per_row_needed;
         bc7_copy->bytes_per_image = is_3d_tex ? bytes_per_image_needed : 0;
         bc7_copy->size = {.width=width_sub, .height=height_sub, .depth=depth_sub};
-        bc7_copy->dst = allocation->signedBC;
+        bc7_copy->dst = allocation.signedBC;
         bc7_copy->slice = slice;
         bc7_copy->level = level;
         bc7_copy->origin = {.x=0, .y=0, .z=0};
         tx.commit();
         return true;
       } else {
-        uint32_t channels = texture->pixelFormat() == WMTPixelFormatBC5_RGUnorm ||
-                            texture->pixelFormat() == WMTPixelFormatBC5_RGSnorm ? 2 : 1;
+        uint32_t channels = texture.pixelFormat() == WMTPixelFormatBC5_RGUnorm ||
+                            texture.pixelFormat() == WMTPixelFormatBC5_RGSnorm ? 2 : 1;
         size_t decoded_row = size_t(width_sub) * channels * sizeof(float);
         size_t decoded_image = decoded_row * height_sub;
         WMT::Buffer decoded_zero = allocateZeroBuffer(decoded_image * depth_sub);
         if (!decoded_zero)
           return false;
         CommandTransaction tx(*this);
-        if (!retainAllocation(allocation))
+        if (!retainAllocation(&allocation))
           return false;
         wmtcmd_blit_copy_from_buffer_to_texture *decoded_copy = nullptr;
         if (!allocateBlit(&decoded_copy))
@@ -258,7 +258,7 @@ ResourceInitializer::initWithZero(
         decoded_copy->bytes_per_row = decoded_row;
         decoded_copy->bytes_per_image = is_3d_tex ? decoded_image : 0;
         decoded_copy->size = {.width=width_sub, .height=height_sub, .depth=depth_sub};
-        decoded_copy->dst = allocation->signedBC;
+        decoded_copy->dst = allocation.signedBC;
         decoded_copy->slice = slice;
         decoded_copy->level = level;
         decoded_copy->origin = {.x=0, .y=0, .z=0};
@@ -273,16 +273,16 @@ ResourceInitializer::initWithZero(
 
 uint64_t
 ResourceInitializer::initWithData(
-    const Texture *texture, TextureAllocation *allocation, uint32_t slice, uint32_t level, const void *data,
+    const Texture &texture, TextureAllocation &allocation, uint32_t slice, uint32_t level, const void *data,
     size_t row_pitch, size_t depth_pitch, uint32_t format_flags
 ) {
-  auto width_sub = std::max(1u, texture->width() >> level);
-  auto height_sub = std::max(1u, texture->height() >> level);
-  auto depth_sub = std::max(1u, texture->depth() >> level);
+  auto width_sub = std::max(1u, texture.width() >> level);
+  auto height_sub = std::max(1u, texture.height() >> level);
+  auto depth_sub = std::max(1u, texture.depth() >> level);
 
   auto block_size = 1u;
 
-  switch (texture->pixelFormat()) {
+  switch (texture.pixelFormat()) {
   case WMTPixelFormatBC1_RGBA:
   case WMTPixelFormatBC1_RGBA_sRGB:
   case WMTPixelFormatBC2_RGBA:
@@ -307,9 +307,9 @@ ResourceInitializer::initWithData(
     break;
   }
 
-  bool is_1d_tex = (texture->textureType() == WMTTextureType1D) || (texture->textureType() == WMTTextureType1DArray);
-  bool is_3d_tex = texture->textureType() == WMTTextureType3D;
-  size_t texel_size = MTLGetTexelSize(texture->pixelFormat());
+  bool is_1d_tex = (texture.textureType() == WMTTextureType1D) || (texture.textureType() == WMTTextureType1DArray);
+  bool is_3d_tex = texture.textureType() == WMTTextureType3D;
+  size_t texel_size = MTLGetTexelSize(texture.pixelFormat());
   size_t bytes_per_row_needed = texel_size * align(width_sub, block_size) / block_size;
   size_t bytes_per_row_increment = is_1d_tex ? bytes_per_row_needed : row_pitch;
   size_t bytes_per_row_valid = is_1d_tex ? bytes_per_row_needed : std::min(row_pitch, bytes_per_row_needed);
@@ -321,7 +321,7 @@ ResourceInitializer::initWithData(
   std::scoped_lock lock(mutex_);
   runWithFlushLocked([&] {
     CommandTransaction tx(*this);
-    if (!retainAllocation(allocation))
+    if (!retainAllocation(&allocation))
       return false;
     size_t temp_offset = 0;
     WMT::Buffer temp = allocateGpuHeap(total_bytes_needed, temp_offset);
@@ -364,7 +364,7 @@ ResourceInitializer::initWithData(
     copy->bytes_per_row = bytes_per_row_needed;
     copy->bytes_per_image = is_3d_tex ? bytes_per_image_needed : 0;
     copy->size = {.width=width_sub, .height=height_sub, .depth=depth_sub};
-    copy->dst = allocation->texture();
+    copy->dst = allocation.texture();
     copy->slice = slice;
     copy->level = level;
     copy->origin = {.x=0, .y=0, .z=0};
@@ -372,13 +372,13 @@ ResourceInitializer::initWithData(
     return true;
   });
 
-  if (allocation->signedBC) {
+  if (allocation.signedBC) {
     runWithFlushLocked([&] {
       CommandTransaction tx(*this);
-      if (!retainAllocation(allocation))
+      if (!retainAllocation(&allocation))
         return false;
-      bool is_bc7 = texture->pixelFormat() == WMTPixelFormatBC7_RGBAUnorm ||
-                    texture->pixelFormat() == WMTPixelFormatBC7_RGBAUnorm_sRGB;
+      bool is_bc7 = texture.pixelFormat() == WMTPixelFormatBC7_RGBAUnorm ||
+                    texture.pixelFormat() == WMTPixelFormatBC7_RGBAUnorm_sRGB;
       auto src_bytes = static_cast<const uint8_t *>(data);
       if (is_bc7) {
         size_t bc7_temp_offset = 0;
@@ -408,13 +408,13 @@ ResourceInitializer::initWithData(
         bc7_copy->bytes_per_row = bytes_per_row_needed;
         bc7_copy->bytes_per_image = is_3d_tex ? bytes_per_image_needed : 0;
         bc7_copy->size = {.width=width_sub, .height=height_sub, .depth=depth_sub};
-        bc7_copy->dst = allocation->signedBC;
+        bc7_copy->dst = allocation.signedBC;
         bc7_copy->slice = slice;
         bc7_copy->level = level;
         bc7_copy->origin = {.x=0, .y=0, .z=0};
       } else {
-        uint32_t channels = texture->pixelFormat() == WMTPixelFormatBC5_RGUnorm ||
-                            texture->pixelFormat() == WMTPixelFormatBC5_RGSnorm ? 2 : 1;
+        uint32_t channels = texture.pixelFormat() == WMTPixelFormatBC5_RGUnorm ||
+                            texture.pixelFormat() == WMTPixelFormatBC5_RGSnorm ? 2 : 1;
         size_t decoded_row = size_t(width_sub) * channels * sizeof(float);
         size_t decoded_image = decoded_row * height_sub;
         size_t decoded_temp_offset = 0;
@@ -445,7 +445,7 @@ ResourceInitializer::initWithData(
         decoded_copy->bytes_per_row = decoded_row;
         decoded_copy->bytes_per_image = is_3d_tex ? decoded_image : 0;
         decoded_copy->size = {.width=width_sub, .height=height_sub, .depth=depth_sub};
-        decoded_copy->dst = allocation->signedBC;
+        decoded_copy->dst = allocation.signedBC;
         decoded_copy->slice = slice;
         decoded_copy->level = level;
         decoded_copy->origin = {.x=0, .y=0, .z=0};
@@ -460,11 +460,11 @@ ResourceInitializer::initWithData(
 
 uint64_t
 ResourceInitializer::initDepthStencilWithData(
-    const Texture *texture, TextureAllocation *allocation, uint32_t slice, uint32_t level, const void *data,
+    const Texture &texture, TextureAllocation &allocation, uint32_t slice, uint32_t level, const void *data,
     size_t row_pitch, bool is_d24s8
 ) {
-  auto width_sub = std::max(1u, texture->width() >> level);
-  auto height_sub = std::max(1u, texture->height() >> level);
+  auto width_sub = std::max(1u, texture.width() >> level);
+  auto height_sub = std::max(1u, texture.height() >> level);
 
   size_t depth_bytes_per_row = 4 * width_sub;
   size_t stencil_bytes_per_row = align(width_sub, 4u);
@@ -474,7 +474,7 @@ ResourceInitializer::initDepthStencilWithData(
 
   return retryWithFlush([&] {
     CommandTransaction tx(*this);
-    if (!retainAllocation(allocation))
+    if (!retainAllocation(&allocation))
       return false;
     size_t depth_buf_offset = 0;
     WMT::Buffer depth_buf = allocateGpuHeap(depth_bytes_per_image, depth_buf_offset);
@@ -523,7 +523,7 @@ ResourceInitializer::initDepthStencilWithData(
     depth_copy->bytes_per_row = depth_bytes_per_row;
     depth_copy->bytes_per_image = 0;
     depth_copy->size = {.width=width_sub, .height=height_sub, .depth=1};
-    depth_copy->dst = allocation->texture();
+    depth_copy->dst = allocation.texture();
     depth_copy->slice = slice;
     depth_copy->level = level;
     depth_copy->origin = {.x=0, .y=0, .z=0};
@@ -535,7 +535,7 @@ ResourceInitializer::initDepthStencilWithData(
     stencil_copy->bytes_per_row = stencil_bytes_per_row;
     stencil_copy->bytes_per_image = 0;
     stencil_copy->size = {.width=width_sub, .height=height_sub, .depth=1};
-    stencil_copy->dst = allocation->texture();
+    stencil_copy->dst = allocation.texture();
     stencil_copy->slice = slice;
     stencil_copy->level = level;
     stencil_copy->origin = {.x=0, .y=0, .z=0};

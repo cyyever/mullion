@@ -57,8 +57,8 @@ EventListener::~EventListener() {
 }
 
 void
-EventListener::setEventOnValue(Fence const *fence, HANDLE event, uint64_t value) {
-  setEventOnValue(fence->sharedEvent(), event, value);
+EventListener::setEventOnValue(const Fence &fence, HANDLE event, uint64_t value) {
+  setEventOnValue(fence.sharedEvent(), event, value);
 }
 
 void

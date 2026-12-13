@@ -1860,8 +1860,10 @@ public:
       std::span<const DXGI_FORMAT> Castable
   ) {
     InitReturnPtr(ppResource);
+    if (!pHeapProps || !pDesc)
+      return FAIL(E_INVALIDARG);
     HRESULT hr = S_OK;
-    hr = ValidateHeapProperties(pHeapProps, HeapFlags);
+    hr = ValidateHeapProperties(*pHeapProps, HeapFlags);
     if (FAILED(hr))
       return hr;
     hr = ValidateResourceDescs(pDesc, pHeapProps, OptimizedClearValue);
@@ -1903,8 +1905,10 @@ public:
 
   HRESULT STDMETHODCALLTYPE
   CreateHeap(const D3D12_HEAP_DESC *pDesc, REFIID riid, void **ppHeap) override {
+    if (!pDesc)
+      return FAIL(E_INVALIDARG);
     HRESULT hr = S_OK;
-    hr = ValidateHeapProperties(&pDesc->Properties, pDesc->Flags);
+    hr = ValidateHeapProperties(pDesc->Properties, pDesc->Flags);
     if (FAILED(hr))
       return hr;
     hr = mullion::CreateHeap(this, pDesc, riid, ppHeap);
@@ -1933,7 +1937,7 @@ public:
     auto d3d12heap = static_cast<MTLD3D12Heap *>(pHeap);
     auto heap_desc = d3d12heap->GetDesc();
     HRESULT hr = S_OK;
-    hr = d3d12heap->memory ? S_OK : ValidateHeapProperties(&heap_desc.Properties, heap_desc.Flags);
+    hr = d3d12heap->memory ? S_OK : ValidateHeapProperties(heap_desc.Properties, heap_desc.Flags);
     if (FAILED(hr))
       return hr;
     hr = ValidateResourceDescs(pDesc, &heap_desc.Properties, OptimizedClearValue);
@@ -2986,50 +2990,50 @@ public:
   }
 
   HRESULT
-  RegisterResidencyAndVA(BufferAllocation *allocation) override {
+  RegisterResidencyAndVA(BufferAllocation &allocation) override {
     {
       std::unique_lock<mullion::shared_mutex> lock(va_lock_);
-      Relink(interval_map_.emplace(allocation->gpuAddress(), BufferRange{allocation}));
-      if (allocation->sparse_tile_bytes) {
+      Relink(interval_map_.emplace(allocation.gpuAddress(), BufferRange{&allocation}));
+      if (allocation.sparse_tile_bytes) {
         sparse_buffer_mappings_.emplace(
-            allocation->gpuAddress(), std::vector<uint64_t>(allocation->sparse_tile_count)
+            allocation.gpuAddress(), std::vector<uint64_t>(allocation.sparse_tile_count)
         );
         cached_sparse_mappings_ = nullptr;
       }
     }
-    if (allocation->flags().test(BufferAllocationFlag::AllocatedOnHeap))
+    if (allocation.flags().test(BufferAllocationFlag::AllocatedOnHeap))
       return S_OK;
-    AddResidency(allocation->buffer());
+    AddResidency(allocation.buffer());
     return S_OK;
   }
 
   HRESULT
-  UnregisterResidencyAndVA(BufferAllocation *allocation) override {
+  UnregisterResidencyAndVA(BufferAllocation &allocation) override {
     UnregisterVA(allocation);
-    if (allocation->flags().test(BufferAllocationFlag::AllocatedOnHeap))
+    if (allocation.flags().test(BufferAllocationFlag::AllocatedOnHeap))
       return S_OK;
-    return UnregisterResidency(allocation->buffer());
+    return UnregisterResidency(allocation.buffer());
   }
 
   void
-  UnregisterVA(BufferAllocation *allocation) override {
+  UnregisterVA(BufferAllocation &allocation) override {
     // only structures whose addresses are no longer covered end here. release them outside both locks
     std::vector<std::shared_ptr<AccelerationStructure>> ended;
     std::unique_lock<mullion::shared_mutex> va_lock(va_lock_);
-    auto start = allocation->gpuAddress();
+    auto start = allocation.gpuAddress();
     auto entry = interval_map_.lower_bound(start);
-    while (entry != interval_map_.end() && entry->first == start && entry->second.allocation != allocation)
+    while (entry != interval_map_.end() && entry->first == start && entry->second.allocation != &allocation)
       ++entry;
     assert(entry != interval_map_.end() && entry->first == start);
     Relink(interval_map_.erase(entry));
-    if (allocation->sparse_tile_bytes) {
+    if (allocation.sparse_tile_bytes) {
       sparse_buffer_mappings_.erase(start);
       cached_sparse_mappings_ = nullptr;
     }
 
     std::unique_lock<mullion::mutex> lock(acceleration_structure_lock_);
     auto it = acceleration_structures_.lower_bound(start);
-    while (it != acceleration_structures_.end() && it->first < EndOf(allocation)) {
+    while (it != acceleration_structures_.end() && it->first < EndOf(&allocation)) {
       if (AtAddress(it->first)) {
         ++it;
         continue;
@@ -3055,9 +3059,9 @@ public:
   }
 
   void
-  UpdateSparseBufferMappings(BufferAllocation *buffer, const std::vector<WMTSparseBufferMapping> &ranges) override {
+  UpdateSparseBufferMappings(BufferAllocation &buffer, const std::vector<WMTSparseBufferMapping> &ranges) override {
     std::unique_lock<mullion::shared_mutex> lock(va_lock_);
-    auto &tiles = sparse_buffer_mappings_.at(buffer->gpuAddress());
+    auto &tiles = sparse_buffer_mappings_.at(buffer.gpuAddress());
     for (auto &range : ranges) {
       std::fill_n(tiles.begin() + range.first_tile, range.tile_count, range.mode == WMTSparseMappingModeMap);
       if (range.mode == WMTSparseMappingModeMap && range.tile_count)
@@ -3086,11 +3090,11 @@ public:
 
   void
   CopySparseBufferMappings(
-      BufferAllocation *src, BufferAllocation *dst, const std::vector<WMTSparseBufferMappingCopy> &ranges
+      BufferAllocation &src, BufferAllocation &dst, const std::vector<WMTSparseBufferMappingCopy> &ranges
   ) override {
     std::unique_lock<mullion::shared_mutex> lock(va_lock_);
-    auto &from = sparse_buffer_mappings_.at(src->gpuAddress());
-    auto &to = sparse_buffer_mappings_.at(dst->gpuAddress());
+    auto &from = sparse_buffer_mappings_.at(src.gpuAddress());
+    auto &to = sparse_buffer_mappings_.at(dst.gpuAddress());
     for (auto &range : ranges)
       memmove(&to[range.destination_tile], &from[range.first_tile], range.tile_count * sizeof(from[0]));
     cached_sparse_mappings_ = nullptr;

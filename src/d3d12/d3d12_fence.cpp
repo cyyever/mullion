@@ -41,11 +41,7 @@ public:
     return *watcher;
   }
 
-  void
-  Watch(const Completion *key, std::weak_ptr<Completion> completion) {
-    std::scoped_lock<mullion::mutex> lock(mutex_);
-    watched_.emplace(key, std::move(completion));
-  }
+  void Watch(Completion &completion);
 
   void
   Unwatch(const Completion *key) {
@@ -111,10 +107,16 @@ struct Completion : Reached, std::enable_shared_from_this<Completion> {
       return;
     auto &watcher = Watcher::Get();
     if (!std::exchange(watched, true))
-      watcher.Watch(this, weak_from_this());
+      watcher.Watch(*this);
     listener->setEventOnValue(event, watcher.reached, expected);
   }
 };
+
+void
+Watcher::Watch(Completion &completion) {
+  std::scoped_lock<mullion::mutex> lock(mutex_);
+  watched_.emplace(&completion, completion.weak_from_this());
+}
 
 void
 Watcher::Look(PTP_WAIT wait) {

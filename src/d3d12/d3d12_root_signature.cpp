@@ -125,7 +125,7 @@ SerializeVersionedRootSignatureImpl(
         OutRange->BaseShaderRegister = Range->BaseShaderRegister;
         OutRange->RegisterSpace = Range->RegisterSpace;
         OutRange->OffsetInDescriptorsFromTableStart = Range->OffsetInDescriptorsFromTableStart;
-        SetFlag(OutRange, Range);
+        SetFlag(*OutRange, *Range);
       }
       break;
     }
@@ -146,7 +146,7 @@ SerializeVersionedRootSignatureImpl(
         return FAIL(E_OUTOFMEMORY);
       OutDescriptor->ShaderRegister = RootParameter->Descriptor.ShaderRegister;
       OutDescriptor->RegisterSpace = RootParameter->Descriptor.RegisterSpace;
-      SetFlag(OutDescriptor, &RootParameter->Descriptor);
+      SetFlag(*OutDescriptor, RootParameter->Descriptor);
       break;
     }
     }

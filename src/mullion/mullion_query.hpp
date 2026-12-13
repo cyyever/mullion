@@ -146,9 +146,9 @@ public:
   }
 
   bool
-  getValue(uint64_t *value) {
+  getValue(uint64_t &value) {
     if (seq_id_end <= seq_id_issued) {
-      *value = accumulated_value_;
+      value = accumulated_value_;
       return true;
     }
     return false;
@@ -233,10 +233,10 @@ public:
   }
 
   HRESULT
-  getValue(uint64_t *value) {
+  getValue(uint64_t &value) {
     auto status = status_.load(std::memory_order_acquire);
     if (status == S_OK)
-      *value = cached_value_;
+      value = cached_value_;
     return status;
   }
 

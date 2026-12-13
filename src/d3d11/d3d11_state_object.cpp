@@ -328,9 +328,9 @@ public:
     );
   }
 
-  void STDMETHODCALLTYPE GetDesc(D3D11_RASTERIZER_DESC *pDesc) final { DowngradeDescription(desc_, pDesc); }
+  void STDMETHODCALLTYPE GetDesc(D3D11_RASTERIZER_DESC *pDesc) final { DowngradeDescription(desc_, *pDesc); }
 
-  void STDMETHODCALLTYPE GetDesc1(D3D11_RASTERIZER_DESC1 *pDesc) final { DowngradeDescription(desc_, pDesc); }
+  void STDMETHODCALLTYPE GetDesc1(D3D11_RASTERIZER_DESC1 *pDesc) final { DowngradeDescription(desc_, *pDesc); }
 
   void STDMETHODCALLTYPE GetDesc2(D3D11_RASTERIZER_DESC2 *pDesc) final {
     *pDesc = desc_;
@@ -590,7 +590,7 @@ StateObjectCache<D3D11_SAMPLER_DESC, D3D11SamplerState>::CreateStateObject(
     // d3d11.samplerLodBias (mullion.conf, DXVK's name) is added to each sampler's own bias, within the range a bias has
     // (D3D11_MIP_LOD_BIAS_MIN and _MAX, -16 and 15.99, which the toolchain's d3d11.h lacks); the description GetDesc
     // gives is the application's
-    static const float lod_bias = Config::getInstance().getOption<float>("d3d11.samplerLodBias", 0.0f);
+    static const auto lod_bias = Config::getInstance().getOption<float>("d3d11.samplerLodBias", 0.0f);
     auto sampler = Sampler::createSampler(
         device->GetMTLDevice(), info, lod_bias ? std::clamp(desc.MipLODBias + lod_bias, -16.0f, 15.99f) : desc.MipLODBias,
         nullptr,

@@ -77,15 +77,15 @@ gs_packing_skipped() {
 // four words of what it carries (its culling, viewport, render target and primitive ID). a shader of points, or of no
 // output topology, runs one: packed points drew wrong on an M1 (d3d12_geometry_oversize, d3d10_draw)
 uint32_t
-geometry_mesh_invocations(const SM50ShaderInternal *pShaderInternal) {
+geometry_mesh_invocations(const SM50ShaderInternal &shader) {
   constexpr uint32_t most = SM50_GEOMETRY_WARP_THREADS, mesh_bytes = 16 * 1024;
-  auto topology = pShaderInternal->gs_output_topology;
-  uint32_t vertices = std::min<uint32_t>(pShaderInternal->gs_max_vertex_output, 256);
+  auto topology = shader.gs_output_topology;
+  uint32_t vertices = std::min<uint32_t>(shader.gs_max_vertex_output, 256);
   if (gs_packing_skipped() || !vertices ||
       (topology != D3D10_SB_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP && topology != D3D10_SB_PRIMITIVE_TOPOLOGY_LINESTRIP))
     return 1;
-  uint32_t vertex_size = sizeof(float[4]) + pShaderInternal->num_mesh_vertex_data * sizeof(float) +
-                         pShaderInternal->clip_distance_scalars.size() * sizeof(float);
+  uint32_t vertex_size = sizeof(float[4]) + shader.num_mesh_vertex_data * sizeof(float) +
+                         shader.clip_distance_scalars.size() * sizeof(float);
   uint32_t invocations = most;
   while (invocations > 1 && (invocations * vertices > 256 || invocations * vertices > 512 ||
                              mesh_size(invocations * vertices, vertex_size, 4 * invocations * vertices) > mesh_bytes))
@@ -94,29 +94,29 @@ geometry_mesh_invocations(const SM50ShaderInternal *pShaderInternal) {
 }
 
 uint32_t
-geometry_mesh_invocations(const SM50ShaderInternal *pShaderInternal, SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs) {
+geometry_mesh_invocations(const SM50ShaderInternal &shader, SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs) {
   SM50_SHADER_PSO_GEOMETRY_SHADER_DATA *pso_data = nullptr;
   args_get_data<SM50_SHADER_PSO_GEOMETRY_SHADER, SM50_SHADER_PSO_GEOMETRY_SHADER_DATA>(pArgs, &pso_data);
   SM50_SHADER_STREAM_OUTPUT_DATA *so = nullptr;
   args_get_data<SM50_SHADER_STREAM_OUTPUT, SM50_SHADER_STREAM_OUTPUT_DATA>(pArgs, &so);
   return SM50GeometryMeshInvocations(
-      geometry_mesh_invocations(pShaderInternal),
+      geometry_mesh_invocations(shader),
       pso_data && (pso_data->conservative || pso_data->diamond_lines || pso_data->depth_bias), so
   );
 }
 
 std::optional<std::array<uint32_t, 4>>
-fixed_stream_primitives(const SM50ShaderInternal *pShaderInternal) {
-  uint32_t per_primitive = pShaderInternal->gs_output_topology == D3D10_SB_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP ? 3
-                           : pShaderInternal->gs_output_topology == D3D10_SB_PRIMITIVE_TOPOLOGY_LINESTRIP   ? 2
-                                                                                                         : 1;
+fixed_stream_primitives(const SM50ShaderInternal &shader) {
+  uint32_t per_primitive = shader.gs_output_topology == D3D10_SB_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP ? 3
+                           : shader.gs_output_topology == D3D10_SB_PRIMITIVE_TOPOLOGY_LINESTRIP   ? 2
+                                                                                                 : 1;
   // per stream, the primitives completed and the vertices of the strip so far, as the shader's emits count them; and
   // the vertices emitted, which past the declared most leave what becomes of the rest to the converter
   std::array<uint32_t, 4> primitives{}, strip{};
   uint32_t emitted = 0;
   bool fixed = true;
   std::vector<const BasicBlock *> seen;
-  for (auto block = pShaderInternal->entry(); block;) {
+  for (auto block = shader.entry(); block;) {
     // a block reached again loops
     if (std::ranges::find(seen, block) != seen.end())
       return {};
@@ -148,7 +148,7 @@ fixed_stream_primitives(const SM50ShaderInternal *pShaderInternal) {
       return {};
     block = const_cast<BasicBlock *>(next);
   }
-  if (emitted > pShaderInternal->gs_max_vertex_output)
+  if (emitted > shader.gs_max_vertex_output)
     return {};
   return primitives;
 }
@@ -1144,7 +1144,7 @@ convert_dxbc_geometry_shader(
   // a mesh threadgroup runs `invocations` of the shader, a thread each (geometry_mesh_invocations), each with
   // mesh_vertices of the mesh's vertices and as many of its primitives, from its thread's times that many on. those
   // it leaves are culled, so the mesh has all of them. a conservative or stream output pipeline's runs one
-  uint32_t invocations = pHullStage ? 1 : geometry_mesh_invocations(pShaderInternal, pArgs);
+  uint32_t invocations = pHullStage ? 1 : geometry_mesh_invocations(*pShaderInternal, pArgs);
   bool packed = invocations > 1;
   if (packed && own_primitives)
     return llvm::make_error<UnsupportedFeature>("geometry shader invocations of primitives of their own sharing a mesh threadgroup");
@@ -1885,7 +1885,7 @@ convert_dxbc_geometry_shader(
                    next_pow2(32 / next_pow2(pHullStage->hull_maximum_threads_per_patch));
     auto [primitives, instances] = mesh_threadgroups_per_workload(pHullStage, pArgs, factor);
     so_per_workload = primitives * instances;
-    so_fixed = fixed_stream_primitives(pShaderInternal);
+    so_fixed = fixed_stream_primitives(*pShaderInternal);
     so_tessellated = builder.CreateBitCast(function->getArg(payload_idx), llvm::PointerType::get(builder.getContext(), 6));
   }
   if (so) {
@@ -1995,7 +1995,7 @@ convert_dxbc_geometry_shader(
       );
       // in one pass every invocation of the group's whole primitives, the first ones, completes the same
       if (so->single_pass) {
-        auto fixed = fixed_stream_primitives(pShaderInternal);
+        auto fixed = fixed_stream_primitives(*pShaderInternal);
         if (!fixed)
           return llvm::make_error<UnsupportedFeature>("one-pass stream output of a geometry shader whose emits vary");
         auto instances = builder.getInt32(pShaderInternal->gs_instance_count);
@@ -3947,7 +3947,7 @@ convert_dxbc_vertex_for_geometry_shader(
     // the same on a stream, and without one each primitive is one
     std::array<uint32_t, 4> per_invocation = {1, 0, 0, 0};
     if (pGeometryStage) {
-      auto fixed = fixed_stream_primitives(pGeometryStage);
+      auto fixed = fixed_stream_primitives(*pGeometryStage);
       if (!fixed)
         return llvm::make_error<UnsupportedFeature>("one-pass stream output of a geometry shader whose emits vary");
       per_invocation = *fixed;
@@ -4215,7 +4215,7 @@ convert_dxbc_vertex_for_geometry_shader(
   );
 
   // a mesh threadgroup takes as many of the primitives as it runs invocations (geometry_mesh_invocations)
-  uint32_t mesh_invocations = pGeometryStage ? geometry_mesh_invocations(pGeometryStage, pArgs) : 1;
+  uint32_t mesh_invocations = pGeometryStage ? geometry_mesh_invocations(*pGeometryStage, pArgs) : 1;
   uint32_t mesh_threadgroups = (warp_primitive_count + mesh_invocations - 1) / mesh_invocations;
   air.CreateSetMeshProperties(air.getInt3(gs_instances ? mesh_threadgroups : 0, gs_instances, 1));
 

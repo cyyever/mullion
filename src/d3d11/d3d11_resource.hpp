@@ -28,16 +28,16 @@ namespace mullion {
 // the 2D dimensions' members (d3d11_3.h). one is the other's bytes, with what the second adds 0
 template <typename SRC, typename DST>
 void
-UpgradeDescription(const SRC *pSrc, DST &dst) {
+UpgradeDescription(const SRC &src, DST &dst) {
   static_assert(sizeof(SRC) <= sizeof(DST));
   dst = {};
-  std::memcpy(&dst, pSrc, sizeof(SRC));
+  std::memcpy(&dst, &src, sizeof(SRC));
 }
 template <typename SRC, typename DST>
 void
-DowngradeDescription(const SRC &src, DST *pDst) {
+DowngradeDescription(const SRC &src, DST &dst) {
   static_assert(sizeof(DST) <= sizeof(SRC));
-  std::memcpy(pDst, &src, sizeof(DST));
+  std::memcpy(&dst, &src, sizeof(DST));
 }
 
 struct tag_buffer {
@@ -311,7 +311,7 @@ public:
   }
 
   void STDMETHODCALLTYPE GetDesc(void *pDesc) final {
-    ::mullion::DowngradeDescription(desc, (typename tag::DESC *)pDesc);
+    ::mullion::DowngradeDescription(desc, *reinterpret_cast<typename tag::DESC *>(pDesc));
   }
 
   void STDMETHODCALLTYPE GetDesc1(void *pDesc) override { *(typename tag::DESC1 *)pDesc = desc; }
@@ -594,7 +594,7 @@ public:
   }
 
   void STDMETHODCALLTYPE GetDesc(tag::DESC *pDesc) final {
-    DowngradeDescription(desc, pDesc);
+    DowngradeDescription(desc, *pDesc);
   }
 
   void STDMETHODCALLTYPE GetDesc1(tag::DESC1 *pDesc) /* override / final */ { *pDesc = desc; }

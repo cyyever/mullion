@@ -194,7 +194,7 @@ public:
       mapped_argument_buffer_ =
           reinterpret_cast<ShaderVisibleDescriptorGPUStorage *>(buffer_->current()->mappedMemory(0));
       argument_buffer_gpu_address_ = buffer_->current()->gpuAddress();
-      device_->RegisterResidencyAndVA(buffer_->current());
+      device_->RegisterResidencyAndVA(*buffer_->current());
     } else if (!descriptors_.empty()) {
       // what CopyDescriptors takes to a heap shaders read: zeroed like that heap's own memory, so a descriptor nothing
       // has written is copied as the null descriptor it is there
@@ -215,7 +215,7 @@ public:
     if (buffer_) {
       // shaders read the heap by its address, which no pass binds: its buffer stays for the work in flight, as a
       // buffer released in flight does (~MTLD3D12Buffer)
-      device_->UnregisterVA(buffer_->current());
+      device_->UnregisterVA(*buffer_->current());
       EndAfterWorkInFlight(device_, [device = device_, buffer = std::move(buffer_)] {
         if (!buffer->current()->flags().test(BufferAllocationFlag::AllocatedOnHeap))
           device->UnregisterResidency(buffer->current()->buffer());
@@ -233,19 +233,19 @@ public:
   }
 
   D3D12_DESCRIPTOR_HEAP_DESC *STDMETHODCALLTYPE
-  GetDesc(D3D12_DESCRIPTOR_HEAP_DESC *__ret) {
+  GetDesc(D3D12_DESCRIPTOR_HEAP_DESC *__ret) override {
     *__ret = desc_;
     return __ret;
   }
 
   D3D12_CPU_DESCRIPTOR_HANDLE *STDMETHODCALLTYPE
-  GetCPUDescriptorHandleForHeapStart(D3D12_CPU_DESCRIPTOR_HANDLE *__ret) {
+  GetCPUDescriptorHandleForHeapStart(D3D12_CPU_DESCRIPTOR_HANDLE *__ret) override {
     *__ret = GetShaderVisibleDescriptor(this, 0);
     return __ret;
   }
 
   D3D12_GPU_DESCRIPTOR_HANDLE *STDMETHODCALLTYPE
-  GetGPUDescriptorHandleForHeapStart(D3D12_GPU_DESCRIPTOR_HANDLE *__ret) {
+  GetGPUDescriptorHandleForHeapStart(D3D12_GPU_DESCRIPTOR_HANDLE *__ret) override {
     __ret->ptr = argument_buffer_gpu_address_;
     return __ret;
   }
@@ -579,19 +579,19 @@ public:
   }
 
   D3D12_DESCRIPTOR_HEAP_DESC *STDMETHODCALLTYPE
-  GetDesc(D3D12_DESCRIPTOR_HEAP_DESC *__ret) {
+  GetDesc(D3D12_DESCRIPTOR_HEAP_DESC *__ret) override {
     *__ret = desc_;
     return __ret;
   }
 
   D3D12_CPU_DESCRIPTOR_HANDLE *STDMETHODCALLTYPE
-  GetCPUDescriptorHandleForHeapStart(D3D12_CPU_DESCRIPTOR_HANDLE *__ret) {
+  GetCPUDescriptorHandleForHeapStart(D3D12_CPU_DESCRIPTOR_HANDLE *__ret) override {
     *__ret = GetRenderTargetDescriptor(this, 0);
     return __ret;
   }
 
   D3D12_GPU_DESCRIPTOR_HANDLE *STDMETHODCALLTYPE
-  GetGPUDescriptorHandleForHeapStart(D3D12_GPU_DESCRIPTOR_HANDLE *__ret) {
+  GetGPUDescriptorHandleForHeapStart(D3D12_GPU_DESCRIPTOR_HANDLE *__ret) override {
     __ret->ptr = 0;
     return __ret;
   }
@@ -691,7 +691,7 @@ public:
       mapped_argument_buffer_ = reinterpret_cast<SamplerGPUStorage *>(buffer_->current()->mappedMemory(0));
       argument_buffer_gpu_address_ = buffer_->current()->gpuAddress();
       // FIXME: is residency required for descriptor heap? Should be the case for Metal 4
-      device_->RegisterResidencyAndVA(buffer_->current());
+      device_->RegisterResidencyAndVA(*buffer_->current());
     } else {
       mapped_argument_buffer_ =
           reinterpret_cast<SamplerGPUStorage *>(calloc(samplers_.size(), 2 * sizeof(SamplerGPUStorage)));
@@ -729,7 +729,7 @@ public:
   ~MTLD3D12SamplerDescriptorHeapImpl() override {
     if (buffer_) {
       // as the descriptor heap's (~MTLD3D12DescriptorHeapImpl)
-      device_->UnregisterVA(buffer_->current());
+      device_->UnregisterVA(*buffer_->current());
       EndAfterWorkInFlight(device_, [device = device_, buffer = std::move(buffer_)] {
         if (!buffer->current()->flags().test(BufferAllocationFlag::AllocatedOnHeap))
           device->UnregisterResidency(buffer->current()->buffer());
@@ -747,19 +747,19 @@ public:
   }
 
   D3D12_DESCRIPTOR_HEAP_DESC *STDMETHODCALLTYPE
-  GetDesc(D3D12_DESCRIPTOR_HEAP_DESC *__ret) {
+  GetDesc(D3D12_DESCRIPTOR_HEAP_DESC *__ret) override {
     *__ret = desc_;
     return __ret;
   }
 
   D3D12_CPU_DESCRIPTOR_HANDLE *STDMETHODCALLTYPE
-  GetCPUDescriptorHandleForHeapStart(D3D12_CPU_DESCRIPTOR_HANDLE *__ret) {
+  GetCPUDescriptorHandleForHeapStart(D3D12_CPU_DESCRIPTOR_HANDLE *__ret) override {
     *__ret = GetSamplerDescriptor(this, 0);
     return __ret;
   }
 
   D3D12_GPU_DESCRIPTOR_HANDLE *STDMETHODCALLTYPE
-  GetGPUDescriptorHandleForHeapStart(D3D12_GPU_DESCRIPTOR_HANDLE *__ret) {
+  GetGPUDescriptorHandleForHeapStart(D3D12_GPU_DESCRIPTOR_HANDLE *__ret) override {
     __ret->ptr = argument_buffer_gpu_address_;
     return __ret;
   }

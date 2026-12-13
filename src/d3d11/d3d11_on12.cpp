@@ -103,7 +103,7 @@ D3D11On12Device::ShareResourceState(D3D11ResourceCommon *resource, const D3D12_R
               view.format = state->texture->pixelFormat();
               view.firstMiplevel = mip;
               view.firstArraySlice = array;
-              state->uses[array * mips + mip].subset = ResourceSubsetState(&view, mips, arrays);
+              state->uses[array * mips + mip].subset = ResourceSubsetState(view, mips, arrays);
             }
       }
       resources_.insert_or_assign(resource->wrapped_resource.ptr(), state);

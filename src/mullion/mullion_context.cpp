@@ -279,56 +279,56 @@ ArgumentEncodingContext::encodeStreamOutputTargets(
 }
 
 template void ArgumentEncodingContext::encodeConstantBuffers<PipelineStage::Vertex, PipelineKind::Ordinary>(
-    const MTL_SHADER_REFLECTION *reflection, const MTL_SM50_SHADER_ARGUMENT *constant_buffers,
+    const MTL_SHADER_REFLECTION &reflection, const MTL_SM50_SHADER_ARGUMENT *constant_buffers,
     uint64_t argument_buffer_offset
 );
 template void ArgumentEncodingContext::encodeConstantBuffers<PipelineStage::Pixel, PipelineKind::Ordinary>(
-    const MTL_SHADER_REFLECTION *reflection, const MTL_SM50_SHADER_ARGUMENT *constant_buffers,
+    const MTL_SHADER_REFLECTION &reflection, const MTL_SM50_SHADER_ARGUMENT *constant_buffers,
     uint64_t argument_buffer_offset
 );
 template void ArgumentEncodingContext::encodeConstantBuffers<PipelineStage::Vertex, PipelineKind::Tessellation>(
-    const MTL_SHADER_REFLECTION *reflection, const MTL_SM50_SHADER_ARGUMENT *constant_buffers,
+    const MTL_SHADER_REFLECTION &reflection, const MTL_SM50_SHADER_ARGUMENT *constant_buffers,
     uint64_t argument_buffer_offset
 );
 template void ArgumentEncodingContext::encodeConstantBuffers<PipelineStage::Pixel, PipelineKind::Tessellation>(
-    const MTL_SHADER_REFLECTION *reflection, const MTL_SM50_SHADER_ARGUMENT *constant_buffers,
+    const MTL_SHADER_REFLECTION &reflection, const MTL_SM50_SHADER_ARGUMENT *constant_buffers,
     uint64_t argument_buffer_offset
 );
 template void ArgumentEncodingContext::encodeConstantBuffers<PipelineStage::Hull, PipelineKind::Tessellation>(
-    const MTL_SHADER_REFLECTION *reflection, const MTL_SM50_SHADER_ARGUMENT *constant_buffers,
+    const MTL_SHADER_REFLECTION &reflection, const MTL_SM50_SHADER_ARGUMENT *constant_buffers,
     uint64_t argument_buffer_offset
 );
 template void ArgumentEncodingContext::encodeConstantBuffers<PipelineStage::Domain, PipelineKind::Tessellation>(
-    const MTL_SHADER_REFLECTION *reflection, const MTL_SM50_SHADER_ARGUMENT *constant_buffers,
+    const MTL_SHADER_REFLECTION &reflection, const MTL_SM50_SHADER_ARGUMENT *constant_buffers,
     uint64_t argument_buffer_offset
 );
 template void ArgumentEncodingContext::encodeConstantBuffers<PipelineStage::Geometry, PipelineKind::Tessellation>(
-    const MTL_SHADER_REFLECTION *reflection, const MTL_SM50_SHADER_ARGUMENT *constant_buffers,
+    const MTL_SHADER_REFLECTION &reflection, const MTL_SM50_SHADER_ARGUMENT *constant_buffers,
     uint64_t argument_buffer_offset
 );
 template void ArgumentEncodingContext::encodeConstantBuffers<PipelineStage::Compute, PipelineKind::Ordinary>(
-    const MTL_SHADER_REFLECTION *reflection, const MTL_SM50_SHADER_ARGUMENT *constant_buffers,
+    const MTL_SHADER_REFLECTION &reflection, const MTL_SM50_SHADER_ARGUMENT *constant_buffers,
     uint64_t argument_buffer_offset
 );
 template void ArgumentEncodingContext::encodeConstantBuffers<PipelineStage::Vertex, PipelineKind::Geometry>(
-    const MTL_SHADER_REFLECTION *reflection, const MTL_SM50_SHADER_ARGUMENT *constant_buffers,
+    const MTL_SHADER_REFLECTION &reflection, const MTL_SM50_SHADER_ARGUMENT *constant_buffers,
     uint64_t argument_buffer_offset
 );
 template void ArgumentEncodingContext::encodeConstantBuffers<PipelineStage::Geometry, PipelineKind::Geometry>(
-    const MTL_SHADER_REFLECTION *reflection, const MTL_SM50_SHADER_ARGUMENT *constant_buffers,
+    const MTL_SHADER_REFLECTION &reflection, const MTL_SM50_SHADER_ARGUMENT *constant_buffers,
     uint64_t argument_buffer_offset
 );
 template void ArgumentEncodingContext::encodeConstantBuffers<PipelineStage::Pixel, PipelineKind::Geometry>(
-    const MTL_SHADER_REFLECTION *reflection, const MTL_SM50_SHADER_ARGUMENT *constant_buffers,
+    const MTL_SHADER_REFLECTION &reflection, const MTL_SM50_SHADER_ARGUMENT *constant_buffers,
     uint64_t argument_buffer_offset
 );
 
 template <PipelineStage stage, PipelineKind kind>
 void
-ArgumentEncodingContext::encodeConstantBuffers(const MTL_SHADER_REFLECTION *reflection, const MTL_SM50_SHADER_ARGUMENT * constant_buffers, uint64_t offset) {
+ArgumentEncodingContext::encodeConstantBuffers(const MTL_SHADER_REFLECTION &reflection, const MTL_SM50_SHADER_ARGUMENT * constant_buffers, uint64_t offset) {
   auto *encoded_buffer = getMappedArgumentBuffer<uint64_t, stage == PipelineStage::Compute>(offset);
 
-  for (unsigned i = 0; i < reflection->NumConstantBuffers; i++) {
+  for (unsigned i = 0; i < reflection.NumConstantBuffers; i++) {
     auto &arg = constant_buffers[i];
     auto slot = 14 * unsigned(stage) + arg.SM50BindingSlot;
     switch (arg.Type) {
@@ -359,37 +359,37 @@ ArgumentEncodingContext::encodeConstantBuffers(const MTL_SHADER_REFLECTION *refl
 };
 
 template void ArgumentEncodingContext::encodeShaderResources<PipelineStage::Vertex, PipelineKind::Ordinary>(
-    const MTL_SHADER_REFLECTION *reflection, const MTL_SM50_SHADER_ARGUMENT *arguments, uint64_t argument_buffer_offset
+    const MTL_SHADER_REFLECTION &reflection, const MTL_SM50_SHADER_ARGUMENT *arguments, uint64_t argument_buffer_offset
 );
 template void ArgumentEncodingContext::encodeShaderResources<PipelineStage::Pixel, PipelineKind::Ordinary>(
-    const MTL_SHADER_REFLECTION *reflection, const MTL_SM50_SHADER_ARGUMENT *arguments, uint64_t argument_buffer_offset
+    const MTL_SHADER_REFLECTION &reflection, const MTL_SM50_SHADER_ARGUMENT *arguments, uint64_t argument_buffer_offset
 );
 template void ArgumentEncodingContext::encodeShaderResources<PipelineStage::Vertex, PipelineKind::Tessellation>(
-    const MTL_SHADER_REFLECTION *reflection, const MTL_SM50_SHADER_ARGUMENT *arguments, uint64_t argument_buffer_offset
+    const MTL_SHADER_REFLECTION &reflection, const MTL_SM50_SHADER_ARGUMENT *arguments, uint64_t argument_buffer_offset
 );
 template void ArgumentEncodingContext::encodeShaderResources<PipelineStage::Pixel, PipelineKind::Tessellation>(
-    const MTL_SHADER_REFLECTION *reflection, const MTL_SM50_SHADER_ARGUMENT *arguments, uint64_t argument_buffer_offset
+    const MTL_SHADER_REFLECTION &reflection, const MTL_SM50_SHADER_ARGUMENT *arguments, uint64_t argument_buffer_offset
 );
 template void ArgumentEncodingContext::encodeShaderResources<PipelineStage::Hull, PipelineKind::Tessellation>(
-    const MTL_SHADER_REFLECTION *reflection, const MTL_SM50_SHADER_ARGUMENT *arguments, uint64_t argument_buffer_offset
+    const MTL_SHADER_REFLECTION &reflection, const MTL_SM50_SHADER_ARGUMENT *arguments, uint64_t argument_buffer_offset
 );
 template void ArgumentEncodingContext::encodeShaderResources<PipelineStage::Domain, PipelineKind::Tessellation>(
-    const MTL_SHADER_REFLECTION *reflection, const MTL_SM50_SHADER_ARGUMENT *arguments, uint64_t argument_buffer_offset
+    const MTL_SHADER_REFLECTION &reflection, const MTL_SM50_SHADER_ARGUMENT *arguments, uint64_t argument_buffer_offset
 );
 template void ArgumentEncodingContext::encodeShaderResources<PipelineStage::Geometry, PipelineKind::Tessellation>(
-    const MTL_SHADER_REFLECTION *reflection, const MTL_SM50_SHADER_ARGUMENT *arguments, uint64_t argument_buffer_offset
+    const MTL_SHADER_REFLECTION &reflection, const MTL_SM50_SHADER_ARGUMENT *arguments, uint64_t argument_buffer_offset
 );
 template void ArgumentEncodingContext::encodeShaderResources<PipelineStage::Compute, PipelineKind::Ordinary>(
-    const MTL_SHADER_REFLECTION *reflection, const MTL_SM50_SHADER_ARGUMENT *arguments, uint64_t argument_buffer_offset
+    const MTL_SHADER_REFLECTION &reflection, const MTL_SM50_SHADER_ARGUMENT *arguments, uint64_t argument_buffer_offset
 );
 template void ArgumentEncodingContext::encodeShaderResources<PipelineStage::Vertex, PipelineKind::Geometry>(
-    const MTL_SHADER_REFLECTION *reflection, const MTL_SM50_SHADER_ARGUMENT *arguments, uint64_t argument_buffer_offset
+    const MTL_SHADER_REFLECTION &reflection, const MTL_SM50_SHADER_ARGUMENT *arguments, uint64_t argument_buffer_offset
 );
 template void ArgumentEncodingContext::encodeShaderResources<PipelineStage::Geometry, PipelineKind::Geometry>(
-    const MTL_SHADER_REFLECTION *reflection, const MTL_SM50_SHADER_ARGUMENT *arguments, uint64_t argument_buffer_offset
+    const MTL_SHADER_REFLECTION &reflection, const MTL_SM50_SHADER_ARGUMENT *arguments, uint64_t argument_buffer_offset
 );
 template void ArgumentEncodingContext::encodeShaderResources<PipelineStage::Pixel, PipelineKind::Geometry>(
-    const MTL_SHADER_REFLECTION *reflection, const MTL_SM50_SHADER_ARGUMENT *arguments, uint64_t argument_buffer_offset
+    const MTL_SHADER_REFLECTION &reflection, const MTL_SM50_SHADER_ARGUMENT *arguments, uint64_t argument_buffer_offset
 );
 
 inline uint64_t
@@ -400,10 +400,10 @@ TextureMetadata(uint32_t array_length, float min_lod) {
 template <PipelineStage stage, PipelineKind kind>
 void
 ArgumentEncodingContext::encodeShaderResources(
-    const MTL_SHADER_REFLECTION *reflection, const MTL_SM50_SHADER_ARGUMENT *arguments, uint64_t offset
+    const MTL_SHADER_REFLECTION &reflection, const MTL_SM50_SHADER_ARGUMENT *arguments, uint64_t offset
 ) {
 
-  auto BindingCount = reflection->NumArguments;
+  auto BindingCount = reflection.NumArguments;
   auto *encoded_buffer = getMappedArgumentBuffer<uint64_t, stage == PipelineStage::Compute>(offset);
   // an unbound texture's stand-in, of the type the argument names (InternalCommandLibrary::UnboundTexture)
   auto unbound = [&](const MTL_SM50_SHADER_ARGUMENT &arg, bool write) {
@@ -897,8 +897,8 @@ ArgumentEncodingContext::endPass() {
 }
 
 void
-ArgumentEncodingContext::discardTexture(Texture *texture) {
-  const TextureAllocation *allocation = texture->current();
+ArgumentEncodingContext::discardTexture(Texture &texture) {
+  const TextureAllocation *allocation = texture.current();
   // a resolve just before, of the pass before it, joins that pass when the chunk is flushed
   // (checkEncoderRelation): it resolves without storing the samples then
   if (!encoder_current && encoder_last && encoder_last->type == EncoderType::Resolve) {
@@ -1152,7 +1152,7 @@ ArgumentEncodingContext::flushCommands(WMT::CommandBuffer cmdbuf, uint64_t seqId
       for (k = j, i = j + 1; i < encoder_count; i++) {
         if (encoders[i]->type == EncoderType::Null)
           continue;
-        if (checkEncoderRelation(encoders[k], encoders[i]) == MULLION_ENCODER_LIST_OP_SYNCHRONIZE)
+        if (checkEncoderRelation(*encoders[k], *encoders[i]) == MULLION_ENCODER_LIST_OP_SYNCHRONIZE)
           break;
         // a resolve folded into the render pass runs where the resolve was, after the encoders it waits for, which
         // the render pass moved past
@@ -1755,42 +1755,42 @@ Absorb(EncoderData *kept, Gone *gone) {
 }
 
 MULLION_ENCODER_LIST_OP
-ArgumentEncodingContext::checkEncoderRelation(EncoderData *former, EncoderData *latter) {
+ArgumentEncodingContext::checkEncoderRelation(EncoderData &former, EncoderData &latter) {
 
-  if (former->type == EncoderType::Null)
+  if (former.type == EncoderType::Null)
     return MULLION_ENCODER_LIST_OP_SWAP;
-  if (latter->type == EncoderType::Null)
+  if (latter.type == EncoderType::Null)
     return MULLION_ENCODER_LIST_OP_SWAP;
-  if (former->type == EncoderType::SignalEvent)
+  if (former.type == EncoderType::SignalEvent)
     return MULLION_ENCODER_LIST_OP_SYNCHRONIZE;
-  if (latter->type == EncoderType::SignalEvent)
+  if (latter.type == EncoderType::SignalEvent)
     return MULLION_ENCODER_LIST_OP_SYNCHRONIZE;
-  if (former->type == EncoderType::WaitForEvent)
+  if (former.type == EncoderType::WaitForEvent)
     return MULLION_ENCODER_LIST_OP_SYNCHRONIZE;
-  if (latter->type == EncoderType::WaitForEvent)
+  if (latter.type == EncoderType::WaitForEvent)
     return MULLION_ENCODER_LIST_OP_SYNCHRONIZE;
-  if (former->type == EncoderType::SampleTimestamp)
+  if (former.type == EncoderType::SampleTimestamp)
     return MULLION_ENCODER_LIST_OP_SYNCHRONIZE;
-  if (latter->type == EncoderType::SampleTimestamp)
+  if (latter.type == EncoderType::SampleTimestamp)
     return MULLION_ENCODER_LIST_OP_SYNCHRONIZE;
 
-  while (former->type != latter->type) {
-    if (former->type == EncoderType::Clear && latter->type == EncoderType::Render) {
-      auto render = reinterpret_cast<RenderEncoderData *>(latter);
-      auto clear = reinterpret_cast<ClearEncoderData *>(former);
+  while (former.type != latter.type) {
+    if (former.type == EncoderType::Clear && latter.type == EncoderType::Render) {
+      auto render = reinterpret_cast<RenderEncoderData *>(&latter);
+      auto clear = reinterpret_cast<ClearEncoderData *>(&former);
 
       if (render->render_target_array_length != clear->array_length)
         break;
 
       if (clear->clear_dsv) {
-        if (auto depth_attachment = isClearDepthSignatureMatched(clear, render)) {
+        if (auto depth_attachment = isClearDepthSignatureMatched(*clear, *render)) {
           if (depth_attachment->load_action == WMTLoadActionLoad) {
             depth_attachment->clear_depth = clear->depth_stencil.first;
             depth_attachment->load_action = WMTLoadActionClear;
           }
           clear->clear_dsv &= ~1;
         }
-        if (auto stencil_attachment = isClearStencilSignatureMatched(clear, render)) {
+        if (auto stencil_attachment = isClearStencilSignatureMatched(*clear, *render)) {
           if (stencil_attachment->load_action == WMTLoadActionLoad) {
             stencil_attachment->clear_stencil = clear->depth_stencil.second;
             stencil_attachment->load_action = WMTLoadActionClear;
@@ -1803,7 +1803,7 @@ ArgumentEncodingContext::checkEncoderRelation(EncoderData *former, EncoderData *
           return MULLION_ENCODER_LIST_OP_SYNCHRONIZE;
         }
       } else {
-        if (auto attachment = isClearColorSignatureMatched(clear, render)) {
+        if (auto attachment = isClearColorSignatureMatched(*clear, *render)) {
           if (attachment->load_action == WMTLoadActionLoad) {
             attachment->load_action = WMTLoadActionClear;
             attachment->clear_color = clear->color;
@@ -1815,9 +1815,9 @@ ArgumentEncodingContext::checkEncoderRelation(EncoderData *former, EncoderData *
       }
       break;
     }
-    if (latter->type == EncoderType::Clear && former->type == EncoderType::Render) {
-      auto render = reinterpret_cast<RenderEncoderData *>(former);
-      auto clear = reinterpret_cast<ClearEncoderData *>(latter);
+    if (latter.type == EncoderType::Clear && former.type == EncoderType::Render) {
+      auto render = reinterpret_cast<RenderEncoderData *>(&former);
+      auto clear = reinterpret_cast<ClearEncoderData *>(&latter);
 
       // DontCare can be used because it's going to be cleared anyway
       // just keep in mind DontCare != DontStore
@@ -1837,10 +1837,10 @@ ArgumentEncodingContext::checkEncoderRelation(EncoderData *former, EncoderData *
         }
       }
     }
-    if (former->type == EncoderType::Render && latter->type == EncoderType::Resolve) {
-      auto render = reinterpret_cast<RenderEncoderData *>(former);
-      auto resolve = reinterpret_cast<ResolveEncoderData *>(latter);
-      auto result = isResolveSignatureMatched(render, resolve);
+    if (former.type == EncoderType::Render && latter.type == EncoderType::Resolve) {
+      auto render = reinterpret_cast<RenderEncoderData *>(&former);
+      auto resolve = reinterpret_cast<ResolveEncoderData *>(&latter);
+      auto result = isResolveSignatureMatched(*render, *resolve);
       if (result.src) {
         result.src->store_action =
             resolve->discards_src ? WMTStoreActionMultisampleResolve : WMTStoreActionStoreAndMultisampleResolve;
@@ -1853,9 +1853,9 @@ ArgumentEncodingContext::checkEncoderRelation(EncoderData *former, EncoderData *
     return hasDataDependency(latter, former) ? MULLION_ENCODER_LIST_OP_SYNCHRONIZE : MULLION_ENCODER_LIST_OP_SWAP;
   }
 
-  if (former->type == EncoderType::Clear) {
-    auto c0 = reinterpret_cast<ClearEncoderData *>(former);
-    auto c1 = reinterpret_cast<ClearEncoderData *>(latter);
+  if (former.type == EncoderType::Clear) {
+    auto c0 = reinterpret_cast<ClearEncoderData *>(&former);
+    auto c1 = reinterpret_cast<ClearEncoderData *>(&latter);
     if (c0->array_length == c1->array_length && c0->depth_plane == c1->depth_plane &&
         sameTextureSubresource(c0->attachment, c1->attachment)) {
       if (!c0->clear_dsv && !c1->clear_dsv) {
@@ -1874,9 +1874,9 @@ ArgumentEncodingContext::checkEncoderRelation(EncoderData *former, EncoderData *
     }
   }
 
-  if (former->type == EncoderType::Render) {
-    auto r1 = reinterpret_cast<RenderEncoderData *>(latter);
-    auto r0 = reinterpret_cast<RenderEncoderData *>(former);
+  if (former.type == EncoderType::Render) {
+    auto r1 = reinterpret_cast<RenderEncoderData *>(&latter);
+    auto r0 = reinterpret_cast<RenderEncoderData *>(&former);
 
     // a merged pass runs latter's marshals as it begins, before former's draws, whose writes they may wait for
     if ((!r1->draw_auto_marshal_tasks.empty() || !r1->gs_arg_marshal_tasks.empty() || !r1->ts_arg_marshal_tasks.empty()) &&
@@ -1887,7 +1887,7 @@ ArgumentEncodingContext::checkEncoderRelation(EncoderData *former, EncoderData *
         r0->scissors + r1->scissors <= WMT::kPassRectangles && r0->viewports + r1->viewports <= WMT::kPassRectangles &&
         (!r0->use_visibility_result || !r1->use_visibility_result ||
          r0->visibility_result_window == r1->visibility_result_window) &&
-        isEncoderSignatureMatched(r0, r1) &&
+        isEncoderSignatureMatched(*r0, *r1) &&
         // can't merge if latter's vertex wait for former's fragment
         !r1->fence_wait_vertex.intersectedWith(r0->fence_update)) {
       for (unsigned i = 0; i < r0->render_target_count; i++) {
@@ -1972,76 +1972,76 @@ ArgumentEncodingContext::checkEncoderRelation(EncoderData *former, EncoderData *
 }
 
 bool
-ArgumentEncodingContext::hasDataDependency(EncoderData *latter, EncoderData *former) {
-  if (former->type == EncoderType::Render) {
-    auto r0 = reinterpret_cast<RenderEncoderData *>(former);
-    FenceSet fence_wait_r0 = r0->fence_wait.unionOf(r0->fence_wait_vertex);
-    FenceSet fence_update_r0 = r0->fence_update_vertex.unionOf(r0->fence_update);
-    if (latter->type == EncoderType::Render) {
-      auto r1 = reinterpret_cast<RenderEncoderData *>(latter);
-      FenceSet fence_wait_r1 = r1->fence_wait.unionOf(r1->fence_wait_vertex);
-      FenceSet fence_update_r1 = r1->fence_update_vertex.unionOf(r1->fence_update);
+ArgumentEncodingContext::hasDataDependency(const EncoderData &latter, const EncoderData &former) {
+  if (former.type == EncoderType::Render) {
+    const auto &r0 = reinterpret_cast<const RenderEncoderData &>(former);
+    FenceSet fence_wait_r0 = r0.fence_wait.unionOf(r0.fence_wait_vertex);
+    FenceSet fence_update_r0 = r0.fence_update_vertex.unionOf(r0.fence_update);
+    if (latter.type == EncoderType::Render) {
+      const auto &r1 = reinterpret_cast<const RenderEncoderData &>(latter);
+      FenceSet fence_wait_r1 = r1.fence_wait.unionOf(r1.fence_wait_vertex);
+      FenceSet fence_update_r1 = r1.fence_update_vertex.unionOf(r1.fence_update);
       return fence_update_r0.intersectedWith(fence_wait_r1) || fence_update_r1.intersectedWith(fence_wait_r0);
     }
-    return fence_update_r0.intersectedWith(latter->fence_wait) || latter->fence_update.intersectedWith(fence_wait_r0);
+    return fence_update_r0.intersectedWith(latter.fence_wait) || latter.fence_update.intersectedWith(fence_wait_r0);
   }
-  if (latter->type == EncoderType::Render) {
-    auto r1 = reinterpret_cast<RenderEncoderData *>(latter);
-    FenceSet fence_wait = r1->fence_wait.unionOf(r1->fence_wait_vertex);
-    FenceSet fence_update = r1->fence_update_vertex.unionOf(r1->fence_update);
-    return former->fence_update.intersectedWith(fence_wait) || fence_update.intersectedWith(former->fence_wait);
+  if (latter.type == EncoderType::Render) {
+    const auto &r1 = reinterpret_cast<const RenderEncoderData &>(latter);
+    FenceSet fence_wait = r1.fence_wait.unionOf(r1.fence_wait_vertex);
+    FenceSet fence_update = r1.fence_update_vertex.unionOf(r1.fence_update);
+    return former.fence_update.intersectedWith(fence_wait) || fence_update.intersectedWith(former.fence_wait);
   }
-  return former->fence_update.intersectedWith(latter->fence_wait) ||
-         latter->fence_update.intersectedWith(former->fence_wait);
+  return former.fence_update.intersectedWith(latter.fence_wait) ||
+         latter.fence_update.intersectedWith(former.fence_wait);
 }
 
 bool
-ArgumentEncodingContext::isEncoderSignatureMatched(RenderEncoderData *r0, RenderEncoderData *r1) {
+ArgumentEncodingContext::isEncoderSignatureMatched(const RenderEncoderData &r0, const RenderEncoderData &r1) {
   // FIXME: it can be different?
-  if (r0->render_target_count != r1->render_target_count)
+  if (r0.render_target_count != r1.render_target_count)
     return false;
-  if (r0->dsv_planar_flags != r1->dsv_planar_flags)
+  if (r0.dsv_planar_flags != r1.dsv_planar_flags)
     return false;
-  if (r0->dsv_readonly_flags != r1->dsv_readonly_flags)
+  if (r0.dsv_readonly_flags != r1.dsv_readonly_flags)
     return false;
-  if (r0->render_target_array_length != r1->render_target_array_length)
+  if (r0.render_target_array_length != r1.render_target_array_length)
     return false;
   /**
   In case two encoder has different argument buffer
   It can be further optimized by inserting extra setBuffer() calls
   but let's just simplify it, as it's a rather rare case.
   */
-  if (r0->allocated_argbuf != r1->allocated_argbuf)
+  if (r0.allocated_argbuf != r1.allocated_argbuf)
     return false;
-  if (r0->dsv_planar_flags & 1) {
-    if (r0->depth.attachment != r1->depth.attachment)
+  if (r0.dsv_planar_flags & 1) {
+    if (r0.depth.attachment != r1.depth.attachment)
       return false;
-    if (r0->dsv_readonly_flags & 1) {
-      if (r1->depth.load_action == WMTLoadActionClear)
+    if (r0.dsv_readonly_flags & 1) {
+      if (r1.depth.load_action == WMTLoadActionClear)
         return false;
     } else {
-      if (r0->depth.store_action != WMTStoreActionStore)
+      if (r0.depth.store_action != WMTStoreActionStore)
         return false;
-      if (r1->depth.load_action != WMTLoadActionLoad)
+      if (r1.depth.load_action != WMTLoadActionLoad)
         return false;
     }
   }
-  if (r0->dsv_planar_flags & 2) {
-    if (r0->stencil.attachment != r1->stencil.attachment)
+  if (r0.dsv_planar_flags & 2) {
+    if (r0.stencil.attachment != r1.stencil.attachment)
       return false;
-    if (r0->dsv_readonly_flags & 2) {
-      if (r1->stencil.load_action == WMTLoadActionClear)
+    if (r0.dsv_readonly_flags & 2) {
+      if (r1.stencil.load_action == WMTLoadActionClear)
         return false;
     } else {
-      if (r0->stencil.store_action != WMTStoreActionStore)
+      if (r0.stencil.store_action != WMTStoreActionStore)
         return false;
-      if (r1->stencil.load_action != WMTLoadActionLoad)
+      if (r1.stencil.load_action != WMTLoadActionLoad)
         return false;
     }
   }
-  for (unsigned i = 0; i < r0->render_target_count; i++) {
-    auto &a0 = r0->colors[i];
-    auto &a1 = r1->colors[i];
+  for (unsigned i = 0; i < r0.render_target_count; i++) {
+    auto &a0 = r0.colors[i];
+    auto &a1 = r1.colors[i];
     if (a0.attachment != a1.attachment)
       return false;
     if (a0.depth_plane != a1.depth_plane)
@@ -2057,12 +2057,12 @@ ArgumentEncodingContext::isEncoderSignatureMatched(RenderEncoderData *r0, Render
 }
 
 RenderEncoderColorAttachmentData *
-ArgumentEncodingContext::isClearColorSignatureMatched(ClearEncoderData *clear, RenderEncoderData *render) {
-  for (unsigned i = 0; i < render->render_target_count; i++) {
-    auto &attachment = render->colors[i];
-    if (attachment.depth_plane == clear->depth_plane &&
-        sameTextureSubresource(attachment.attachment, clear->attachment) &&
-        clearColorCompatible(clear->format, render->tile_barrier_pso_key.color_formats[i], clear->color)) {
+ArgumentEncodingContext::isClearColorSignatureMatched(const ClearEncoderData &clear, RenderEncoderData &render) {
+  for (unsigned i = 0; i < render.render_target_count; i++) {
+    auto &attachment = render.colors[i];
+    if (attachment.depth_plane == clear.depth_plane &&
+        sameTextureSubresource(attachment.attachment, clear.attachment) &&
+        clearColorCompatible(clear.format, render.tile_barrier_pso_key.color_formats[i], clear.color)) {
       return &attachment;
     }
   }
@@ -2070,42 +2070,42 @@ ArgumentEncodingContext::isClearColorSignatureMatched(ClearEncoderData *clear, R
 }
 
 RenderEncoderDepthAttachmentData *
-ArgumentEncodingContext::isClearDepthSignatureMatched(ClearEncoderData *clear, RenderEncoderData *render) {
-  if ((clear->clear_dsv & 1) == 0)
+ArgumentEncodingContext::isClearDepthSignatureMatched(const ClearEncoderData &clear, RenderEncoderData &render) {
+  if ((clear.clear_dsv & 1) == 0)
     return nullptr;
-  if (!sameTextureSubresource(render->depth.attachment, clear->attachment))
+  if (!sameTextureSubresource(render.depth.attachment, clear.attachment))
     return nullptr;
-  return &render->depth;
+  return &render.depth;
 }
 
 RenderEncoderStencilAttachmentData *
-ArgumentEncodingContext::isClearStencilSignatureMatched(ClearEncoderData *clear, RenderEncoderData *render) {
-  if ((clear->clear_dsv & 2) == 0)
+ArgumentEncodingContext::isClearStencilSignatureMatched(const ClearEncoderData &clear, RenderEncoderData &render) {
+  if ((clear.clear_dsv & 2) == 0)
     return nullptr;
-  if (!sameTextureSubresource(render->stencil.attachment, clear->attachment))
+  if (!sameTextureSubresource(render.stencil.attachment, clear.attachment))
     return nullptr;
-  return &render->stencil;
+  return &render.stencil;
 }
 
 ArgumentEncodingContext::ResolveSignatureMatchResult
-ArgumentEncodingContext::isResolveSignatureMatched(RenderEncoderData *render, ResolveEncoderData *resolve) {
+ArgumentEncodingContext::isResolveSignatureMatched(RenderEncoderData &render, const ResolveEncoderData &resolve) {
   ResolveSignatureMatchResult ret{};
-  for (unsigned i = 0; i < render->render_target_count; i++) {
-    auto &color = render->colors[i];
+  for (unsigned i = 0; i < render.render_target_count; i++) {
+    auto &color = render.colors[i];
     if (!color.attachment)
       continue;
     if (color.store_action != WMTStoreActionStore)
       continue;
     if (color.resolve_attachment)
       continue;
-    if (color.attachment->allocation != resolve->src->allocation)
+    if (color.attachment->allocation != resolve.src->allocation)
       continue;
     // the view the resolve reads, and no other of the texture: the resolve's format says how the samples are
     // averaged (an sRGB view's samples resolved as UNORM are averaged as stored), which the pass's own view would do
     // in its format
-    if (color.attachment->key == resolve->src->key) {
+    if (color.attachment->key == resolve.src->key) {
       ret.src = &color;
-      ret.dst = resolve->dst;
+      ret.dst = resolve.dst;
       break;
     };
   }

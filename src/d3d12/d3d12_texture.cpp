@@ -611,7 +611,7 @@ public:
     // committed private textures without simultaneous access omit WMTTextureUsagePixelFormatView on the main texture
     // to keep Apple GPU lossless compression, allocating a PixelFormatView cast_twin lazily on first cross-family view
     const bool private_committed =
-        !pHeap && !Reserved && !pTexture && !IsCpuVisibleHeap(&heap_props_) && !(HeapFlags & D3D12_HEAP_FLAG_SHARED) &&
+        !pHeap && !Reserved && !pTexture && !IsCpuVisibleHeap(heap_props_) && !(HeapFlags & D3D12_HEAP_FLAG_SHARED) &&
         !(desc_.Flags & D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS);
     bool deferred_format_view = false;
     HRESULT hr = PopulateWMTTextureInfo(device_, texture_info, desc_, ~0u, castable_,
@@ -670,7 +670,7 @@ public:
           !(texture_info.usage & (WMTTextureUsagePixelFormatView | WMTTextureUsageShaderWrite)) &&
           !memory::Lossy(device_->GetMTLDevice(), private_info) &&
           !device_->GetMTLDevice().supportsFamily(WMTGPUFamilyApple9);
-      if ((!pHeap && !pTexture && !IsCpuVisibleHeap(pHeapProps) && !zeroed_compressed_private) ||
+      if ((!pHeap && !pTexture && !IsCpuVisibleHeap(*pHeapProps) && !zeroed_compressed_private) ||
           (pHeap && pHeap->private_storage))
         flags.set(TextureAllocationFlag::CpuInvisible);
       if (shared)
@@ -811,7 +811,7 @@ public:
     }
     if (uncompressed.empty() && families.empty())
       return S_OK;
-    if (reserved_ || pTexture || desc_.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D || IsCpuVisibleHeap(&heap_props_) ||
+    if (reserved_ || pTexture || desc_.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D || IsCpuVisibleHeap(heap_props_) ||
         (heap_ && !heap_->private_storage) ||
         (writes && (desc_.Flags & D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS))) {
       ERR("D3D12Texture: no twins for casts of a compressed texture that is reserved, not 2D, the CPU's or "
@@ -1120,8 +1120,8 @@ public:
   }
 
   HRESULT STDMETHODCALLTYPE
-  Map(UINT Subresource, const D3D12_RANGE *pReadRange, void **ppData) {
-    if (!IsCpuVisibleHeap(&heap_props_) || (desc_.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL) ||
+  Map(UINT Subresource, const D3D12_RANGE *pReadRange, void **ppData) override {
+    if (!IsCpuVisibleHeap(heap_props_) || (desc_.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL) ||
         desc_.SampleDesc.Count != 1)
       return FAIL(E_INVALIDARG);
     UINT subresource_count = desc_.MipLevels;
@@ -1141,23 +1141,23 @@ public:
     return S_OK;
   };
 
-  void STDMETHODCALLTYPE Unmap(UINT Subresource, const D3D12_RANGE *pWrittenRange) {};
+  void STDMETHODCALLTYPE Unmap(UINT Subresource, const D3D12_RANGE *pWrittenRange) override {};
 
   D3D12_RESOURCE_DESC *STDMETHODCALLTYPE
-  GetDesc(D3D12_RESOURCE_DESC *__ret) {
+  GetDesc(D3D12_RESOURCE_DESC *__ret) override {
     *__ret = feedback ? WithoutMipRegion(*feedback) : desc_;
     return __ret;
   };
 
   D3D12_GPU_VIRTUAL_ADDRESS STDMETHODCALLTYPE
-  GetGPUVirtualAddress() {
+  GetGPUVirtualAddress() override {
     return 0;
   };
 
   HRESULT STDMETHODCALLTYPE
   WriteToSubresource(
       UINT DstSubresource, const D3D12_BOX *pDstBox, const void *pSrcData, UINT SrcRowPitch, UINT SrcSlicePitch
-  ) {
+  ) override {
     if (desc_.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE3D)
       SrcSlicePitch = 0;
     if ((desc_.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL) || desc_.SampleDesc.Count != 1 ||
@@ -1170,7 +1170,7 @@ public:
         !std::has_single_bit(Format.BytesPerTexel))
       return FAIL(E_INVALIDARG);
     if (Plane >= Format.PlanarCount || (Plane && !(Format.Flag & MTL_DXGI_FORMAT_VIDEO_PLANAR)) ||
-        !IsCpuVisibleHeap(&heap_props_))
+        !IsCpuVisibleHeap(heap_props_))
       return FAIL(E_INVALIDARG);
     auto storage = texture->plane(Plane);
     D3D12_BOX full_box = GetResourceExtent(desc_, Level);
@@ -1253,7 +1253,7 @@ public:
   HRESULT STDMETHODCALLTYPE
   ReadFromSubresource(
       void *pDstData, UINT DstRowPitch, UINT DstSlicePitch, UINT SrcSubresource, const D3D12_BOX *pSrcBox
-  ) {
+  ) override {
     if (desc_.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE3D)
       DstSlicePitch = 0;
     if ((desc_.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL) || desc_.SampleDesc.Count != 1 ||
@@ -1266,7 +1266,7 @@ public:
         !std::has_single_bit(Format.BytesPerTexel))
       return FAIL(E_INVALIDARG);
     if (Plane >= Format.PlanarCount || (Plane && !(Format.Flag & MTL_DXGI_FORMAT_VIDEO_PLANAR)) ||
-        !IsCpuVisibleHeap(&heap_props_))
+        !IsCpuVisibleHeap(heap_props_))
       return FAIL(E_INVALIDARG);
     auto storage = texture->plane(Plane);
     D3D12_BOX full_box = GetResourceExtent(desc_, Level);
@@ -1301,7 +1301,7 @@ public:
   };
 
   HRESULT STDMETHODCALLTYPE
-  GetHeapProperties(D3D12_HEAP_PROPERTIES *pHeapProps, D3D12_HEAP_FLAGS *pFlags) {
+  GetHeapProperties(D3D12_HEAP_PROPERTIES *pHeapProps, D3D12_HEAP_FLAGS *pFlags) override {
     if (reserved_)
       return FAIL(E_INVALIDARG);
     if (pHeapProps)
@@ -1337,7 +1337,7 @@ public:
   }
 
   HRESULT STDMETHODCALLTYPE
-  CreateShaderResourceView(const D3D12_SHADER_RESOURCE_VIEW_DESC *pDesc, D3D12_CPU_DESCRIPTOR_HANDLE Descriptor) {
+  CreateShaderResourceView(const D3D12_SHADER_RESOURCE_VIEW_DESC *pDesc, D3D12_CPU_DESCRIPTOR_HANDLE Descriptor) override {
     HRESULT hr;
     D3D12_SHADER_RESOURCE_VIEW_DESC ViewDesc;
     if (!pDesc) {
@@ -1572,7 +1572,7 @@ public:
   HRESULT STDMETHODCALLTYPE
   CreateUnorderedAccessView(
       ID3D12Resource *pCounter, const D3D12_UNORDERED_ACCESS_VIEW_DESC *pDesc, D3D12_CPU_DESCRIPTOR_HANDLE Descriptor
-  ) {
+  ) override {
     HRESULT hr;
     D3D12_UNORDERED_ACCESS_VIEW_DESC ViewDesc;
     if (!pDesc) {
@@ -1713,7 +1713,7 @@ public:
   };
 
   HRESULT STDMETHODCALLTYPE
-  CreateRenderTargetView(const D3D12_RENDER_TARGET_VIEW_DESC *pDesc, D3D12_CPU_DESCRIPTOR_HANDLE Descriptor) {
+  CreateRenderTargetView(const D3D12_RENDER_TARGET_VIEW_DESC *pDesc, D3D12_CPU_DESCRIPTOR_HANDLE Descriptor) override {
     HRESULT hr;
     D3D12_RENDER_TARGET_VIEW_DESC ViewDesc;
     if (!pDesc) {
@@ -1879,7 +1879,7 @@ public:
   };
 
   HRESULT STDMETHODCALLTYPE
-  CreateDepthStencilView(const D3D12_DEPTH_STENCIL_VIEW_DESC *pDesc, D3D12_CPU_DESCRIPTOR_HANDLE Descriptor) {
+  CreateDepthStencilView(const D3D12_DEPTH_STENCIL_VIEW_DESC *pDesc, D3D12_CPU_DESCRIPTOR_HANDLE Descriptor) override {
     if (texture->chroma)
       return FAIL(E_INVALIDARG);
     HRESULT hr;
@@ -2008,7 +2008,7 @@ public:
   void STDMETHODCALLTYPE GetResourceTiling(
       UINT *TotalTileCount, D3D12_PACKED_MIP_INFO *PackedMipInfo, D3D12_TILE_SHAPE *StandardTileShape,
       UINT *SubresourceTilingCount, UINT FirstSubresourceTiling, D3D12_SUBRESOURCE_TILING *SubresourceTilings
-  ) {
+  ) override {
     if (!reserved_)
       return NoTiling(TotalTileCount, PackedMipInfo, StandardTileShape, SubresourceTilingCount);
     UINT mips = desc_.MipLevels, slices = desc_.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D ? 1 : desc_.DepthOrArraySize;

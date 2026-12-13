@@ -119,7 +119,7 @@ public:
 
   // the frames shown (IDXGISwapChain::GetFrameStatistics), counting refreshes at `refresh_rate` since the presenter
   // was made
-  HRESULT frameStatistics(DXGI_FRAME_STATISTICS *stats, double refresh_rate);
+  HRESULT frameStatistics(DXGI_FRAME_STATISTICS &stats, double refresh_rate);
 
 private:
   void buildRenderPipelineState(bool is_pq, bool with_hdr_metadata, bool is_ms, bool gamma_enable);

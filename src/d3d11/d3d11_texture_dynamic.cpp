@@ -165,7 +165,7 @@ HRESULT CreateDynamicTexture(MTLD3D11Device *pDevice,
       for (auto sub : EnumerateSubresources(finalDesc)) {
         auto &data = pInitialData[sub.SubresourceId];
         pDevice->GetMullionDevice().queue().initializer.initWithData(
-            texture->chroma.ptr(), texture->chroma->current(), sub.ArraySlice, sub.MipLevel,
+            *texture->chroma, *texture->chroma->current(), sub.ArraySlice, sub.MipLevel,
             ptr_add(data.pSysMem, std::uintptr_t(data.SysMemPitch) * texture->height()), data.SysMemPitch, 0, 0
         );
       }
@@ -176,7 +176,7 @@ HRESULT CreateDynamicTexture(MTLD3D11Device *pDevice,
       for (auto sub : EnumerateSubresources(finalDesc)) {
         auto &data = pInitialData[sub.SubresourceId];
         pDevice->GetMullionDevice().queue().initializer.initWithData(
-            texture.ptr(), default_allocation.ptr(), sub.ArraySlice, sub.MipLevel, data.pSysMem,
+            *texture, *default_allocation, sub.ArraySlice, sub.MipLevel, data.pSysMem,
             data.SysMemPitch, data.SysMemSlicePitch, format.Flag
         );
       }

@@ -70,33 +70,33 @@ struct RawRootDescriptorTable {
 
 template <typename TO, typename FROM>
 void
-SetFlag(TO *A, const FROM *B) {}
+SetFlag(TO &A, const FROM &B) {}
 
 template <>
 inline void
-SetFlag(D3D12_ROOT_DESCRIPTOR1 *A, const D3D12_ROOT_DESCRIPTOR *B) {
-  A->Flags = D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE;
+SetFlag(D3D12_ROOT_DESCRIPTOR1 &A, const D3D12_ROOT_DESCRIPTOR &B) {
+  A.Flags = D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE;
 };
 
 template <>
 inline void
-SetFlag(D3D12_ROOT_DESCRIPTOR1 *A, const D3D12_ROOT_DESCRIPTOR1 *B) {
-  A->Flags = B->Flags;
+SetFlag(D3D12_ROOT_DESCRIPTOR1 &A, const D3D12_ROOT_DESCRIPTOR1 &B) {
+  A.Flags = B.Flags;
 };
 
 template <>
 inline void
-SetFlag(D3D12_DESCRIPTOR_RANGE1 *A, const D3D12_DESCRIPTOR_RANGE *B) {
-  if (B->RangeType != D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER)
-    A->Flags = D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE | D3D12_DESCRIPTOR_RANGE_FLAG_DATA_VOLATILE;
+SetFlag(D3D12_DESCRIPTOR_RANGE1 &A, const D3D12_DESCRIPTOR_RANGE &B) {
+  if (B.RangeType != D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER)
+    A.Flags = D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE | D3D12_DESCRIPTOR_RANGE_FLAG_DATA_VOLATILE;
   else
-    A->Flags = D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE;
+    A.Flags = D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE;
 };
 
 template <>
 inline void
-SetFlag(D3D12_DESCRIPTOR_RANGE1 *A, const D3D12_DESCRIPTOR_RANGE1 *B) {
-  A->Flags = B->Flags;
+SetFlag(D3D12_DESCRIPTOR_RANGE1 &A, const D3D12_DESCRIPTOR_RANGE1 &B) {
+  A.Flags = B.Flags;
 };
 
 class RootSignatureDeserializer {
@@ -244,7 +244,7 @@ public:
           RangeTo.BaseShaderRegister = RangeFrom.BaseShaderRegister;
           RangeTo.RegisterSpace = RangeFrom.RegisterSpace;
           RangeTo.RangeType = RangeFrom.RangeType;
-          SetFlag(&RangeTo, &RangeFrom);
+          SetFlag(RangeTo, RangeFrom);
         }
 
         break;
@@ -255,7 +255,7 @@ public:
       case D3D12_ROOT_PARAMETER_TYPE_CBV:
       case D3D12_ROOT_PARAMETER_TYPE_SRV:
       case D3D12_ROOT_PARAMETER_TYPE_UAV:
-        SetFlag(&ParameterTo.Descriptor, &ParameterFrom.Descriptor);
+        SetFlag(ParameterTo.Descriptor, ParameterFrom.Descriptor);
         ParameterTo.Descriptor.RegisterSpace = ParameterFrom.Descriptor.RegisterSpace;
         ParameterTo.Descriptor.ShaderRegister = ParameterFrom.Descriptor.ShaderRegister;
         break;

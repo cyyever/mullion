@@ -311,14 +311,14 @@ ValidateResourceStates(
 }
 
 bool
-IsCpuVisibleHeap(const D3D12_HEAP_PROPERTIES *pHeapProps) {
-  switch (uint32_t(pHeapProps->Type)) {
+IsCpuVisibleHeap(const D3D12_HEAP_PROPERTIES &HeapProps) {
+  switch (uint32_t(HeapProps.Type)) {
   case D3D12_HEAP_TYPE_UPLOAD:
   case D3D12_HEAP_TYPE_READBACK:
   case sdk::D3D12_HEAP_TYPE_GPU_UPLOAD:
     return true;
   case D3D12_HEAP_TYPE_CUSTOM:
-    return pHeapProps->CPUPageProperty != D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE;
+    return HeapProps.CPUPageProperty != D3D12_CPU_PAGE_PROPERTY_NOT_AVAILABLE;
   default:
     return false;
   }
@@ -382,7 +382,7 @@ MTLD3D12Device::ValidateResourceDescs(
         return FAIL(E_INVALIDARG);
       if (pDesc->MipLevels != 1 || pDesc->DepthOrArraySize != 1)
         return FAIL(E_INVALIDARG);
-      if (IsCpuVisibleHeap(pHeapProps))
+      if (IsCpuVisibleHeap(*pHeapProps))
         return FAIL(E_INVALIDARG);
     } else {
       return FAIL(E_INVALIDARG);
@@ -397,10 +397,8 @@ MTLD3D12Device::ValidateResourceDescs(
 }
 
 HRESULT
-ValidateHeapProperties(const D3D12_HEAP_PROPERTIES *pHeapProps, D3D12_HEAP_FLAGS Flags) {
-  if (!pHeapProps)
-    return FAIL(E_INVALIDARG);
-  switch (uint32_t(pHeapProps->Type)) {
+ValidateHeapProperties(const D3D12_HEAP_PROPERTIES &HeapProps, D3D12_HEAP_FLAGS Flags) {
+  switch (uint32_t(HeapProps.Type)) {
   case D3D12_HEAP_TYPE_DEFAULT:
   case D3D12_HEAP_TYPE_READBACK: {
     if (Flags & D3D12_HEAP_FLAG_ALLOW_WRITE_WATCH)
@@ -409,16 +407,16 @@ ValidateHeapProperties(const D3D12_HEAP_PROPERTIES *pHeapProps, D3D12_HEAP_FLAGS
   }
   case D3D12_HEAP_TYPE_UPLOAD:
   case sdk::D3D12_HEAP_TYPE_GPU_UPLOAD: {
-    if (pHeapProps->CPUPageProperty != D3D12_CPU_PAGE_PROPERTY_UNKNOWN)
+    if (HeapProps.CPUPageProperty != D3D12_CPU_PAGE_PROPERTY_UNKNOWN)
       return FAIL(E_INVALIDARG);
-    if (pHeapProps->MemoryPoolPreference != D3D12_MEMORY_POOL_UNKNOWN)
+    if (HeapProps.MemoryPoolPreference != D3D12_MEMORY_POOL_UNKNOWN)
       return FAIL(E_INVALIDARG);
     break;
   }
   case D3D12_HEAP_TYPE_CUSTOM: {
-    if (pHeapProps->CPUPageProperty == D3D12_CPU_PAGE_PROPERTY_UNKNOWN)
+    if (HeapProps.CPUPageProperty == D3D12_CPU_PAGE_PROPERTY_UNKNOWN)
       return FAIL(E_INVALIDARG);
-    if (pHeapProps->MemoryPoolPreference == D3D12_MEMORY_POOL_UNKNOWN)
+    if (HeapProps.MemoryPoolPreference == D3D12_MEMORY_POOL_UNKNOWN)
       return FAIL(E_INVALIDARG);
     break;
   }
@@ -427,11 +425,11 @@ ValidateHeapProperties(const D3D12_HEAP_PROPERTIES *pHeapProps, D3D12_HEAP_FLAGS
   }
 
   // a UMA adapter has no pool L1
-  if (pHeapProps->MemoryPoolPreference == D3D12_MEMORY_POOL_L1)
+  if (HeapProps.MemoryPoolPreference == D3D12_MEMORY_POOL_L1)
     return FAIL(E_INVALIDARG);
-  bool gpu_upload = pHeapProps->Type == sdk::D3D12_HEAP_TYPE_GPU_UPLOAD;
+  bool gpu_upload = HeapProps.Type == sdk::D3D12_HEAP_TYPE_GPU_UPLOAD;
 
-  if ((Flags & D3D12_HEAP_FLAG_SHARED_CROSS_ADAPTER) && IsCpuVisibleHeap(pHeapProps))
+  if ((Flags & D3D12_HEAP_FLAG_SHARED_CROSS_ADAPTER) && IsCpuVisibleHeap(HeapProps))
     return FAIL(E_INVALIDARG);
   // D3D12 GPU Upload Heaps, Restrictions
   if (gpu_upload && (Flags & (D3D12_HEAP_FLAG_SHARED | D3D12_HEAP_FLAG_ALLOW_DISPLAY)))

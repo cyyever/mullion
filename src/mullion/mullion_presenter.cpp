@@ -319,7 +319,7 @@ Presenter::drawToWindow(double after) {
 }
 
 HRESULT
-Presenter::frameStatistics(DXGI_FRAME_STATISTICS *stats, double refresh_rate) {
+Presenter::frameStatistics(DXGI_FRAME_STATISTICS &stats, double refresh_rate) {
   LARGE_INTEGER before, after, frequency;
   QueryPerformanceCounter(&before);
   auto shown = statistics_.get();
@@ -331,7 +331,7 @@ Presenter::frameStatistics(DXGI_FRAME_STATISTICS *stats, double refresh_rate) {
   auto qpc = (before.QuadPart + after.QuadPart) / 2 - LONGLONG((shown.now - shown.shown_time) * frequency.QuadPart);
   // the scheduler's last sample is the refresh the frame was shown at
   UINT refresh = UINT(std::llround((shown.shown_time - shown.since) * refresh_rate));
-  *stats = {.PresentCount=UINT(shown.shown), .PresentRefreshCount=refresh, .SyncRefreshCount=refresh, .SyncQPCTime={.QuadPart = qpc}, .SyncGPUTime={}};
+  stats = {.PresentCount=UINT(shown.shown), .PresentRefreshCount=refresh, .SyncRefreshCount=refresh, .SyncQPCTime={.QuadPart = qpc}, .SyncGPUTime={}};
   return S_OK;
 }
 

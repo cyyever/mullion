@@ -84,7 +84,7 @@ public:
     // render targets and depth buffers placed in a heap that holds no buffers and that the CPU never reaches are
     // private, as committed ones are: Metal keeps a private texture compressed from the start (MTLD3D12Texture)
     private_storage = (pDesc->Flags & D3D12_HEAP_FLAG_DENY_BUFFERS) && !(pDesc->Flags & D3D12_HEAP_FLAG_SHARED) &&
-                      !IsCpuVisibleHeap(&desc_.Properties);
+                      !IsCpuVisibleHeap(desc_.Properties);
     if (private_storage)
       info.options = WMTResourceStorageModePrivate;
     info.size = size_aligned;
@@ -142,7 +142,7 @@ public:
   }
 
   D3D12_HEAP_DESC *STDMETHODCALLTYPE
-  GetDesc(D3D12_HEAP_DESC *__ret) {
+  GetDesc(D3D12_HEAP_DESC *__ret) override {
     *__ret = desc_;
     return __ret;
   };

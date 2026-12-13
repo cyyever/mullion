@@ -711,12 +711,12 @@ public:
   template <PipelineKind kind> void encodeVertexBuffers(uint32_t ia_slot_mask, uint64_t argument_buffer_offset);
   template <PipelineStage stage, PipelineKind kind>
   void encodeConstantBuffers(
-      const MTL_SHADER_REFLECTION *reflection, const MTL_SM50_SHADER_ARGUMENT *constant_buffers,
+      const MTL_SHADER_REFLECTION &reflection, const MTL_SM50_SHADER_ARGUMENT *constant_buffers,
       uint64_t argument_buffer_offset
   );
   template <PipelineStage stage, PipelineKind kind>
   void encodeShaderResources(
-      const MTL_SHADER_REFLECTION *reflection, const MTL_SM50_SHADER_ARGUMENT *arguments,
+      const MTL_SHADER_REFLECTION &reflection, const MTL_SM50_SHADER_ARGUMENT *arguments,
       uint64_t argument_buffer_offset
   );
   // the targets' offset in the encoder's `so_targets`, and their GPU address
@@ -931,7 +931,7 @@ public:
   // DiscardResource or DiscardView of a whole texture (D3D11): the render pass that drew it last, with no encoder
   // after it, stores none of it (a 4x target resolved there resolves without its samples), and the next pass loads none
   // of it while no encoder came between (discarded)
-  void discardTexture(Texture *texture);
+  void discardTexture(Texture &texture);
   bool discarded(const TextureAllocation *allocation) const {
     return !discarded_.empty() && discard_last_ == encoder_last &&
            std::find(discarded_.begin(), discarded_.end(), allocation) != discarded_.end();
@@ -1094,19 +1094,19 @@ public:
   TileBarrierContext tile_barrier_cmd;
 
 private:
-  MULLION_ENCODER_LIST_OP checkEncoderRelation(EncoderData* former, EncoderData* latter);
-  bool hasDataDependency(EncoderData* from, EncoderData* to);
-  bool isEncoderSignatureMatched(RenderEncoderData* former, RenderEncoderData* latter);
-  RenderEncoderColorAttachmentData *isClearColorSignatureMatched(ClearEncoderData* former, RenderEncoderData* latter);
-  RenderEncoderDepthAttachmentData *isClearDepthSignatureMatched(ClearEncoderData* former, RenderEncoderData* latter);
-  RenderEncoderStencilAttachmentData *isClearStencilSignatureMatched(ClearEncoderData* former, RenderEncoderData* latter);
+  MULLION_ENCODER_LIST_OP checkEncoderRelation(EncoderData &former, EncoderData &latter);
+  bool hasDataDependency(const EncoderData &from, const EncoderData &to);
+  bool isEncoderSignatureMatched(const RenderEncoderData &former, const RenderEncoderData &latter);
+  RenderEncoderColorAttachmentData *isClearColorSignatureMatched(const ClearEncoderData &former, RenderEncoderData &latter);
+  RenderEncoderDepthAttachmentData *isClearDepthSignatureMatched(const ClearEncoderData &former, RenderEncoderData &latter);
+  RenderEncoderStencilAttachmentData *isClearStencilSignatureMatched(const ClearEncoderData &former, RenderEncoderData &latter);
 
   class ResolveSignatureMatchResult {
   public:
     RenderEncoderColorAttachmentData *src{};
     TextureViewRef dst{};
   };
-  ResolveSignatureMatchResult isResolveSignatureMatched(RenderEncoderData *former, ResolveEncoderData *latter);
+  ResolveSignatureMatchResult isResolveSignatureMatched(RenderEncoderData &former, const ResolveEncoderData &latter);
 
   std::array<VertexBufferBinding, kVertexBufferSlots> vbuf_;
   Rc<Buffer> ibuf_;

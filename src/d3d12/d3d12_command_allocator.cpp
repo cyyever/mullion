@@ -1227,9 +1227,9 @@ MTLD3D12CommandAllocatorImpl::NextStatisticsSlot() {
 // a pass's draws' statistics counters start at zero when it runs, whether the list is run once or again: the kernels
 // are in the commands, ahead of the pass, and one barrier shows the zeros to the pass
 void
-MTLD3D12CommandAllocatorImpl::FinishStatistics(RenderEncoderData *Render) {
+MTLD3D12CommandAllocatorImpl::FinishStatistics(RenderEncoderData &Render) {
   auto pipeline = device_->GetLib().ComputePipeline("zero_pipeline_statistics");
-  for (auto block = std::exchange(Render->statistics, nullptr); block; block = block->next) {
+  for (auto block = std::exchange(Render.statistics, nullptr); block; block = block->next) {
     auto &set = EncodeBeforeRender<wmtcmd_compute_setpso>();
     set.type = WMTComputeCommandSetPSO;
     set.pso = pipeline;
@@ -1243,7 +1243,7 @@ MTLD3D12CommandAllocatorImpl::FinishStatistics(RenderEncoderData *Render) {
     zero.type = WMTComputeCommandDispatchThreads;
     zero.size = {.width=block->used, .height=1, .depth=1};
   }
-  Render->statistics_last = nullptr;
+  Render.statistics_last = nullptr;
   auto &barrier = EncodeBeforeRender<wmtcmd_compute_memory_barrier>();
   barrier.type = WMTComputeCommandMemoryBarrier;
   barrier.scope = WMTBarrierScopeBuffers;

@@ -43,19 +43,19 @@ MTLD3D12QueryHeap::StatisticsAt(UINT index) {
   const UINT capacity = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT / result_size;
   const UINT first = index - index % capacity;
   const UINT count = std::min(capacity, desc.Count - first);
-  std::lock_guard lock(statistics->mutex);
+  std::scoped_lock lock(statistics->mutex);
   try {
     auto &page = statistics->pages[first];
     if (!page.buffer) {
       auto storage = flags & D3D12_QUERY_HEAP_FLAG_CPU_RESOLVE ? WMTResourceStorageModeShared
                                                               : WMTResourceStorageModePrivate;
-      WMTBufferInfo info{uint64_t(count) * result_size, storage};
+      WMTBufferInfo info{.length=uint64_t(count) * result_size, .options=storage};
       page.buffer = statistics->metal.newBuffer(info);
       if (!page.buffer)
         return {};
       page.memory = info.memory.get();
     }
-    return {page.buffer, page.memory, first, count};
+    return {.buffer=page.buffer, .memory=page.memory, .first=first, .count=count};
   } catch (const std::bad_alloc &) {
     return {};
   }

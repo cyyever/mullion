@@ -186,7 +186,7 @@ public:
     if (pInitialData) {
       allocation->updateContents(0, pInitialData->pSysMem, pDesc->ByteWidth);
     } else if (flags.test(BufferAllocationFlag::GpuPrivate)) {
-      initializer.initWithZero(allocation.ptr(), 0, buffer_->length());
+      initializer.initWithZero(*allocation, 0, buffer_->length());
     }
     auto _ = buffer_->rename(std::move(allocation));
     D3D11_ASSERT(_.ptr() == nullptr);

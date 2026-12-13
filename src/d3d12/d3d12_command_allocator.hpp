@@ -348,7 +348,7 @@ public:
   };
   StatisticsSlot NextStatisticsSlot();
   // zeroes the pass's statistics counters, one kernel for each block, before the pass
-  void FinishStatistics(RenderEncoderData *Render);
+  void FinishStatistics(RenderEncoderData &Render);
   void Discard(EncoderData *Root);
   // what the lists recorded and what their passes use, taken out of the allocator for the queues to keep while
   // lists they were given are still to complete (Reset)
@@ -376,7 +376,7 @@ public:
     if (encoder_current->type == EncoderType::Render) {
       auto render = static_cast<RenderEncoderData *>(encoder_current);
       if (render->statistics)
-        FinishStatistics(render);
+        FinishStatistics(*render);
       render->previous = encoder_last;
     }
     encoder_last->next = encoder_current;
@@ -413,13 +413,13 @@ public:
   }
 
   HRESULT
-  EndRecord(size_t *pEncoderCount) {
+  EndRecord(size_t &EncoderCount) {
     if (!encoder_last)
       return FAIL(E_FAIL);
     if (encoder_current)
       InvalidateCurrentPass();
     encoder_last = nullptr;
-    *pEncoderCount = encoder_count_;
+    EncoderCount = encoder_count_;
     encoder_count_ = 0;
     return exhausted_ ? FAIL(E_OUTOFMEMORY) : S_OK;
   }

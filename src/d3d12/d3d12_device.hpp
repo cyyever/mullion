@@ -1115,11 +1115,11 @@ public:
 
   virtual HRESULT UnregisterResidency(WMT::Allocation allocation) = 0;
 
-  virtual HRESULT RegisterResidencyAndVA(BufferAllocation *allocation) = 0;
+  virtual HRESULT RegisterResidencyAndVA(BufferAllocation &allocation) = 0;
 
-  virtual HRESULT UnregisterResidencyAndVA(BufferAllocation *allocation) = 0;
+  virtual HRESULT UnregisterResidencyAndVA(BufferAllocation &allocation) = 0;
   // the address alone, and what ends with it (the buffer's acceleration structures)
-  virtual void UnregisterVA(BufferAllocation *allocation) = 0;
+  virtual void UnregisterVA(BufferAllocation &allocation) = 0;
 
   // committed textures made with D3D12_HEAP_FLAG_CREATE_NOT_ZEROED and released lately, with their memory still
   // resident: a texture of the same description made so next takes one instead of new memory, which the kernel wires
@@ -1169,10 +1169,10 @@ public:
   LookupBufferByVA(D3D12_GPU_VIRTUAL_ADDRESS VA, uint64_t *pOffset, BufferAliases &keep, uint64_t *pEnd = nullptr) = 0;
 
   virtual void UpdateSparseBufferMappings(
-      BufferAllocation *buffer, const std::vector<WMTSparseBufferMapping> &ranges
+      BufferAllocation &buffer, const std::vector<WMTSparseBufferMapping> &ranges
   ) = 0;
   virtual void CopySparseBufferMappings(
-      BufferAllocation *src, BufferAllocation *dst, const std::vector<WMTSparseBufferMappingCopy> &ranges
+      BufferAllocation &src, BufferAllocation &dst, const std::vector<WMTSparseBufferMappingCopy> &ranges
   ) = 0;
   virtual std::vector<uint64_t> SparseBufferMappings() = 0;
   // cached Metal buffer holding the current SparseBufferMappings() snapshot; invalidated on mapping changes
@@ -1522,7 +1522,7 @@ HRESULT ValidateResourceStates(
     D3D12_RESOURCE_STATES State, const D3D12_HEAP_PROPERTIES *pHeapProps, const D3D12_RESOURCE_DESC *pDesc
 );
 
-HRESULT ValidateHeapProperties(const D3D12_HEAP_PROPERTIES *pHeapProps, D3D12_HEAP_FLAGS Flags);
+HRESULT ValidateHeapProperties(const D3D12_HEAP_PROPERTIES &HeapProps, D3D12_HEAP_FLAGS Flags);
 
 D3D12_BOX GetResourceExtent(const D3D12_RESOURCE_DESC &Desc, UINT MipSlice);
 
@@ -1540,7 +1540,7 @@ constexpr UINT D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_PRESERVE_LOCAL_SRV = 5;
 constexpr UINT D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_PRESERVE_LOCAL_UAV = 6;
 } // namespace sdk
 
-bool IsCpuVisibleHeap(const D3D12_HEAP_PROPERTIES *pHeapProps);
+bool IsCpuVisibleHeap(const D3D12_HEAP_PROPERTIES &HeapProps);
 
 // whether these bytes are a container (of a shader, a library or a root signature) that is what its hash says, or
 // has none while experimental shader models are on (D3D12EnableExperimentalFeatures). Direct3D checks that before

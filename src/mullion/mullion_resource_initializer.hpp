@@ -37,16 +37,16 @@ public:
   ResourceInitializer(WMT::Device device);
   ~ResourceInitializer();
 
-  uint64_t initWithZero(BufferAllocation *buffer, uint64_t offset, uint64_t length);
+  uint64_t initWithZero(BufferAllocation &buffer, uint64_t offset, uint64_t length);
 
   uint64_t initDepthStencilWithZero(
-      const Texture *texture, TextureAllocation *allocation, uint32_t slice, uint32_t level, uint32_t dsv_planar
+      const Texture &texture, TextureAllocation &allocation, uint32_t slice, uint32_t level, uint32_t dsv_planar
   );
   uint64_t
-  initRenderTargetWithZero(const Texture *texture, TextureAllocation *allocation, uint32_t slice, uint32_t level);
-  uint64_t initWithZero(const Texture *texture, TextureAllocation *allocation, uint32_t slice, uint32_t level);
+  initRenderTargetWithZero(const Texture &texture, TextureAllocation &allocation, uint32_t slice, uint32_t level);
+  uint64_t initWithZero(const Texture &texture, TextureAllocation &allocation, uint32_t slice, uint32_t level);
   uint64_t initWithData(
-      const Texture *texture, TextureAllocation *allocation, uint32_t slice, uint32_t level, const void *data,
+      const Texture &texture, TextureAllocation &allocation, uint32_t slice, uint32_t level, const void *data,
       size_t row_pitch, size_t depth_pitch, uint32_t format_flags
   );
 
@@ -72,7 +72,7 @@ private:
   uint64_t flushInternal();
 
   uint64_t initDepthStencilWithData(
-      const Texture *texture, TextureAllocation *allocation, uint32_t slice, uint32_t level, const void *data,
+      const Texture &texture, TextureAllocation &allocation, uint32_t slice, uint32_t level, const void *data,
       size_t row_pitch, bool is_d24s8
   );
 

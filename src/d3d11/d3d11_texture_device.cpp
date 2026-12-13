@@ -82,7 +82,7 @@ struct TextureShare {
   }
 
   [[nodiscard]] HANDLE legacyHandle() const {
-    return reinterpret_cast<HANDLE>(static_cast<uintptr_t>(data.share_id | legacy_handle_marker));
+    return reinterpret_cast<HANDLE>(static_cast<uintptr_t>(data.share_id | legacy_handle_marker)); // NOLINT(performance-no-int-to-ptr)
   }
 
   [[nodiscard]] const char *
@@ -277,7 +277,7 @@ public:
       }
 
   // the slices a view's range is in: a volume's depth, or the array's
-  UINT
+  [[nodiscard]] UINT
   ViewSlices() const {
     if constexpr (std::is_same_v<typename tag_texture::DESC1, D3D11_TEXTURE3D_DESC1>)
       return this->desc.Depth;
@@ -516,11 +516,11 @@ HRESULT CreateDeviceTexture(MTLD3D11Device *pDevice,
         return E_OUTOFMEMORY;
       for (auto sub : EnumerateSubresources(finalDesc)) {
         if (!pInitialData) {
-          initializer.initWithZero(chroma.ptr(), chroma->current(), sub.ArraySlice, sub.MipLevel);
+          initializer.initWithZero(*chroma, *chroma->current(), sub.ArraySlice, sub.MipLevel);
         } else {
           auto &data = pInitialData[sub.SubresourceId];
           initializer.initWithData(
-              chroma.ptr(), chroma->current(), sub.ArraySlice, sub.MipLevel,
+              *chroma, *chroma->current(), sub.ArraySlice, sub.MipLevel,
               ptr_add(data.pSysMem, std::uintptr_t(data.SysMemPitch) * texture->height()), data.SysMemPitch, 0, 0
           );
         }
@@ -528,7 +528,7 @@ HRESULT CreateDeviceTexture(MTLD3D11Device *pDevice,
     }
     if (!pInitialData) {
       for (auto sub : EnumerateSubresources(finalDesc)) {
-        initializer.initWithZero(texture.ptr(), texture->current(), sub.ArraySlice, sub.MipLevel);
+        initializer.initWithZero(*texture, *texture->current(), sub.ArraySlice, sub.MipLevel);
       }
     } else {
       for (auto sub : EnumerateSubresources(finalDesc)) {
@@ -542,7 +542,7 @@ HRESULT CreateDeviceTexture(MTLD3D11Device *pDevice,
           data.SysMemPitch = data.SysMemSlicePitch = row;
         }
         initializer.initWithData(
-            texture.ptr(), texture->current(), sub.ArraySlice, sub.MipLevel, data.pSysMem, data.SysMemPitch,
+            *texture, *texture->current(), sub.ArraySlice, sub.MipLevel, data.pSysMem, data.SysMemPitch,
             data.SysMemSlicePitch, format_desc.Flag
         );
       }
@@ -730,11 +730,11 @@ D3D11TexturePool::recycle(TextureAllocation *allocation) {
     return false;
   std::vector<Rc<TextureAllocation>> freed;
   {
-    std::lock_guard<mullion::mutex> lock(mutex_);
+    std::scoped_lock lock(mutex_);
     if (closed_)
       return false;
     // the last reference went: this one holds it again
-    entries_.push_back({Rc<TextureAllocation>(allocation), std::max<uint64_t>(GetTickCount64(), 1)});
+    entries_.push_back({.allocation=Rc<TextureAllocation>(allocation), .at=std::max<uint64_t>(GetTickCount64(), 1)});
     bytes_ += allocation->recycle_size;
     adapter_->PooledMemory(allocation->recycle_size);
     while (bytes_ > limit)
@@ -748,7 +748,7 @@ Rc<TextureAllocation>
 D3D11TexturePool::take(const WMTTextureInfo &info) {
   if (!oldest_.load(std::memory_order_relaxed))
     return nullptr;
-  std::lock_guard<mullion::mutex> lock(mutex_);
+  std::scoped_lock lock(mutex_);
   for (size_t i = entries_.size(); i-- > 0;)
     if (SameTexture(entries_[i].allocation->recycle_info, info)) {
       Rc<TextureAllocation> allocation = std::move(entries_[i].allocation);
@@ -765,7 +765,7 @@ void
 D3D11TexturePool::age(uint64_t age) {
   // `freed` goes after the lock, as its allocations' frees would take it
   std::vector<Rc<TextureAllocation>> freed;
-  std::lock_guard<mullion::mutex> lock(mutex_);
+  std::scoped_lock lock(mutex_);
   uint64_t now = GetTickCount64();
   while (!entries_.empty() && (!age || now - entries_.front().at > age))
     evict(freed, 0);
@@ -775,7 +775,7 @@ D3D11TexturePool::age(uint64_t age) {
 void
 D3D11TexturePool::close() {
   {
-    std::lock_guard<mullion::mutex> lock(mutex_);
+    std::scoped_lock lock(mutex_);
     closed_ = true;
   }
   age(0);

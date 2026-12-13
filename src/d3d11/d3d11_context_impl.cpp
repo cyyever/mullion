@@ -1186,7 +1186,7 @@ public:
       bound |= rtv && rtv->texture() == texture;
     if (bound)
       InvalidateCurrentPass();
-    EmitST([texture = std::move(texture)](ArgumentEncodingContext &enc) { enc.discardTexture(texture.ptr()); });
+    EmitST([texture = std::move(texture)](ArgumentEncodingContext &enc) { enc.discardTexture(*texture); });
   }
 
   void
@@ -3458,7 +3458,7 @@ public:
       auto ConstantBufferCount = reflection->NumConstantBuffers;
       auto offset = PreAllocateArgumentBuffer(ConstantBufferCount * 2 * sizeof(uint64_t), 32);
       EmitST([=, cb = managed_shader->constant_buffers_info()](ArgumentEncodingContext &enc) {
-        enc.encodeConstantBuffers<stage, kind>(reflection, cb, offset);
+        enc.encodeConstantBuffers<stage, kind>(*reflection, cb, offset);
       });
       ShaderStage.ConstantBuffers.clear_dirty();
     }
@@ -3467,7 +3467,7 @@ public:
       auto ArgumentTableQwords = reflection->ArgumentTableQwords;
       auto offset = PreAllocateArgumentBuffer(ArgumentTableQwords << 3, 32);
       EmitST([=, arg = managed_shader->arguments_info()](ArgumentEncodingContext &enc) {
-        enc.encodeShaderResources<stage, kind>(reflection, arg, offset);
+        enc.encodeShaderResources<stage, kind>(*reflection, arg, offset);
       });
       ShaderStage.Samplers.clear_dirty();
       ShaderStage.SRVs.clear_dirty();

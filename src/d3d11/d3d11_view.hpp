@@ -62,7 +62,7 @@ template <typename Interface> struct D3D11View : Interface {
   ViewTexture(Texture *texture, const TextureViewDescriptor &descriptor, uint32_t readonly = 0) {
     texture_ = texture;
     view_id_ = texture->createView(descriptor);
-    subset_ = ResourceSubsetState(&descriptor, texture->miplevelCount(), texture->arrayLength(), readonly);
+    subset_ = ResourceSubsetState(descriptor, texture->miplevelCount(), texture->arrayLength(), readonly);
   }
 
   virtual void AddRefPrivate() = 0;

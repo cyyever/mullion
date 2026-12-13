@@ -679,7 +679,7 @@ llvm::Error convert_dxbc_pixel_shader(
   if (pso_sample_mask != 0xffffffff || pso_alpha_to_coverage || (pso_data && (pso_data->clip_distances || pso_data->depth_bounds))) {
     auto assigned_index =
       func_signature.DefineOutput(air::OutputCoverageMask{});
-    epilogue.push_back([=](struct context ctx, pvalue value) {
+    epilogue.emplace_back([=](struct context ctx, pvalue value) {
       auto &builder = ctx.builder;
       if (ctx.resource.coverage_mask_reg)
         return value;
@@ -771,7 +771,7 @@ llvm::Error convert_dxbc_pixel_shader(
       })) {
     auto position = func_signature.DefineInput(air::InputPosition{.interpolation = air::Interpolation::center_no_perspective});
     auto at = func_signature.DefineOutput(air::OutputDepth{air::DepthArgument::any});
-    epilogue.push_back([=](struct context ctx, pvalue value) {
+    epilogue.emplace_back([=](struct context ctx, pvalue value) {
       return ctx.builder.CreateInsertValue(
           value, ctx.builder.CreateExtractElement(ctx.function->getArg(position), uint64_t(2)), {at}
       );
@@ -894,7 +894,7 @@ llvm::Error convert_dxbc_pixel_shader(
                           pso_data->clip_distances || coarse_shading;
     if (!writes_depth && clamps_wrongly && !pso_disable_depth_output && !func_signature.EarlyFragmentTests()) {
       auto at = func_signature.DefineOutput(air::OutputDepth{air::DepthArgument::any});
-      epilogue.push_back([=](struct context ctx, pvalue value) {
+      epilogue.emplace_back([=](struct context ctx, pvalue value) {
         auto depth = ~diamond_depth
                          ? ctx.function->getArg(diamond_depth)
                          : ctx.builder.CreateExtractElement(ctx.function->getArg(conservative_position), uint64_t(2));
@@ -913,7 +913,7 @@ llvm::Error convert_dxbc_pixel_shader(
                                    : func_signature.DefineOutput(air::OutputDepth{air::DepthArgument::any});
     const unsigned position = written ? 0 : func_signature.DefineInput(
         air::InputPosition{.interpolation = air::Interpolation::center_no_perspective});
-    epilogue.push_back([=](struct context ctx, pvalue value) {
+    epilogue.emplace_back([=](struct context ctx, pvalue value) {
       auto &ir = ctx.builder;
       llvm::IRBuilderBase::FastMathFlagGuard guard(ir);
       ir.clearFastMathFlags();
@@ -2295,8 +2295,8 @@ static int SM50InitializeUncached(
           (strip_lines || sm50_shader->gs_output_topology == microsoft::D3D10_SB_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP) &&
           quads && 4 * quads <= 256 && 2 * quads <= 512 &&
           mullion::dxbc::mesh_size(4 * quads, vertex_size, 2 * quads * 4) <= mullion::dxbc::mesh_size_limit;
-      pRefl->GeometryShader.FixedEmits = mullion::dxbc::fixed_stream_primitives(sm50_shader).has_value();
-      pRefl->GeometryShader.MeshInvocations = mullion::dxbc::geometry_mesh_invocations(sm50_shader);
+      pRefl->GeometryShader.FixedEmits = mullion::dxbc::fixed_stream_primitives(*sm50_shader).has_value();
+      pRefl->GeometryShader.MeshInvocations = mullion::dxbc::geometry_mesh_invocations(*sm50_shader);
     }
     if (sm50_shader->shader_type == microsoft::D3D10_SB_PIXEL_SHADER) {
       pRefl->PixelShader = {.ValidRenderTargets=sm50_shader->pso_valid_output_reg_mask, .HasCoverageOutput=sm50_shader->ps_has_coverage_output, .SintRenderTargets=0, .UintRenderTargets=0,

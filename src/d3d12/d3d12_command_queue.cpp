@@ -1542,7 +1542,7 @@ public:
         ranges.push_back({.mode=op.mode, .first_tile=op.origin.x, .tile_count=op.size.width, .heap_tile=op.heap_tile});
       queue.updateMappings(res->buffer->current()->buffer(), false, heap_handle, ranges);
       settle(queue);
-      device_->UpdateSparseBufferMappings(res->buffer->current(), ranges);
+      device_->UpdateSparseBufferMappings(*res->buffer->current(), ranges);
     });
   };
 
@@ -1597,7 +1597,7 @@ public:
         ranges.push_back({.first_tile=op.origin.x, .tile_count=1, .destination_tile=op.destination_origin.x});
       queue.copyMappings(src->buffer->current()->buffer(), dst->buffer->current()->buffer(), false, ranges);
       settle(queue);
-      device_->CopySparseBufferMappings(src->buffer->current(), dst->buffer->current(), ranges);
+      device_->CopySparseBufferMappings(*src->buffer->current(), *dst->buffer->current(), ranges);
     });
   };
 

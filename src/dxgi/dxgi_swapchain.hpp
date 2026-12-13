@@ -634,7 +634,7 @@ public:
     if (!wsi::getCurrentDisplayMode(monitor_, &mode) ||
         !mode.refreshRate.numerator || !mode.refreshRate.denominator)
       return DXGI_ERROR_FRAME_STATISTICS_DISJOINT;
-    return presenter->frameStatistics(stats,
+    return presenter->frameStatistics(*stats,
                                       double(mode.refreshRate.numerator) /
                                           mode.refreshRate.denominator);
   };

@@ -491,7 +491,7 @@ public:
     if (!pDesc || (pDesc->MiscFlags & D3D11_RESOURCE_MISC_TILED))
       return E_INVALIDARG;
     typename tag::DESC1 desc;
-    UpgradeDescription(pDesc, desc);
+    UpgradeDescription(*pDesc, desc);
     if constexpr (requires { desc.SampleDesc; })
       if (desc.SampleDesc.Count > 1 && pInitialData)
         return E_INVALIDARG;
@@ -542,7 +542,7 @@ public:
       decltype(Desc::ViewDimension) plane_2d_array
   ) {
     Desc1 desc1{};
-    UpgradeDescription(pDesc, desc1);
+    UpgradeDescription(*pDesc, desc1);
     auto texture = pResource ? GetTexture(pResource) : nullptr;
     if (texture && texture->chroma) {
       UINT plane = pDesc->Format == DXGI_FORMAT_R8G8_UNORM || pDesc->Format == DXGI_FORMAT_R8G8_UINT;
@@ -740,7 +740,7 @@ public:
     if (!pBlendStateDesc)
       return E_INVALIDARG;
     // D3D11.1's description adds a logic operation, off
-    D3D11_BLEND_DESC1 desc{pBlendStateDesc->AlphaToCoverageEnable, pBlendStateDesc->IndependentBlendEnable};
+    D3D11_BLEND_DESC1 desc{.AlphaToCoverageEnable=pBlendStateDesc->AlphaToCoverageEnable, .IndependentBlendEnable=pBlendStateDesc->IndependentBlendEnable};
     for (uint32_t i = 0; i < std::size(desc.RenderTarget); i++) {
       auto &t = pBlendStateDesc->RenderTarget[i];
       desc.RenderTarget[i] = {
@@ -775,7 +775,7 @@ public:
     if (!pDesc)
       return E_INVALIDARG;
     D3D11_RASTERIZER_DESC2 desc;
-    UpgradeDescription(pDesc, desc);
+    UpgradeDescription(*pDesc, desc);
     ID3D11RasterizerState2 *state;
     HRESULT hr = CreateRasterizerState2(&desc, ppState ? &state : nullptr);
     if (ppState)
