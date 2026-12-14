@@ -1,4 +1,5 @@
 #pragma once
+#include "util_recycling_table.hpp"
 #include "nvngx.hpp"
 #include "log/log.hpp"
 #include "util_string.hpp"
@@ -222,7 +223,7 @@ public:
   }
 
 private:
-  std::unordered_map<std::string, Parameter> values_;
+  RecyclingTable<std::unordered_map<std::string, Parameter>, 64> values_;
 
   template <typename T>
   void

@@ -488,7 +488,9 @@ public:
       free_commandlist.pop_back();
       return;
     }
-    auto instance = std::make_unique<MTLD3D11CommandList>(device, this, 0);
+    // Bound the idle CPU blocks across the pool, even after a burst of concurrent lists.
+    constexpr size_t cached_lists = (16u << 20) / kStagingBlockSizeForDeferredContext;
+    auto instance = std::make_unique<MTLD3D11CommandList>(device, this, 0, instances.size() < cached_lists);
     *ppCommandList = ref(instance.get());
     instances.push_back(std::move(instance));
   };

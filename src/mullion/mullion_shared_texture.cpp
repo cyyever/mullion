@@ -1,5 +1,6 @@
 #include "mullion_shared_texture.hpp"
 #include "log/log.hpp"
+#include "util_recycling_table.hpp"
 #include <cstring>
 #include <mutex>
 #include <random>
@@ -47,7 +48,7 @@ CreateShareObject(void (&name_of)(uint64_t, char (&)[64]), uint64_t size, uint64
 }
 
 static std::mutex share_registry_mutex;
-static std::unordered_map<uint64_t, TextureShare *> share_registry;
+static RecyclingTable<std::unordered_map<uint64_t, TextureShare *>, 4> share_registry;
 
 // join takes its reference under the same lock, so a count that reaches 0 under it is final. dropped before the lock,
 // another thread could find the share, take it up and release it, and delete it before this one looks

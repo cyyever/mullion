@@ -2,10 +2,62 @@
 #include <concepts>
 #include <functional>
 #include <new>
+#include <memory>
+#include <span>
 #include <type_traits>
 #include <utility>
 
 namespace mullion {
+
+template <typename T> class moveonly_list {
+public:
+  moveonly_list(T *storage, size_t count) : moveonly_list(std::span<T>{storage, count}) {}
+
+  explicit moveonly_list(std::span<T> storage) noexcept(std::is_nothrow_default_constructible_v<T>) :
+      storage_(storage) {
+    std::ranges::uninitialized_value_construct(storage_);
+  }
+
+  moveonly_list(const moveonly_list &copy) = delete;
+  moveonly_list(moveonly_list &&move) noexcept : storage_(std::exchange(move.storage_, {})) {}
+
+  ~moveonly_list() {
+    std::ranges::destroy(storage_);
+  }
+
+  T &
+  operator[](size_t index) noexcept {
+    return storage_[index];
+  }
+
+  auto
+  begin() const noexcept {
+    return storage_.begin();
+  }
+
+  auto
+  end() const noexcept {
+    return storage_.end();
+  }
+
+  std::span<T>
+  span() const noexcept {
+    return storage_;
+  }
+
+  T *
+  data() const noexcept {
+    return storage_.data();
+  }
+
+  size_t
+  size() const noexcept {
+    return storage_.size();
+  }
+
+private:
+  std::span<T> storage_;
+};
 
 template <typename F, typename context>
 concept CommandWithContext = requires(F f, context &ctx) {

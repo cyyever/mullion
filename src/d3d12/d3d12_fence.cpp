@@ -22,6 +22,7 @@
 #include "log/log.hpp"
 #include <list>
 #include <optional>
+#include "util_recycling_table.hpp"
 #include <set>
 
 namespace mullion {
@@ -80,7 +81,7 @@ struct Completion : Reached, std::enable_shared_from_this<Completion> {
   EventListener *listener;
   // the values Metal notifies the watcher of, of those the event did not have when last asked; under Reached's lock,
   // which CheckOrWatch runs under
-  std::set<uint64_t> notified;
+  RecyclingTable<std::set<uint64_t>, 8> notified;
   std::optional<Watcher::Watches::iterator> watch;
 
   ~Completion() override {
@@ -101,7 +102,8 @@ struct Completion : Reached, std::enable_shared_from_this<Completion> {
     auto signaled = event.signaledValue();
     if (expected <= signaled)
       return true;
-    std::erase_if(notified, [&](uint64_t notifying) { return notifying <= signaled; });
+    while (!notified.empty() && *notified.begin() <= signaled)
+      notified.erase(notified.begin());
     if (!notified.insert(expected).second)
       return false;
     auto &watcher = Watcher::Get();

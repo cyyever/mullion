@@ -1,3 +1,4 @@
+#include "util_recycling_table.hpp"
 #include "com/com_pointer.hpp"
 #include "config/config.hpp"
 #include "dxgi_interfaces.h"
@@ -22,7 +23,7 @@ Com<IMTLDXGIAdapter> CreateAdapter(WMT::Device Device,
 // the HWND reservation must outlive the factory call and cover both frontends (CreateSwapChainForHwnd, Remarks).
 class FlipWindow final : public ComObjectWithInitialRef<IUnknown> {
   inline static mullion::mutex mutex_;
-  inline static std::unordered_set<HWND> windows_;
+  inline static RecyclingTable<std::unordered_set<HWND>, 2> windows_;
   HWND window_;
   bool acquired_;
 
@@ -67,8 +68,8 @@ class SwapChainWindowHook final : public ComObjectWithInitialRef<IUnknown> {
     IMTLDXGISwapChain *swapchain;
   };
   inline static mullion::mutex mutex_;
-  inline static std::unordered_map<HWND, std::vector<Entry>> windows_;
-  inline static std::unordered_map<DWORD, ThreadHook> hooks_;
+  inline static RecyclingTable<std::unordered_map<HWND, std::vector<Entry>>, 2> windows_;
+  inline static RecyclingTable<std::unordered_map<DWORD, ThreadHook>, 2> hooks_;
 
   static LRESULT CALLBACK
   GetMsgProc(int code, WPARAM wparam, LPARAM lparam);
@@ -112,7 +113,7 @@ class StatusNotifications {
     UINT message;
   };
   inline static mullion::mutex mutex_;
-  inline static std::unordered_map<DWORD, Target> occlusion_, stereo_;
+  inline static RecyclingTable<std::unordered_map<DWORD, Target>, 2> occlusion_, stereo_;
   inline static DWORD cookie_ = 0;
   inline static HWINEVENTHOOK hook_ = nullptr;
   inline static HWINEVENTHOOK cloak_hook_ = nullptr;
@@ -182,7 +183,7 @@ public:
   add_adapters(HANDLE event, DWORD *cookie) {
     if (!event || !cookie)
       return DXGI_ERROR_INVALID_CALL;
-    std::lock_guard lock(mutex_);
+    std::scoped_lock lock(mutex_);
     *cookie = ++cookie_;
     return S_OK;
   }
@@ -595,7 +596,7 @@ private:
   bool extended_;
   const uint64_t displays_ = WMTGetDisplayGeneration();
   mullion::mutex associations_mutex_;
-  std::unordered_map<HWND, UINT> associations_;
+  RecyclingTable<std::unordered_map<HWND, UINT>, 2> associations_;
 };
 
 SwapChainWindowHook::SwapChainWindowHook(

@@ -17,6 +17,7 @@
  */
 
 #pragma once
+#include "util_recycling_table.hpp"
 #include "d3d12.h"
 #include "d3d12_command_encoder.hpp"
 #include "d3d12_deferred_pipeline.hpp"
@@ -665,7 +666,7 @@ public:
 template <typename T> class LiveShaders {
   struct Index {
     mullion::mutex mutex;
-    std::unordered_map<Sha1Digest, std::weak_ptr<T>> entries;
+    RecyclingTable<std::unordered_map<Sha1Digest, std::weak_ptr<T>>, 64> entries;
   };
   struct Entry {
     std::shared_ptr<Index> index;
@@ -698,7 +699,7 @@ public:
   std::shared_ptr<T>
   Keep(const Sha1Digest &key, Args &&...args) {
     std::lock_guard lock(index_->mutex);
-    auto slot = index_->entries.try_emplace(key).first;
+    auto slot = index_->entries.emplace(key).first;
     if (auto live = slot->second.lock())
       return live;
     try {
@@ -1004,7 +1005,7 @@ public:
   TimestampSamples timestamp_samples;
   struct {
     mullion::mutex mutex;
-    std::unordered_set<std::shared_ptr<Reached>> values;
+    RecyclingTable<std::unordered_set<std::shared_ptr<Reached>>, 4> values;
   } fences;
 
   // what the device's samplers have needed of kSamplerEmulations: a border color Metal lacks (PopulateWMTSamplerInfo),
@@ -1025,7 +1026,7 @@ public:
   // the samplers made so far, by description (GetSampler): the same description again takes the one made for it
   struct {
     mullion::shared_mutex mutex;
-    std::unordered_map<MTLD3D12SamplerKey, MTLD3D12CachedSampler, MTLD3D12SamplerKeyHash> made;
+    RecyclingTable<std::unordered_map<MTLD3D12SamplerKey, MTLD3D12CachedSampler, MTLD3D12SamplerKeyHash>> made;
   } samplers;
   // the bytecode pipelines keep to make variants of their shaders later, once per shader however many pipelines
   // share it (KeepShader)

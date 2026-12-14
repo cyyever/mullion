@@ -47,53 +47,6 @@
 
 namespace mullion {
 
-template <typename T> class moveonly_list {
-public:
-  moveonly_list(T *storage, size_t size) : storage(storage), size_(size) {
-    for (unsigned i = 0; i < size_; i++) {
-      new (storage + i) T();
-    }
-  }
-
-  moveonly_list(const moveonly_list &copy) = delete;
-  moveonly_list(moveonly_list &&move) {
-    storage = move.storage;
-    move.storage = nullptr;
-    size_ = move.size_;
-    move.size_ = 0;
-  };
-
-  ~moveonly_list() {
-    for (unsigned i = 0; i < size_; i++) {
-      storage[i].~T();
-    }
-  };
-
-  T &
-  operator[](int index) {
-    return storage[index];
-  }
-
-  std::span<T>
-  span() const {
-    return std::span<T>(storage, size_);
-  }
-
-  T *
-  data() const {
-    return storage;
-  }
-
-  size_t
-  size() const {
-    return size_;
-  }
-
-private:
-  T *storage;
-  size_t size_;
-};
-
 class CommandQueue;
 
 class CommandChunk {

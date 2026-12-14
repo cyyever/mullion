@@ -15,7 +15,8 @@ struct ContextInternalState {
   CommandQueue &cmd_queue;
   bool has_dirty_op_since_last_event = false;
   uint64_t acquired_seq = 0;
-  std::unordered_map<Texture *, std::pair<Com<D3D11ResourceCommon, false>, std::function<void(ArgumentEncodingContext &)>>> returned;
+  using Returned = std::pair<Com<D3D11ResourceCommon, false>, std::function<void(ArgumentEncodingContext &)>>;
+  RecyclingTable<std::unordered_map<Texture *, Returned>, 32> returned;
 };
 
 
@@ -546,19 +547,18 @@ public:
         staging->useCopyDestination(cmd_queue.CurrentSeqId());
       for (const auto &[resource, subset, write] : part.wrapped_uses)
         RecordWrappedUse(resource.ptr(), subset, write);
-      std::shared_ptr<std::vector<Rc<TimestampQuery>>> timestamp_queries;
-      if (auto &queries = cmdlist->regions[region].issued_timestamp_query; !queries.empty()) {
-        timestamp_queries = std::make_shared<std::vector<Rc<TimestampQuery>>>();
-        for (const auto &query : queries) {
-          query->ended_seq = cmd_queue.CurrentSeqId();
-          timestamp_queries->emplace_back(query->End());
-        }
+      // Timestamps belong to just this region, so their references can live in its chunk.
+      const auto &issued_timestamps = cmdlist->regions[region].issued_timestamp_query;
+      auto timestamps = AllocateCommandData<Rc<TimestampQuery>>(issued_timestamps.size());
+      for (size_t i = 0; i < issued_timestamps.size(); ++i) {
+        issued_timestamps[i]->ended_seq = cmd_queue.CurrentSeqId();
+        timestamps[i] = issued_timestamps[i]->End();
       }
-      EmitOP([cmdlist, query_list, timestamp_queries, region, skips](ArgumentEncodingContext &enc) {
+      EmitOP([cmdlist, query_list, timestamps = std::move(timestamps), region, skips](ArgumentEncodingContext &enc) {
         auto visibility = std::exchange(enc.deferred_visibility_queries, query_list.get());
         enc.skips_predicated = skips;
         auto previous = enc.deferred_timestamp_queries;
-        enc.deferred_timestamp_queries = timestamp_queries ? timestamp_queries->data() : nullptr;
+        enc.deferred_timestamp_queries = timestamps.data();
         cmdlist->Execute(enc, region);
         enc.deferred_timestamp_queries = previous;
         enc.skips_predicated = false;
@@ -691,8 +691,7 @@ public:
     std::lock_guard<d3d11_device_mutex> lock(mutex);
     InvalidateCurrentPass();
     auto texture = GetTexture(Resource);
-    ctx_state.returned.insert_or_assign(
-        texture.ptr(), std::make_pair(Com<D3D11ResourceCommon, false>(GetResourceCommon(Resource)), std::move(Before)));
+    ctx_state.returned[texture.ptr()] = {Com<D3D11ResourceCommon, false>(GetResourceCommon(Resource)), std::move(Before)};
     return S_OK;
   }
 

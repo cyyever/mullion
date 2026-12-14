@@ -10,6 +10,7 @@
 #include <mutex>
 #include <optional>
 #include <queue>
+#include <type_traits>
 
 namespace mullion {
 
@@ -30,6 +31,7 @@ struct RecordingRange {
     return start;
   }
 };
+class HostBufferBlockAllocator;
 
 template <typename Allocator, size_t BlockSize = kStagingBlockSize, class mutex = CpuMutex> class RingBumpState {
 
@@ -43,6 +45,20 @@ public:
   allocate(uint64_t seq_id, uint64_t coherent_id, size_t size, size_t alignment);
 
   void free_blocks(uint64_t coherent_id);
+
+  // The caller has destroyed every recorded command. Only an ordinary CPU block
+  // can be rewound here, never a staging buffer that may still be read by the GPU.
+  void reset_commands(bool keep_block) {
+    static_assert(std::is_same_v<Allocator, HostBufferBlockAllocator>);
+    std::scoped_lock lock(mutex_);
+    while (!fifo.empty()) {
+      if (keep_block && fifo.size() == 1 && fifo.front().space.end == BlockSize && !memory::Governing()) {
+        fifo.front().space.offset = 0;
+        return;
+      }
+      fifo.pop();
+    }
+  }
 
 private:
   template <size_t> friend class HostCommandHeap;
@@ -162,6 +178,11 @@ public:
     auto [block, offset] = pool_.allocate(current, completed, size, alignment);
     active_ = &pool_.fifo.back();
     return block.get() + offset;
+  }
+
+  void reset_commands(bool keep_block) {
+    active_ = nullptr;
+    pool_.reset_commands(keep_block);
   }
 
   void

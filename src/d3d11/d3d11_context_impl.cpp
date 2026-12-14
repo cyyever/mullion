@@ -50,6 +50,7 @@
 #include "mullion_staging.hpp"
 #include "d3d11_resource.hpp"
 #include "mullion_texture.hpp"
+#include "util_recycling_table.hpp"
 #include "util_flags.hpp"
 #include "util_math.hpp"
 #include "util_win32_compat.h"
@@ -6451,10 +6452,12 @@ struct used_dynamic_lineartexture {
 
 class MTLD3D11CommandList : public ManagedDeviceChild<ID3D11CommandList> {
 public:
-  MTLD3D11CommandList(MTLD3D11Device *pDevice, MTLD3D11CommandListPoolBase *pPool, UINT context_flag) :
+  MTLD3D11CommandList(MTLD3D11Device *pDevice, MTLD3D11CommandListPoolBase *pPool, UINT context_flag,
+                     bool keep_command_block) :
       ManagedDeviceChild(pDevice),
       context_flag(context_flag),
       cmdlist_pool(pPool),
+      keep_command_block_(keep_command_block),
       staging_allocator(pDevice->GetMTLDevice()) {};
 
   ~MTLD3D11CommandList() {
@@ -6462,12 +6465,12 @@ public:
   }
 
   void Recycle() final {
-    Reset();
+    Reset(keep_command_block_);
     cmdlist_pool->RecycleCommandList(this);
   }
 
   void
-  Reset() {
+  Reset(bool keep_block = false) {
     auto current_seq_id = m_parent->GetMullionDevice().queue().CurrentSeqId();
 
     while (!used_dynamic_buffers.empty()) {
@@ -6487,7 +6490,7 @@ public:
     regions.clear();
     regions.emplace_back();
     staging_allocator.free_blocks(~0uLL);
-    cpu_command_allocator.free_blocks(~0uLL);
+    cpu_command_allocator.reset_commands(keep_block);
 
     promote_flush = false;
   };
@@ -6583,6 +6586,7 @@ public:
 private:
   UINT context_flag;
   MTLD3D11CommandListPoolBase *cmdlist_pool;
+  const bool keep_command_block_;
 
   RingBumpState<StagingBufferBlockAllocator, kStagingBlockSizeForDeferredContext, mullion::null_mutex> staging_allocator;
   HostCommandHeap<kStagingBlockSizeForDeferredContext> cpu_command_allocator;
