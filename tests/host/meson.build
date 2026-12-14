@@ -208,3 +208,9 @@ test('metal_lines', executable('metal_lines', 'metal_lines.cpp',
   cpp_args : ['-x', 'objective-c++', '-fobjc-arc'],
   link_args : ['-framework', 'Foundation', '-framework', 'Metal'],
   native : true), suite : 'native-metal')
+
+test('metal_render_pass_descriptor', executable('metal_render_pass_descriptor', 'render_pass_descriptor.cpp',
+  include_directories : include_directories('../../src/winemetal'),
+  cpp_args : ['-x', 'objective-c++', '-fobjc-arc'],
+  link_args : ['-framework', 'Foundation', '-framework', 'Metal'],
+  native : true), suite : 'native-metal')
