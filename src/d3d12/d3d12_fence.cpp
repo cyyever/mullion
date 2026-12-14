@@ -126,14 +126,13 @@ Watcher::Look(PTP_WAIT wait) {
   {
     std::scoped_lock<mullion::mutex> lock(mutex_);
     // a fence that is gone leaves the list
-    for (auto it = watched_.begin(); it != watched_.end();) {
-      if (auto completion = it->second.lock()) {
+    std::erase_if(watched_, [&](auto &kv) {
+      if (auto completion = kv.second.lock()) {
         live.emplace_back(std::move(completion));
-        ++it;
-      } else {
-        it = watched_.erase(it);
+        return false;
       }
-    }
+      return true;
+    });
   }
   for (auto &completion : live)
     completion->Look();

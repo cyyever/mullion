@@ -123,16 +123,14 @@ void setup_immediate_constant_buffer(
     types._int4, shader_info.immConstantBufferData.size()
   );
   auto const_data = llvm::ConstantArray::get(
-    type,
-    shader_info.immConstantBufferData |
-      [&](auto data) {
-        return llvm::ConstantVector::get(
-          {llvm::ConstantInt::get(context, llvm::APInt{32, data[0], false}),
-           llvm::ConstantInt::get(context, llvm::APInt{32, data[1], false}),
-           llvm::ConstantInt::get(context, llvm::APInt{32, data[2], false}),
-           llvm::ConstantInt::get(context, llvm::APInt{32, data[3], false})}
-        );
-      }
+      type, shader_info.immConstantBufferData | std::views::transform([&](const auto &data) {
+              return llvm::ConstantVector::get(
+                  {llvm::ConstantInt::get(context, llvm::APInt{32, data[0], false}),
+                   llvm::ConstantInt::get(context, llvm::APInt{32, data[1], false}),
+                   llvm::ConstantInt::get(context, llvm::APInt{32, data[2], false}),
+                   llvm::ConstantInt::get(context, llvm::APInt{32, data[3], false})}
+              );
+            }) | std::ranges::to<std::vector>()
   );
   auto *icb = new llvm::GlobalVariable(
     module, type, true, llvm::GlobalValue::InternalLinkage, const_data, "icb",
@@ -1771,10 +1769,15 @@ llvm::Error convertDXBC(
 
 bool CheckGSBBIsPassThrough(mullion::dxbc::BasicBlock *bb) {
   using namespace mullion::dxbc;
-  if (bb->instructions.any(patterns{
-        [](InstNop &) { return false; }, [](InstMov &mov) { return false; },
-        [](InstEmit &) { return false; }, [](InstCut &) { return false; },
-        [](auto &) { return true; }
+  if (std::ranges::any_of(bb->instructions, [](const Instruction &inst) {
+        return std::visit(
+            patterns{
+                [](const InstNop &) { return false; }, [](const InstMov &) { return false; },
+                [](const InstEmit &) { return false; }, [](const InstCut &) { return false; },
+                [](const auto &) { return true; }
+            },
+            inst
+        );
       }))
     return false;
 

@@ -1,10 +1,8 @@
 #pragma once
 #include "d3d11_device.hpp"
-#include "tl/generator.hpp"
+#include <ranges>
 
 namespace mullion {
-
-using namespace ::tl;
 
 struct SUBRESOURCE_ENTRY {
   uint32_t SubresourceId;
@@ -12,16 +10,16 @@ struct SUBRESOURCE_ENTRY {
   uint32_t ArraySlice;
 };
 
-generator<SUBRESOURCE_ENTRY>
-EnumerateSubresources(const D3D11_TEXTURE1D_DESC &Desc);
-generator<SUBRESOURCE_ENTRY>
-EnumerateSubresources(const D3D11_TEXTURE2D_DESC &Desc);
-generator<SUBRESOURCE_ENTRY>
-EnumerateSubresources(const D3D11_TEXTURE2D_DESC1 &Desc);
-generator<SUBRESOURCE_ENTRY>
-EnumerateSubresources(const D3D11_TEXTURE3D_DESC &Desc);
-generator<SUBRESOURCE_ENTRY>
-EnumerateSubresources(const D3D11_TEXTURE3D_DESC1 &Desc);
-
+template <typename DescT>
+auto
+EnumerateSubresources(const DescT &Desc) {
+  uint32_t slices = 1;
+  if constexpr (requires { Desc.ArraySize; })
+    slices = Desc.ArraySize;
+  uint32_t mips = Desc.MipLevels;
+  return std::views::iota(0u, slices * mips) | std::views::transform([mips](uint32_t i) {
+           return SUBRESOURCE_ENTRY{i, i % mips, i / mips};
+         });
 }
-; // namespace mullion
+
+} // namespace mullion

@@ -29,7 +29,8 @@
 #include "adt.hpp"
 #include "air_builder.hpp"
 #include "dxbc_binding_map.hpp"
-#include "tl/generator.hpp"
+#include <bit>
+#include <ranges>
 #include "ftl.hpp"
 
 namespace mullion::dxbc {
@@ -446,14 +447,15 @@ public:
     return ir.CreateVectorSplat(ElementCount, MaybeScaler);
   }
 
-  tl::generator<std::pair<uint32_t, uint32_t>>
-  EnumerateComponents(mask_t Mask) {
-    Mask &= kMaskAll;
-    unsigned Index = 0;
-    while (Mask) {
-      co_yield std::pair{__builtin_ctz(Mask), Index++};
-      Mask &= Mask - 1; // clear lowest set bit
-    }
+  auto
+  EnumerateComponents(mask_t Mask) const {
+    return std::views::iota(0u, 4u) |
+           std::views::filter([m = Mask & kMaskAll](uint32_t bit) { return (m & (1u << bit)) != 0; }) |
+           std::views::enumerate |
+           std::views::transform([](auto pair) {
+             auto [idx, bit] = pair;
+             return std::pair<uint32_t, uint32_t>{bit, uint32_t(idx)};
+           });
   }
 
   llvm::Value *

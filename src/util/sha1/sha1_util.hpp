@@ -60,13 +60,4 @@ template <> struct hash<mullion::Sha1Digest> {
     return h(std::string_view({reinterpret_cast<const char *>(v.data), sizeof(v)}));
   };
 };
-
-template <> struct equal_to<mullion::Sha1Digest> {
-  bool
-  operator()(const mullion::Sha1Digest &x, const mullion::Sha1Digest &y) const {
-    constexpr size_t binsize = sizeof(x);
-    return std::string_view({reinterpret_cast<const char *>(x.data), binsize}) ==
-           std::string_view({reinterpret_cast<const char *>(y.data), binsize});
-  }
-};
 } // namespace std

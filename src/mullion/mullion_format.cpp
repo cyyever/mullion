@@ -1,6 +1,7 @@
 #include "ftl.hpp"
 #include "mullion_format.hpp"
-#include "util_error.hpp"
+#include <algorithm>
+#include <stdexcept>
 #include "dxgi.h"
 #include "d3d11.h"
 #include <cassert>
@@ -347,7 +348,7 @@ FormatCapabilityInspector::Inspect(WMT::Device device) {
 
     return;
   } else {
-    throw MTLD3DError("Invalid MTLDevice");
+    throw std::runtime_error("Invalid MTLDevice");
   }
 };
 

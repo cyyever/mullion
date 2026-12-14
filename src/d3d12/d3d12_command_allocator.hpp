@@ -243,7 +243,7 @@ private:
   // them from again. a game can run thousands each frame, and Metal makes each slowly (AcquireICB). what the pool
   // still holds at the next reset, and both when the allocator is destroyed, go to the device's
   using PooledICB = MTLD3D12Device::IndirectCommandBuffers::Pooled;
-  small_vector<PooledICB, 4> icb_;
+  std::vector<PooledICB> icb_;
   std::unordered_multimap<uint64_t, PooledICB> icb_pool_;
   WMT::IndirectCommandBuffer AcquireICB(WMTIndirectCommandBufferInfo &info, uint64_t count, WMTResourceOptions options);
   uint64_t visibility_address_ = 0;

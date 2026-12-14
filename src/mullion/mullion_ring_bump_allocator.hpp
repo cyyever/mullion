@@ -4,7 +4,7 @@
 #include "log/log.hpp"
 #include "thread.hpp"
 #include "util_math.hpp"
-#include "util_ring_queue.hpp"
+#include <queue>
 #include <mutex>
 
 namespace mullion {
@@ -44,7 +44,7 @@ private:
     return {allocation.block, offset};
   };
 
-  RingQueue<Allocation> fifo;
+  std::queue<Allocation> fifo;
   mutex mutex_;
   Allocator allocator_;
 };

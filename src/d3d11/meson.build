@@ -21,7 +21,6 @@ d3d11_src = [
   'd3d11_pipeline.cpp',
   'd3d11_pipeline_gs.cpp',
   'd3d11_pipeline_ts.cpp',
-  'd3d11_enumerable.cpp',
   'd3d11_pipeline_cache.cpp',
   'd3d11_context_imm.cpp',
   'd3d11_context_def.cpp',

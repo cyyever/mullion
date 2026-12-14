@@ -9,10 +9,13 @@
  */
 
 #include "util_string.hpp"
+#include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdlib>
-#include <numeric>
 #include <filesystem>
+#include <ranges>
+#include <string_view>
 
 #include "util_env.hpp"
 #include <cstring>
@@ -62,18 +65,13 @@ bool shaderValidation() {
 
 size_t matchFileExtension(const std::string &name, const char *ext) {
   auto pos = name.find_last_of('.');
-
   if (pos == std::string::npos)
     return pos;
-
-  bool matches = std::accumulate(name.begin() + pos + 1, name.end(), true,
-                                 [&ext](bool current, char a) {
-                                   if (a >= 'A' && a <= 'Z')
-                                     a += 'a' - 'A';
-                                   return current && *ext && a == *(ext++);
-                                 });
-
-  return matches && !*ext ? pos : std::string::npos;
+  bool matches = std::ranges::equal(
+      std::string_view(name).substr(pos + 1), std::string_view(ext),
+      [](unsigned char a, unsigned char b) { return std::tolower(a) == b; }
+  );
+  return matches ? pos : std::string::npos;
 }
 
 std::string getExeName() {

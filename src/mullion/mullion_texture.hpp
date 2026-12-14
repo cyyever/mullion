@@ -25,7 +25,7 @@
 #include "mullion_buffer.hpp"
 #include "thread.hpp"
 #include "util_flags.hpp"
-#include "util_svector.hpp"
+#include <vector>
 #include <unordered_map>
 
 namespace mullion {
@@ -170,7 +170,7 @@ public:
   mach_port_t machPort;
   // made with Metal's format view (WMTTextureUsagePixelFormatView)
   bool formatView;
-  small_vector<GenericAccessTracker, 1> fenceTrackers;
+  std::vector<GenericAccessTracker> fenceTrackers;
 
 private:
   TextureAllocation(
@@ -192,7 +192,7 @@ private:
   WMT::Reference<WMT::Buffer> buffer_;
   uint32_t version_ = 0;
   Flags<TextureAllocationFlag> flags_;
-  small_vector<TextureViewRef, 4> cached_view_;
+  std::vector<TextureViewRef> cached_view_;
   // cached_view_'s views as an array Texture::view reads without the texture's lock: every view an encoder looks up
   // took a shared lock (two calls into ntdll), 15% of the encoding thread's time for a draw a texture. a view is added
   // under the lock, written past the count readers use and then counted; a longer array is made by doubling, and the
@@ -406,7 +406,7 @@ private:
   uint32_t version_ = 0;
   std::atomic<uint32_t> refcount_ = {0u};
 
-  small_vector<TextureViewDescriptor, 4> viewDescriptors_;
+  std::vector<TextureViewDescriptor> viewDescriptors_;
   // each of viewDescriptors_ by its fields as one word (ViewWord), which createView finds a view it has by
   std::unordered_map<uint64_t, uint32_t> viewIndices_;
   mullion::shared_mutex mutex_;

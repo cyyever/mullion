@@ -25,7 +25,7 @@
 #include "rc/util_rc_ptr.hpp"
 #include "thread.hpp"
 #include "util_flags.hpp"
-#include "util_svector.hpp"
+#include <vector>
 #include <memory>
 
 namespace mullion {
@@ -164,7 +164,7 @@ public:
   MULLION_RESOURCE_RESIDENCY_STATE residencyState;
   uint64_t sparse_tile_bytes = 0;
   uint64_t sparse_tile_count = 0;
-  small_vector<GenericAccessTracker, 1> fenceTrackers;
+  std::vector<GenericAccessTracker> fenceTrackers;
 
 private:
   BufferAllocation(
@@ -188,7 +188,7 @@ private:
   WMTBufferInfo info_;
   uint32_t version_ = 0;
   Flags<BufferAllocationFlag> flags_;
-  small_vector<std::unique_ptr<BufferView>, 1> cached_view_;
+  std::vector<std::unique_ptr<BufferView>> cached_view_;
   void *mappedMemory_;
   uint64_t gpuAddress_;
   uint32_t current_suballocation_ = 0;
@@ -259,7 +259,7 @@ private:
   uint32_t version_ = 0;
   std::atomic<uint32_t> refcount_ = {0u};
 
-  small_vector<BufferViewDescriptor, 1> viewDescriptors_;
+  std::vector<BufferViewDescriptor> viewDescriptors_;
   mullion::shared_mutex mutex_;
   WMT::Device device_;
 };

@@ -22,7 +22,7 @@
 #include "mullion_deptrack.hpp"
 #include "mullion_buffer.hpp"
 #include "rc/util_rc_ptr.hpp"
-#include "util_svector.hpp"
+#include <vector>
 #include "thread.hpp"
 #include <cstdint>
 
@@ -117,7 +117,7 @@ private:
 
   CounterSetPtr allocateCounterSet();
 
-  small_vector<CounterSetPtr, 4> counter_sets_;
+  std::vector<CounterSetPtr> counter_sets_;
   mullion::mutex mutex_;
   size_t next_set_index_ = 0;
   WMT::Device device_;

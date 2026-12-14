@@ -115,7 +115,7 @@ HRESULT CreateDynamicTexture(MTLD3D11Device *pDevice,
   }
 
   std::vector<Subresource> subresources;
-  for (auto &sub : EnumerateSubresources(finalDesc)) {
+  for (auto sub : EnumerateSubresources(finalDesc)) {
     uint32_t bpr, bpi, buf_len;
     if (FAILED(GetLinearTextureLayout(pDevice, finalDesc, sub.MipLevel, bpr, bpi, buf_len))) {
       return E_FAIL;

@@ -73,7 +73,7 @@ HRESULT CreateStagingTexture(MTLD3D11Device *pDevice,
   std::vector<Rc<StagingResource>> subresources;
   bool is_1d_tex = tag::dimension == D3D11_RESOURCE_DIMENSION_TEXTURE1D;
   bool is_3d_tex = tag::dimension == D3D11_RESOURCE_DIMENSION_TEXTURE3D;
-  for (auto &sub : EnumerateSubresources(finalDesc)) {
+  for (auto sub : EnumerateSubresources(finalDesc)) {
     uint32_t width, height, d;
     GetMipmapSize(finalDesc, sub.MipLevel, width, height, d);
     uint32_t bpr, bpi, buf_len;

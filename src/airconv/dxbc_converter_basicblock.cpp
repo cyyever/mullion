@@ -478,7 +478,8 @@ llvm::Expected<llvm::BasicBlock *> convert_basicblocks(
   for (auto &[current, bb] : visit_order) {
     builder.SetInsertPoint(bb);
 
-    current->instructions.for_each(dxbc);
+    for (const auto &inst : current->instructions)
+      std::visit(dxbc, inst);
 
     if (auto err = std::visit(
           patterns{

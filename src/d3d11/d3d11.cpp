@@ -163,7 +163,7 @@ D3D11CoreCreateDevice(IDXGIFactory *pFactory, IDXGIAdapter *pAdapter,
         dxgi_adapter.ptr(), devFeatureLevel, Flags);
 
     return device->QueryInterface(IID_PPV_ARGS(ppDevice));
-  } catch (const MTLD3DError &e) {
+  } catch (const std::runtime_error &e) {
     Logger::err("D3D11CoreCreateDevice: Failed to create D3D11 device");
     return E_FAIL;
   } catch (const std::bad_alloc &) {
@@ -347,7 +347,7 @@ extern "C" HRESULT __stdcall D3D11On12CreateDevice(
     if (ppDevice)
       *ppDevice = device.ref();
     return ppDevice || ppImmediateContext ? S_OK : S_FALSE;
-  } catch (const MTLD3DError &e) {
+  } catch (const std::runtime_error &e) {
     Logger::err("D3D11On12CreateDevice: Failed to create D3D11 device");
     return E_FAIL;
   } catch (const std::bad_alloc &) {

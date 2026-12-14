@@ -477,8 +477,8 @@ public:
       default:
         MULLION_UNREACHABLE
       }
-    } catch (const MTLD3DError &err) {
-      ERR(err.message());
+    } catch (const std::runtime_error &err) {
+      ERR(err.what());
       return E_FAIL;
     }
   }
@@ -513,8 +513,8 @@ public:
         return CreateStagingTexture<tag>(this, &desc, pInitialData, ppTexture);
       }
       return S_OK;
-    } catch (const MTLD3DError &err) {
-      ERR(err.message());
+    } catch (const std::runtime_error &err) {
+      ERR(err.what());
       return E_FAIL;
     }
   }

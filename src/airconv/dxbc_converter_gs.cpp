@@ -117,20 +117,25 @@ fixed_stream_primitives(const SM50ShaderInternal &shader) {
     if (std::ranges::find(seen, block) != seen.end())
       return {};
     seen.push_back(block);
-    block->instructions.for_each(patterns{
-        [&](const InstEmit &emit) {
-          emitted++;
-          if (emit.stream >= 4)
-            return;
-          if (++strip[emit.stream] >= per_primitive)
-            primitives[emit.stream]++;
-        },
-        [&](const InstCut &cut) {
-          if (cut.stream < 4)
-            strip[cut.stream] = 0;
-        },
-        [](const auto &) {},
-    });
+    for (const auto &inst : block->instructions) {
+      std::visit(
+          patterns{
+              [&](const InstEmit &emit) {
+                emitted++;
+                if (emit.stream >= 4)
+                  return;
+                if (++strip[emit.stream] >= per_primitive)
+                  primitives[emit.stream]++;
+              },
+              [&](const InstCut &cut) {
+                if (cut.stream < 4)
+                  strip[cut.stream] = 0;
+              },
+              [](const auto &) {},
+          },
+          inst
+      );
+    }
     const BasicBlock *next = nullptr;
     std::visit(
         patterns{

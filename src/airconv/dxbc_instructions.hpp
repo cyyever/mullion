@@ -24,7 +24,8 @@
 #include <string>
 #include <string_view>
 #include <variant>
-#include "packed_variant_list.hpp"
+#include <variant>
+#include <vector>
 
 // what a shader's tokens must be: one that is not refuses the shader (Refuse)
 #define DXASSERT_DXBC(x)                                                                                               \
@@ -764,7 +765,7 @@ struct InstCut {
   uint32_t stream = 0;
 };
 
-using InstructionList = PackedVariantList<
+using Instruction = std::variant<
   /* Generic */
   InstMov, InstMovConditional, InstSwapConditional,                      //
   InstDotProduct, InstSinCos,                                            //
@@ -790,7 +791,7 @@ using InstructionList = PackedVariantList<
   InstAtomicImmCmpExchange, //
   InstAtomicImmIncrement, InstAtomicImmDecrement>;
 
-using Instruction = InstructionList::variant;
+using InstructionList = std::vector<Instruction>;
 
 // a shader whose tokens the converter cannot take (a garbled container let past its hash, or what it does not handle
 // yet), by the first reason on the thread reading it. reading goes on with stand-ins and SM50Initialize refuses the

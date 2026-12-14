@@ -1,5 +1,5 @@
 #include <algorithm>
-#include <numeric>
+#include <ranges>
 #include <map>
 #include <atomic>
 #include <chrono>
@@ -51,67 +51,31 @@ void FilterModesByDesc(std::vector<DXGI_MODE_DESC1> &Modes,
                   TargetMode.Format == mode.Format;
   }
 
-  for (auto it = Modes.begin(); it != Modes.end();) {
-    bool skipMode = it->Stereo != TargetMode.Stereo;
-
-    if (testScanlineOrder)
-      skipMode |= it->ScanlineOrdering != TargetMode.ScanlineOrdering;
-
-    if (testScaling)
-      skipMode |= it->Scaling != TargetMode.Scaling;
-
-    if (testFormat)
-      skipMode |= it->Format != TargetMode.Format;
-
-    it = skipMode ? Modes.erase(it) : ++it;
-  }
+  std::erase_if(Modes, [&](const DXGI_MODE_DESC1 &mode) {
+    return mode.Stereo != TargetMode.Stereo ||
+           (testScanlineOrder && mode.ScanlineOrdering != TargetMode.ScanlineOrdering) ||
+           (testScaling && mode.Scaling != TargetMode.Scaling) ||
+           (testFormat && mode.Format != TargetMode.Format);
+  });
 
   // Filter by closest resolution
-  uint32_t minDiffResolution = 0;
-
-  if (TargetMode.Width) {
-    minDiffResolution = std::accumulate(
-        Modes.begin(), Modes.end(), std::numeric_limits<uint32_t>::max(),
-        [&TargetMode](uint32_t current, const DXGI_MODE_DESC1 &mode) {
-          uint32_t diff = std::abs(int32_t(TargetMode.Width - mode.Width)) +
-                          std::abs(int32_t(TargetMode.Height - mode.Height));
-          return std::min(current, diff);
-        });
-
-    for (auto it = Modes.begin(); it != Modes.end();) {
-      uint32_t diff = std::abs(int32_t(TargetMode.Width - it->Width)) +
-                      std::abs(int32_t(TargetMode.Height - it->Height));
-
-      bool skipMode = diff != minDiffResolution;
-      it = skipMode ? Modes.erase(it) : ++it;
-    }
+  if (TargetMode.Width && !Modes.empty()) {
+    auto resDiff = [&](const DXGI_MODE_DESC1 &mode) -> uint32_t {
+      return std::abs(int32_t(TargetMode.Width - mode.Width)) + std::abs(int32_t(TargetMode.Height - mode.Height));
+    };
+    uint32_t minDiffResolution = std::ranges::min(Modes | std::views::transform(resDiff));
+    std::erase_if(Modes, [&](const DXGI_MODE_DESC1 &mode) { return resDiff(mode) != minDiffResolution; });
   }
 
   // Filter by closest refresh rate
-  uint64_t minDiffRefreshRate = 0;
-
-  if (TargetMode.RefreshRate.Numerator && TargetMode.RefreshRate.Denominator) {
-    minDiffRefreshRate = std::accumulate(
-        Modes.begin(), Modes.end(), std::numeric_limits<uint64_t>::max(),
-        [&TargetMode](uint64_t current, const DXGI_MODE_DESC1 &mode) {
-          uint64_t rate = uint64_t(mode.RefreshRate.Numerator) *
-                          uint64_t(TargetMode.RefreshRate.Denominator) /
-                          uint64_t(mode.RefreshRate.Denominator);
-          uint64_t diff = std::abs(
-              int64_t(rate - uint64_t(TargetMode.RefreshRate.Numerator)));
-          return std::min(current, diff);
-        });
-
-    for (auto it = Modes.begin(); it != Modes.end();) {
-      uint64_t rate = uint64_t(it->RefreshRate.Numerator) *
-                      uint64_t(TargetMode.RefreshRate.Denominator) /
-                      uint64_t(it->RefreshRate.Denominator);
-      uint64_t diff =
-          std::abs(int64_t(rate - uint64_t(TargetMode.RefreshRate.Numerator)));
-
-      bool skipMode = diff != minDiffRefreshRate;
-      it = skipMode ? Modes.erase(it) : ++it;
-    }
+  if (TargetMode.RefreshRate.Numerator && TargetMode.RefreshRate.Denominator && !Modes.empty()) {
+    auto rateDiff = [&](const DXGI_MODE_DESC1 &mode) -> uint64_t {
+      uint64_t rate = uint64_t(mode.RefreshRate.Numerator) * uint64_t(TargetMode.RefreshRate.Denominator) /
+                      uint64_t(mode.RefreshRate.Denominator);
+      return std::abs(int64_t(rate - uint64_t(TargetMode.RefreshRate.Numerator)));
+    };
+    uint64_t minDiffRefreshRate = std::ranges::min(Modes | std::views::transform(rateDiff));
+    std::erase_if(Modes, [&](const DXGI_MODE_DESC1 &mode) { return rateDiff(mode) != minDiffRefreshRate; });
   }
 }
 
