@@ -4625,12 +4625,6 @@ public:
     case CommandBufferState::RenderPipelineReady:
     case CommandBufferState::TessellationRenderPipelineReady:
     case CommandBufferState::GeometryRenderPipelineReady: {
-      // EmitCommand([](CommandChunk::context &ctx) {
-      //   ctx.render_encoder->endEncoding();
-      //   ctx.render_encoder = nullptr;
-      //   ctx.dsv_planar_flags = 0;
-      // });
-      // vro_state.endEncoder();
       EmitST([](ArgumentEncodingContext& enc) {
         enc.endPass();
       });

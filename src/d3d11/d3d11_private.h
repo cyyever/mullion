@@ -14,8 +14,3 @@ extern "C" void _massert (const char *_Message, const char *_File, unsigned _Lin
 #define UNREACHABLE                                                                                                    \
   Logger::err(str::format(__FILE__, ":", __FUNCTION__, " runs into an unreachable path."));                            \
   __builtin_unreachable();
-
-template <class... Ts> struct patterns : Ts... {
-  using Ts::operator()...;
-};
-template <class... Ts> patterns(Ts...) -> patterns<Ts...>;

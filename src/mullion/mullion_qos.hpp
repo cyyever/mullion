@@ -36,8 +36,6 @@ Render() {
 }
 
 } // namespace mullion::qos
-
-#include <atomic>
 #include <chrono>
 
 namespace mullion::pipeline_waits {

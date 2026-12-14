@@ -30,7 +30,6 @@
 #include "DXBCParser/BlobContainer.h"
 #include "DXBCParser/d3d12tokenizedprogramformat.hpp"
 #include "DXBCParser/DXBCUtils.h"
-#include "util_env.hpp"
 #include <algorithm>
 #include <bit>
 #include <bitset>

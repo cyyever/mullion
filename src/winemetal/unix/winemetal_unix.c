@@ -65,7 +65,7 @@ static bool encoder_errors;
 
 __attribute__((constructor)) static void
 init_encoder_errors(void) {
-  encoder_errors = getenv("MULLION_D3D12_GPU_ERRORS") || getenv("DXMT_D3D12_GPU_ERRORS");
+  encoder_errors = getenv("MULLION_D3D12_GPU_ERRORS") != NULL;
 }
 
 static NTSTATUS
@@ -99,7 +99,7 @@ _NSString_getCString(void *obj) {
 // state per device, of 1 MB, which Metal fills between command buffers. Metal 4's queues take it per command buffer,
 // so their command buffers have none
 static id<MTLLogState>
-queue_log_state(id<MTLDevice> device) API_AVAILABLE(macos(15.0)) {
+queue_log_state(id<MTLDevice> device) {
   static bool asked, on;
   static id<MTLLogState> state;
   static os_unfair_lock lock = OS_UNFAIR_LOCK_INIT;
@@ -132,16 +132,14 @@ static NTSTATUS
 CREATES(_MTLDevice_newCommandQueue)(void *obj) {
   struct unixcall_generic_obj_uint64_obj_ret *params = obj;
   id<MTLDevice> device = (id<MTLDevice>)params->handle;
-  if (@available(macOS 15.0, *)) {
-    id<MTLLogState> log = queue_log_state(device);
-    if (log) {
-      MTLCommandQueueDescriptor *desc = [[MTLCommandQueueDescriptor alloc] init];
-      desc.maxCommandBufferCount = params->arg;
-      desc.logState = log;
-      params->ret = (obj_handle_t)[device newCommandQueueWithDescriptor:desc];
-      [desc release];
-      return STATUS_SUCCESS;
-    }
+  id<MTLLogState> log = queue_log_state(device);
+  if (log) {
+    MTLCommandQueueDescriptor *desc = [[MTLCommandQueueDescriptor alloc] init];
+    desc.maxCommandBufferCount = params->arg;
+    desc.logState = log;
+    params->ret = (obj_handle_t)[device newCommandQueueWithDescriptor:desc];
+    [desc release];
+    return STATUS_SUCCESS;
   }
   params->ret = (obj_handle_t)[device newCommandQueueWithMaxCommandBufferCount:params->arg];
   return STATUS_SUCCESS;
@@ -228,10 +226,8 @@ CREATES(_MTLDevice_newSamplerState)(void *obj) {
   sampler_desc.lodAverage = info->lod_average;
   sampler_desc.normalizedCoordinates = info->normalized_coords;
   sampler_desc.supportArgumentBuffers = info->support_argument_buffers;
-  if (info->reduction_mode != WMTSamplerReductionModeWeightedAverage) {
-    if (@available(macOS 26.0, *))
-      sampler_desc.reductionMode = (MTLSamplerReductionMode)info->reduction_mode;
-  }
+  if (info->reduction_mode != WMTSamplerReductionModeWeightedAverage)
+    sampler_desc.reductionMode = (MTLSamplerReductionMode)info->reduction_mode;
 
   id<MTLSamplerState> sampler = [device newSamplerStateWithDescriptor:sampler_desc];
   info->gpu_resource_id = info->support_argument_buffers ? [sampler gpuResourceID]._impl : 0;
@@ -306,8 +302,7 @@ fill_texture_descriptor(MTLTextureDescriptor *desc, struct WMTTextureInfo *info)
   if (info->usage & WMTTextureUsageLossyCompression)
     desc.compressionType = MTLTextureCompressionTypeLossy;
   desc.resourceOptions = (MTLResourceOptions)info->options;
-  if (@available(macOS 26.0, *))
-    desc.placementSparsePageSize = (MTLSparsePageSize)info->placement_sparse_page_size;
+  desc.placementSparsePageSize = (MTLSparsePageSize)info->placement_sparse_page_size;
 };
 
 void
@@ -518,11 +513,8 @@ renderCommandEncoder(void *obj, const struct WMTSampleBufferAttachmentInfo *samp
   descriptor.renderTargetHeight = info->render_target_height;
   descriptor.renderTargetWidth = info->render_target_width;
   descriptor.visibilityResultBuffer = (id<MTLBuffer>)info->visibility_buffer;
-  // before macOS 26 a pass stores its counts, and a GPU that starts the pass over loses those before
-  if (info->visibility_accumulate) {
-    if (@available(macOS 26.0, *))
-      descriptor.visibilityResultType = MTLVisibilityResultTypeAccumulate;
-  }
+  if (info->visibility_accumulate)
+    descriptor.visibilityResultType = MTLVisibilityResultTypeAccumulate;
 
   sample_positions(descriptor, info);
 
@@ -656,7 +648,7 @@ CREATES(_MTLDevice_newRenderPipelineState)(void *obj) {
 
 // the device's Metal 4 compiler, made once
 static id<MTL4Compiler>
-API_AVAILABLE(macos(26.0)) device_compiler(id<MTLDevice> device) {
+device_compiler(id<MTLDevice> device) {
   static char key;
   @synchronized(device) {
     id<MTL4Compiler> compiler = objc_getAssociatedObject(device, &key);
@@ -740,27 +732,19 @@ CREATES(_MTLDevice_newMeshRenderPipelineState)(void *obj) {
   descriptor.objectThreadgroupSizeIsMultipleOfThreadExecutionWidth = info->object_tgsize_is_multiple_of_sgwidth;
   descriptor.supportIndirectCommandBuffers = info->support_indirect_command_buffers;
 
-  MTLPipelineOption options = MTLPipelineOptionNone;
-#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 150000
-  if (@available(macOS 15, *)) {
-    if (info->num_binary_archives_for_lookup && info->binary_archives_for_lookup.ptr)
-      descriptor.binaryArchives = [NSArray arrayWithObjects:(id<MTLBinaryArchive> *)info->binary_archives_for_lookup.ptr
-                                                      count:info->num_binary_archives_for_lookup];
-    options = info->fail_on_binary_archive_miss ? MTLPipelineOptionFailOnBinaryArchiveMiss : MTLPipelineOptionNone;
-  }
-#endif
+  if (info->num_binary_archives_for_lookup && info->binary_archives_for_lookup.ptr)
+    descriptor.binaryArchives = [NSArray arrayWithObjects:(id<MTLBinaryArchive> *)info->binary_archives_for_lookup.ptr
+                                                    count:info->num_binary_archives_for_lookup];
+  MTLPipelineOption options =
+      info->fail_on_binary_archive_miss ? MTLPipelineOptionFailOnBinaryArchiveMiss : MTLPipelineOptionNone;
   NSError *err = NULL;
   params->ret_pso = (obj_handle_t)[(id<MTLDevice>)params->device newRenderPipelineStateWithMeshDescriptor:descriptor
                                                                                                   options:options
                                                                                                reflection:nil
                                                                                                     error:&err];
   params->ret_error = (obj_handle_t)[err retain];
-#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 150000
-  if (@available(macOS 15, *)) {
-    if (params->ret_pso && info->keep_for_binary_archive)
-      objc_setAssociatedObject((id)params->ret_pso, &archive_descriptor, descriptor, OBJC_ASSOCIATION_RETAIN);
-  }
-#endif
+  if (params->ret_pso && info->keep_for_binary_archive)
+    objc_setAssociatedObject((id)params->ret_pso, &archive_descriptor, descriptor, OBJC_ASSOCIATION_RETAIN);
   [descriptor release];
   return STATUS_SUCCESS;
 }
@@ -1201,8 +1185,7 @@ _MTLRenderCommandEncoder_encodeCommands(void *obj) {
     }
     case WMTRenderCommandSetDepthTestBounds: {
       struct wmtcmd_render_setdepthtestbounds *body = (struct wmtcmd_render_setdepthtestbounds *)next;
-      if (@available(macOS 26.0, *))
-        [encoder setDepthTestMinBound:body->min maxBound:body->max];
+      [encoder setDepthTestMinBound:body->min maxBound:body->max];
       break;
     }
     case WMTRenderCommandSetVisibilityMode: {
@@ -1490,53 +1473,51 @@ _MTLCommandBuffer_presentDrawableAfterMinimumDuration(void *obj) {
 static bool
 vertex_values_work(id<MTLDevice> device) {
   bool works = false;
-  if (@available(macOS 26.0, *)) {
-    @autoreleasepool {
-      NSString *source = @"#include <metal_stdlib>\n"
-                          "using namespace metal;\n"
-                          "struct V { float4 p [[position]]; float a [[user(a), flat]]; };\n"
-                          "vertex V vs(uint id [[vertex_id]]) {\n"
-                          "  float2 q = float2((id << 1) & 2, id & 2);\n"
-                          "  V v; v.p = float4(q * float2(4, -4) + float2(-1, 1), 0.5, 1); v.a = 1 + id * 2; return v;\n"
-                          "}\n"
-                          "struct In { float4 p [[position]]; vertex_value<float> a [[user(a)]]; };\n"
-                          "fragment float4 ps(In in [[stage_in]]) {\n"
-                          "  return float4(in.a.get(vertex_index::first), in.a.get(vertex_index::second),\n"
-                          "                in.a.get(vertex_index::third), 1);\n"
-                          "}\n";
-      MTLCompileOptions *options = [[MTLCompileOptions new] autorelease];
-      options.languageVersion = MTLLanguageVersion4_0;
-      id<MTLLibrary> library = [[device newLibraryWithSource:source options:options error:nil] autorelease];
-      MTLRenderPipelineDescriptor *desc = [[MTLRenderPipelineDescriptor new] autorelease];
-      desc.vertexFunction = [[library newFunctionWithName:@"vs"] autorelease];
-      desc.fragmentFunction = [[library newFunctionWithName:@"ps"] autorelease];
-      desc.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA32Float;
-      id<MTLRenderPipelineState> state =
-          library ? [[device newRenderPipelineStateWithDescriptor:desc error:nil] autorelease] : nil;
-      MTLTextureDescriptor *target = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA32Float
-                                                                                        width:4
-                                                                                       height:4
-                                                                                    mipmapped:NO];
-      target.usage = MTLTextureUsageRenderTarget;
-      target.storageMode = MTLStorageModeShared;
-      id<MTLTexture> texture = [[device newTextureWithDescriptor:target] autorelease];
-      id<MTLCommandQueue> queue = [[device newCommandQueue] autorelease];
-      if (state && texture && queue) {
-        MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
-        pass.colorAttachments[0].texture = texture;
-        pass.colorAttachments[0].loadAction = MTLLoadActionClear;
-        pass.colorAttachments[0].storeAction = MTLStoreActionStore;
-        id<MTLCommandBuffer> commands = [queue commandBuffer];
-        id<MTLRenderCommandEncoder> encoder = [commands renderCommandEncoderWithDescriptor:pass];
-        [encoder setRenderPipelineState:state];
-        [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
-        [encoder endEncoding];
-        [commands commit];
-        [commands waitUntilCompleted];
-        float pixel[4] = {0};
-        [texture getBytes:pixel bytesPerRow:4 * 16 fromRegion:MTLRegionMake2D(0, 0, 1, 1) mipmapLevel:0];
-        works = commands.status == MTLCommandBufferStatusCompleted && pixel[0] == 1 && pixel[1] == 3 && pixel[2] == 5;
-      }
+  @autoreleasepool {
+    NSString *source = @"#include <metal_stdlib>\n"
+                        "using namespace metal;\n"
+                        "struct V { float4 p [[position]]; float a [[user(a), flat]]; };\n"
+                        "vertex V vs(uint id [[vertex_id]]) {\n"
+                        "  float2 q = float2((id << 1) & 2, id & 2);\n"
+                        "  V v; v.p = float4(q * float2(4, -4) + float2(-1, 1), 0.5, 1); v.a = 1 + id * 2; return v;\n"
+                        "}\n"
+                        "struct In { float4 p [[position]]; vertex_value<float> a [[user(a)]]; };\n"
+                        "fragment float4 ps(In in [[stage_in]]) {\n"
+                        "  return float4(in.a.get(vertex_index::first), in.a.get(vertex_index::second),\n"
+                        "                in.a.get(vertex_index::third), 1);\n"
+                        "}\n";
+    MTLCompileOptions *options = [[MTLCompileOptions new] autorelease];
+    options.languageVersion = MTLLanguageVersion4_0;
+    id<MTLLibrary> library = [[device newLibraryWithSource:source options:options error:nil] autorelease];
+    MTLRenderPipelineDescriptor *desc = [[MTLRenderPipelineDescriptor new] autorelease];
+    desc.vertexFunction = [[library newFunctionWithName:@"vs"] autorelease];
+    desc.fragmentFunction = [[library newFunctionWithName:@"ps"] autorelease];
+    desc.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA32Float;
+    id<MTLRenderPipelineState> state =
+        library ? [[device newRenderPipelineStateWithDescriptor:desc error:nil] autorelease] : nil;
+    MTLTextureDescriptor *target = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA32Float
+                                                                                      width:4
+                                                                                     height:4
+                                                                                  mipmapped:NO];
+    target.usage = MTLTextureUsageRenderTarget;
+    target.storageMode = MTLStorageModeShared;
+    id<MTLTexture> texture = [[device newTextureWithDescriptor:target] autorelease];
+    id<MTLCommandQueue> queue = [[device newCommandQueue] autorelease];
+    if (state && texture && queue) {
+      MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+      pass.colorAttachments[0].texture = texture;
+      pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+      pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+      id<MTLCommandBuffer> commands = [queue commandBuffer];
+      id<MTLRenderCommandEncoder> encoder = [commands renderCommandEncoderWithDescriptor:pass];
+      [encoder setRenderPipelineState:state];
+      [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+      [encoder endEncoding];
+      [commands commit];
+      [commands waitUntilCompleted];
+      float pixel[4] = {0};
+      [texture getBytes:pixel bytesPerRow:4 * 16 fromRegion:MTLRegionMake2D(0, 0, 1, 1) mipmapLevel:0];
+      works = commands.status == MTLCommandBufferStatusCompleted && pixel[0] == 1 && pixel[1] == 3 && pixel[2] == 5;
     }
   }
   return works;
@@ -1568,54 +1549,52 @@ _MTLDevice_supportsShaderBarycentricCoordinates(void *obj) {
 static bool
 probe_sampler_reduction(id<MTLDevice> device) {
   bool honoured = false;
-  if (@available(macOS 26.0, *)) {
-    @autoreleasepool {
-      NSString *source = @"#include <metal_stdlib>\n"
-                          "using namespace metal;\n"
-                          "kernel void probe(texture2d<float> t [[texture(0)]], sampler lo [[sampler(0)]],\n"
-                          "                  sampler hi [[sampler(1)]], device float *out [[buffer(0)]]) {\n"
-                          "  out[0] = t.sample(lo, float2(0.5, 0.5), level(0)).r;\n"
-                          "  out[1] = t.sample(hi, float2(0.5, 0.5), level(0)).r;\n"
-                          "}\n";
-      NSError *error = nil;
-      id<MTLLibrary> library = [[device newLibraryWithSource:source options:nil error:&error] autorelease];
-      id<MTLFunction> function = [[library newFunctionWithName:@"probe"] autorelease];
-      id<MTLComputePipelineState> pipeline =
-          function ? [[device newComputePipelineStateWithFunction:function error:&error] autorelease] : nil;
-      MTLTextureDescriptor *desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
-                                                                                       width:2
-                                                                                      height:1
-                                                                                   mipmapped:NO];
-      desc.storageMode = MTLStorageModeShared;
-      id<MTLTexture> texture = [[device newTextureWithDescriptor:desc] autorelease];
-      const uint8_t texels[] = {0, 0, 0, 0, 255, 255, 255, 255};
-      [texture replaceRegion:MTLRegionMake2D(0, 0, 2, 1) mipmapLevel:0 withBytes:texels bytesPerRow:sizeof(texels)];
-      id<MTLSamplerState> samplers[2];
-      for (unsigned i = 0; i < 2; i++) {
-        MTLSamplerDescriptor *sampler_desc = [[MTLSamplerDescriptor alloc] init];
-        sampler_desc.minFilter = sampler_desc.magFilter = MTLSamplerMinMagFilterLinear;
-        sampler_desc.mipFilter = MTLSamplerMipFilterLinear;
-        sampler_desc.reductionMode = i ? MTLSamplerReductionModeMaximum : MTLSamplerReductionModeMinimum;
-        samplers[i] = [[device newSamplerStateWithDescriptor:sampler_desc] autorelease];
-        [sampler_desc release];
-      }
-      id<MTLBuffer> out =
-          [[device newBufferWithLength:2 * sizeof(float) options:MTLResourceStorageModeShared] autorelease];
-      id<MTLCommandQueue> queue = [[device newCommandQueue] autorelease];
-      if (pipeline && texture && samplers[0] && samplers[1] && out && queue) {
-        id<MTLCommandBuffer> cmdbuf = [queue commandBuffer];
-        id<MTLComputeCommandEncoder> encoder = [cmdbuf computeCommandEncoder];
-        [encoder setComputePipelineState:pipeline];
-        [encoder setTexture:texture atIndex:0];
-        [encoder setSamplerStates:samplers withRange:NSMakeRange(0, 2)];
-        [encoder setBuffer:out offset:0 atIndex:0];
-        [encoder dispatchThreads:MTLSizeMake(1, 1, 1) threadsPerThreadgroup:MTLSizeMake(1, 1, 1)];
-        [encoder endEncoding];
-        [cmdbuf commit];
-        [cmdbuf waitUntilCompleted];
-        const float *read = out.contents;
-        honoured = cmdbuf.status == MTLCommandBufferStatusCompleted && read[0] == 0.0f && read[1] == 1.0f;
-      }
+  @autoreleasepool {
+    NSString *source = @"#include <metal_stdlib>\n"
+                        "using namespace metal;\n"
+                        "kernel void probe(texture2d<float> t [[texture(0)]], sampler lo [[sampler(0)]],\n"
+                        "                  sampler hi [[sampler(1)]], device float *out [[buffer(0)]]) {\n"
+                        "  out[0] = t.sample(lo, float2(0.5, 0.5), level(0)).r;\n"
+                        "  out[1] = t.sample(hi, float2(0.5, 0.5), level(0)).r;\n"
+                        "}\n";
+    NSError *error = nil;
+    id<MTLLibrary> library = [[device newLibraryWithSource:source options:nil error:&error] autorelease];
+    id<MTLFunction> function = [[library newFunctionWithName:@"probe"] autorelease];
+    id<MTLComputePipelineState> pipeline =
+        function ? [[device newComputePipelineStateWithFunction:function error:&error] autorelease] : nil;
+    MTLTextureDescriptor *desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatRGBA8Unorm
+                                                                                     width:2
+                                                                                    height:1
+                                                                                 mipmapped:NO];
+    desc.storageMode = MTLStorageModeShared;
+    id<MTLTexture> texture = [[device newTextureWithDescriptor:desc] autorelease];
+    const uint8_t texels[] = {0, 0, 0, 0, 255, 255, 255, 255};
+    [texture replaceRegion:MTLRegionMake2D(0, 0, 2, 1) mipmapLevel:0 withBytes:texels bytesPerRow:sizeof(texels)];
+    id<MTLSamplerState> samplers[2];
+    for (unsigned i = 0; i < 2; i++) {
+      MTLSamplerDescriptor *sampler_desc = [[MTLSamplerDescriptor alloc] init];
+      sampler_desc.minFilter = sampler_desc.magFilter = MTLSamplerMinMagFilterLinear;
+      sampler_desc.mipFilter = MTLSamplerMipFilterLinear;
+      sampler_desc.reductionMode = i ? MTLSamplerReductionModeMaximum : MTLSamplerReductionModeMinimum;
+      samplers[i] = [[device newSamplerStateWithDescriptor:sampler_desc] autorelease];
+      [sampler_desc release];
+    }
+    id<MTLBuffer> out =
+        [[device newBufferWithLength:2 * sizeof(float) options:MTLResourceStorageModeShared] autorelease];
+    id<MTLCommandQueue> queue = [[device newCommandQueue] autorelease];
+    if (pipeline && texture && samplers[0] && samplers[1] && out && queue) {
+      id<MTLCommandBuffer> cmdbuf = [queue commandBuffer];
+      id<MTLComputeCommandEncoder> encoder = [cmdbuf computeCommandEncoder];
+      [encoder setComputePipelineState:pipeline];
+      [encoder setTexture:texture atIndex:0];
+      [encoder setSamplerStates:samplers withRange:NSMakeRange(0, 2)];
+      [encoder setBuffer:out offset:0 atIndex:0];
+      [encoder dispatchThreads:MTLSizeMake(1, 1, 1) threadsPerThreadgroup:MTLSizeMake(1, 1, 1)];
+      [encoder endEncoding];
+      [cmdbuf commit];
+      [cmdbuf waitUntilCompleted];
+      const float *read = out.contents;
+      honoured = cmdbuf.status == MTLCommandBufferStatusCompleted && read[0] == 0.0f && read[1] == 1.0f;
     }
   }
   return honoured;
@@ -1684,64 +1663,16 @@ _MTLCaptureManager_startCapture(void *obj) {
   return STATUS_SUCCESS;
 }
 
-#include <signal.h>
-
-void
-temp_handler(int signum) {
-  fprintf(stderr, "received signal %d in temp_handler(), and it may cause problem!\n", signum);
-}
-
-static const int SIGNALS[] = {
-    SIGHUP,
-    SIGINT,
-    SIGTERM,
-    SIGUSR2,
-    SIGILL,
-    SIGTRAP,
-    SIGABRT,
-    SIGFPE,
-    SIGBUS,
-    SIGSEGV,
-    SIGQUIT
-#ifdef SIGSYS
-    ,
-    SIGSYS
-#endif
-#ifdef SIGXCPU
-    ,
-    SIGXCPU
-#endif
-#ifdef SIGXFSZ
-    ,
-    SIGXFSZ
-#endif
-#ifdef SIGEMT
-    ,
-    SIGEMT
-#endif
-    ,
-    SIGUSR1
-#ifdef SIGINFO
-    ,
-    SIGINFO
-#endif
-};
-
 // whether the descriptor takes what the info asks of the motion vectors
 static bool
 temporal_scaler_motion(MTLFXTemporalScalerDescriptor *desc, const struct WMTFXTemporalScalerInfo *info) {
-#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 270000
-  if (@available(macOS 27.0, *)) {
-    desc.jitteredMotionVectorsEnabled = info->jittered_motion_vectors;
-    if (info->output_resolution_motion_vectors) {
-      if (![desc respondsToSelector:@selector(setOutputResolutionMotionVectorsEnabled:)])
-        return false;
-      desc.outputResolutionMotionVectorsEnabled = YES;
-    }
-    return true;
+  desc.jitteredMotionVectorsEnabled = info->jittered_motion_vectors;
+  if (info->output_resolution_motion_vectors) {
+    if (![desc respondsToSelector:@selector(setOutputResolutionMotionVectorsEnabled:)])
+      return false;
+    desc.outputResolutionMotionVectorsEnabled = YES;
   }
-#endif
-  return !info->jittered_motion_vectors && !info->output_resolution_motion_vectors;
+  return true;
 }
 
 // a mask of how much each pixel takes of its current color, where the info has one (macOS 14.4)
@@ -1842,31 +1773,13 @@ CREATES(_MTLDevice_newTemporalScaler)(void *obj) {
   desc.inputContentMaxScale = info->input_content_max_scale;
   desc.inputContentMinScale = info->input_content_min_scale;
   desc.inputContentPropertiesEnabled = info->input_content_properties_enabled;
-  #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 150000
-  if (@available(macOS 15, *)) {
-    desc.requiresSynchronousInitialization = info->requires_synchronous_initialization;
-  }
-  #endif
+  desc.requiresSynchronousInitialization = info->requires_synchronous_initialization;
   desc.autoExposureEnabled = info->auto_exposure;
   temporal_scaler_reactive(desc, info);
-
-  struct sigaction old_action[sizeof(SIGNALS) / sizeof(int)], new_action;
-  if (@available(macOS 16, *)) {} else {
-    new_action.sa_handler = temp_handler;
-    sigemptyset(&new_action.sa_mask);
-    new_action.sa_flags = 0;
-    for (unsigned int i = 0; i < sizeof(SIGNALS) / sizeof(int); i++)
-      sigaction(SIGNALS[i], &new_action, &old_action[i]);
-  }
 
   params->ret = (obj_handle_t)[desc newTemporalScalerWithDevice:(id<MTLDevice>)params->device];
   if (params->ret && info->warm)
     temporal_scaler_warm((id<MTLDevice>)params->device, (id<MTLFXTemporalScaler>)params->ret, info);
-
-  if (@available(macOS 16, *)) {} else {
-    for (unsigned int i = 0; i < sizeof(SIGNALS) / sizeof(int); i++)
-      sigaction(SIGNALS[i], &old_action[i], NULL);
-  }
 
   [desc release];
   return STATUS_SUCCESS;
@@ -1893,21 +1806,17 @@ CREATES(_MTLDevice_newSpatialScaler)(void *obj) {
 // where each input's content starts in its texture, where MetalFX takes it (macOS 27)
 static void
 temporal_scaler_offsets(id object, const struct WMTFXTemporalScalerProps *props) {
-#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 270000
-  if (@available(macOS 27.0, *)) {
-    id<MTLFXTemporalScalerBase> scaler = object;
-    if (![scaler respondsToSelector:@selector(setColorContentOffsetX:)])
-      return;
-    scaler.colorContentOffsetX = props->color_offset_x;
-    scaler.colorContentOffsetY = props->color_offset_y;
-    scaler.depthContentOffsetX = props->depth_offset_x;
-    scaler.depthContentOffsetY = props->depth_offset_y;
-    scaler.motionContentOffsetX = props->motion_offset_x;
-    scaler.motionContentOffsetY = props->motion_offset_y;
-    scaler.reactiveMaskContentOffsetX = props->reactive_offset_x;
-    scaler.reactiveMaskContentOffsetY = props->reactive_offset_y;
-  }
-#endif
+  id<MTLFXTemporalScalerBase> scaler = object;
+  if (![scaler respondsToSelector:@selector(setColorContentOffsetX:)])
+    return;
+  scaler.colorContentOffsetX = props->color_offset_x;
+  scaler.colorContentOffsetY = props->color_offset_y;
+  scaler.depthContentOffsetX = props->depth_offset_x;
+  scaler.depthContentOffsetY = props->depth_offset_y;
+  scaler.motionContentOffsetX = props->motion_offset_x;
+  scaler.motionContentOffsetY = props->motion_offset_y;
+  scaler.reactiveMaskContentOffsetX = props->reactive_offset_x;
+  scaler.reactiveMaskContentOffsetY = props->reactive_offset_y;
 }
 
 static NTSTATUS
@@ -1953,26 +1862,24 @@ static NTSTATUS
 CREATES(_MTLDevice_newSpatialScaler4)(void *obj) {
   struct unixcall_mtldevice_newfxspatialscaler *params = obj;
   params->ret = NULL_OBJECT_HANDLE;
-  if (@available(macOS 26.0, *)) {
-    id<MTLDevice> device = (id<MTLDevice>)params->device;
-    const struct WMTFXSpatialScalerInfo *info = params->info.ptr;
-    id<MTL4Compiler> compiler;
-    MTLFXSpatialScalerDescriptor *desc;
+  id<MTLDevice> device = (id<MTLDevice>)params->device;
+  const struct WMTFXSpatialScalerInfo *info = params->info.ptr;
+  id<MTL4Compiler> compiler;
+  MTLFXSpatialScalerDescriptor *desc;
 
-    if (![MTLFXSpatialScalerDescriptor supportsMetal4FX:device] || !(compiler = device_compiler(device)))
-      return STATUS_SUCCESS;
-    desc = [[MTLFXSpatialScalerDescriptor alloc] init];
-    desc.colorTextureFormat = to_metal_pixel_format(info->color_format);
-    desc.outputTextureFormat = to_metal_pixel_format(info->output_format);
-    desc.inputWidth = info->input_width;
-    desc.inputHeight = info->input_height;
-    desc.outputWidth = info->output_width;
-    desc.outputHeight = info->output_height;
-    if (info->hdr)
-      desc.colorProcessingMode = MTLFXSpatialScalerColorProcessingModeHDR;
-    params->ret = (obj_handle_t)[desc newSpatialScalerWithDevice:device compiler:compiler];
-    [desc release];
-  }
+  if (![MTLFXSpatialScalerDescriptor supportsMetal4FX:device] || !(compiler = device_compiler(device)))
+    return STATUS_SUCCESS;
+  desc = [[MTLFXSpatialScalerDescriptor alloc] init];
+  desc.colorTextureFormat = to_metal_pixel_format(info->color_format);
+  desc.outputTextureFormat = to_metal_pixel_format(info->output_format);
+  desc.inputWidth = info->input_width;
+  desc.inputHeight = info->input_height;
+  desc.outputWidth = info->output_width;
+  desc.outputHeight = info->output_height;
+  if (info->hdr)
+    desc.colorProcessingMode = MTLFXSpatialScalerColorProcessingModeHDR;
+  params->ret = (obj_handle_t)[desc newSpatialScalerWithDevice:device compiler:compiler];
+  [desc release];
   return STATUS_SUCCESS;
 }
 
@@ -2012,7 +1919,7 @@ static NTSTATUS _MTLCommandBuffer_encodeFrameInterpolation(void *obj);
 
 // As temporal_scaler_warm, for a Metal 4 scaler
 static void
-API_AVAILABLE(macos(26.0)) temporal_scaler_warm4(id<MTLDevice> device, id<MTL4FXTemporalScaler> scaler,
+temporal_scaler_warm4(id<MTLDevice> device, id<MTL4FXTemporalScaler> scaler,
                                                  const struct WMTFXTemporalScalerInfo *info) {
   @autoreleasepool {
     id<MTLTexture> textures[5] = {nil, nil, nil, nil, nil};
@@ -2060,35 +1967,33 @@ static NTSTATUS
 CREATES(_MTLDevice_newTemporalScaler4)(void *obj) {
   struct unixcall_mtldevice_newfxtemporalscaler *params = obj;
   params->ret = NULL_OBJECT_HANDLE;
-  if (@available(macOS 26.0, *)) {
-    id<MTLDevice> device = (id<MTLDevice>)params->device;
-    const struct WMTFXTemporalScalerInfo *info = params->info.ptr;
-    MTLFXTemporalScalerDescriptor *desc;
-    id<MTL4Compiler> compiler;
+  id<MTLDevice> device = (id<MTLDevice>)params->device;
+  const struct WMTFXTemporalScalerInfo *info = params->info.ptr;
+  MTLFXTemporalScalerDescriptor *desc;
+  id<MTL4Compiler> compiler;
 
-    if (![MTLFXTemporalScalerDescriptor supportsMetal4FX:device] || !(compiler = device_compiler(device)))
-      return STATUS_SUCCESS;
-    desc = [[MTLFXTemporalScalerDescriptor alloc] init];
-    desc.colorTextureFormat = to_metal_pixel_format(info->color_format);
-    desc.outputTextureFormat = to_metal_pixel_format(info->output_format);
-    desc.depthTextureFormat = to_metal_pixel_format(info->depth_format);
-    desc.motionTextureFormat = to_metal_pixel_format(info->motion_format);
-    desc.inputWidth = info->input_width;
-    desc.inputHeight = info->input_height;
-    desc.outputWidth = info->output_width;
-    desc.outputHeight = info->output_height;
-    desc.inputContentMaxScale = info->input_content_max_scale;
-    desc.inputContentMinScale = info->input_content_min_scale;
-    desc.inputContentPropertiesEnabled = info->input_content_properties_enabled;
-    desc.requiresSynchronousInitialization = info->requires_synchronous_initialization;
-    desc.autoExposureEnabled = info->auto_exposure;
-    temporal_scaler_reactive(desc, info);
-    if (temporal_scaler_motion(desc, info))
-      params->ret = (obj_handle_t)[desc newTemporalScalerWithDevice:device compiler:compiler];
-    if (params->ret && info->warm)
-      temporal_scaler_warm4(device, (id<MTL4FXTemporalScaler>)params->ret, info);
-    [desc release];
-  }
+  if (![MTLFXTemporalScalerDescriptor supportsMetal4FX:device] || !(compiler = device_compiler(device)))
+    return STATUS_SUCCESS;
+  desc = [[MTLFXTemporalScalerDescriptor alloc] init];
+  desc.colorTextureFormat = to_metal_pixel_format(info->color_format);
+  desc.outputTextureFormat = to_metal_pixel_format(info->output_format);
+  desc.depthTextureFormat = to_metal_pixel_format(info->depth_format);
+  desc.motionTextureFormat = to_metal_pixel_format(info->motion_format);
+  desc.inputWidth = info->input_width;
+  desc.inputHeight = info->input_height;
+  desc.outputWidth = info->output_width;
+  desc.outputHeight = info->output_height;
+  desc.inputContentMaxScale = info->input_content_max_scale;
+  desc.inputContentMinScale = info->input_content_min_scale;
+  desc.inputContentPropertiesEnabled = info->input_content_properties_enabled;
+  desc.requiresSynchronousInitialization = info->requires_synchronous_initialization;
+  desc.autoExposureEnabled = info->auto_exposure;
+  temporal_scaler_reactive(desc, info);
+  if (temporal_scaler_motion(desc, info))
+    params->ret = (obj_handle_t)[desc newTemporalScalerWithDevice:device compiler:compiler];
+  if (params->ret && info->warm)
+    temporal_scaler_warm4(device, (id<MTL4FXTemporalScaler>)params->ret, info);
+  [desc release];
   return STATUS_SUCCESS;
 }
 
@@ -2096,40 +2001,38 @@ static NTSTATUS
 CREATES(_MTLDevice_newDenoisedScaler)(void *obj) {
   struct unixcall_mtldevice_newfxdenoisedscaler *params = obj;
   params->ret = NULL_OBJECT_HANDLE;
-  if (@available(macOS 26.0, *)) {
-    id<MTLDevice> device = (id<MTLDevice>)params->device;
-    const struct WMTFXDenoisedScalerInfo *info = params->info.ptr;
-    MTLFXTemporalDenoisedScalerDescriptor *desc;
-    id<MTL4Compiler> compiler = nil;
+  id<MTLDevice> device = (id<MTLDevice>)params->device;
+  const struct WMTFXDenoisedScalerInfo *info = params->info.ptr;
+  MTLFXTemporalDenoisedScalerDescriptor *desc;
+  id<MTL4Compiler> compiler = nil;
 
-    if (params->metal4 ? ![MTLFXTemporalDenoisedScalerDescriptor supportsMetal4FX:device]
-                                          : ![MTLFXTemporalDenoisedScalerDescriptor supportsDevice:device])
-      return STATUS_SUCCESS;
-    if (params->metal4 && !(compiler = device_compiler(device)))
-      return STATUS_SUCCESS;
-    desc = [[MTLFXTemporalDenoisedScalerDescriptor alloc] init];
-    desc.colorTextureFormat = to_metal_pixel_format(info->color_format);
-    desc.depthTextureFormat = to_metal_pixel_format(info->depth_format);
-    desc.motionTextureFormat = to_metal_pixel_format(info->motion_format);
-    desc.diffuseAlbedoTextureFormat = to_metal_pixel_format(info->diffuse_albedo_format);
-    desc.specularAlbedoTextureFormat = to_metal_pixel_format(info->specular_albedo_format);
-    desc.normalTextureFormat = to_metal_pixel_format(info->normal_format);
-    desc.roughnessTextureFormat = to_metal_pixel_format(info->roughness_format);
-    desc.outputTextureFormat = to_metal_pixel_format(info->output_format);
-    if (info->specular_hit_distance_format != WMTPixelFormatInvalid) {
-      desc.specularHitDistanceTextureEnabled = YES;
-      desc.specularHitDistanceTextureFormat = to_metal_pixel_format(info->specular_hit_distance_format);
-    }
-    desc.inputWidth = info->input_width;
-    desc.inputHeight = info->input_height;
-    desc.outputWidth = info->output_width;
-    desc.outputHeight = info->output_height;
-    desc.autoExposureEnabled = info->auto_exposure;
-    desc.requiresSynchronousInitialization = info->requires_synchronous_initialization;
-    params->ret = params->metal4 ? (obj_handle_t)[desc newTemporalDenoisedScalerWithDevice:device compiler:compiler]
-                                 : (obj_handle_t)[desc newTemporalDenoisedScalerWithDevice:device];
-    [desc release];
+  if (params->metal4 ? ![MTLFXTemporalDenoisedScalerDescriptor supportsMetal4FX:device]
+                                        : ![MTLFXTemporalDenoisedScalerDescriptor supportsDevice:device])
+    return STATUS_SUCCESS;
+  if (params->metal4 && !(compiler = device_compiler(device)))
+    return STATUS_SUCCESS;
+  desc = [[MTLFXTemporalDenoisedScalerDescriptor alloc] init];
+  desc.colorTextureFormat = to_metal_pixel_format(info->color_format);
+  desc.depthTextureFormat = to_metal_pixel_format(info->depth_format);
+  desc.motionTextureFormat = to_metal_pixel_format(info->motion_format);
+  desc.diffuseAlbedoTextureFormat = to_metal_pixel_format(info->diffuse_albedo_format);
+  desc.specularAlbedoTextureFormat = to_metal_pixel_format(info->specular_albedo_format);
+  desc.normalTextureFormat = to_metal_pixel_format(info->normal_format);
+  desc.roughnessTextureFormat = to_metal_pixel_format(info->roughness_format);
+  desc.outputTextureFormat = to_metal_pixel_format(info->output_format);
+  if (info->specular_hit_distance_format != WMTPixelFormatInvalid) {
+    desc.specularHitDistanceTextureEnabled = YES;
+    desc.specularHitDistanceTextureFormat = to_metal_pixel_format(info->specular_hit_distance_format);
   }
+  desc.inputWidth = info->input_width;
+  desc.inputHeight = info->input_height;
+  desc.outputWidth = info->output_width;
+  desc.outputHeight = info->output_height;
+  desc.autoExposureEnabled = info->auto_exposure;
+  desc.requiresSynchronousInitialization = info->requires_synchronous_initialization;
+  params->ret = params->metal4 ? (obj_handle_t)[desc newTemporalDenoisedScalerWithDevice:device compiler:compiler]
+                               : (obj_handle_t)[desc newTemporalDenoisedScalerWithDevice:device];
+  [desc release];
   return STATUS_SUCCESS;
 }
 
@@ -2138,40 +2041,38 @@ static NTSTATUS
 CREATES(_MTLDevice_newFrameInterpolator)(void *obj) {
   struct unixcall_mtldevice_newfxframeinterpolator *params = obj;
   params->ret = NULL_OBJECT_HANDLE;
-  if (@available(macOS 27.0, *)) {
-    id<MTLDevice> device = (id<MTLDevice>)params->device;
-    const struct WMTFXFrameInterpolatorInfo *info = params->info.ptr;
-    MTLFXFrameInterpolatorDescriptor *desc;
-    id<MTL4Compiler> compiler = nil;
+  id<MTLDevice> device = (id<MTLDevice>)params->device;
+  const struct WMTFXFrameInterpolatorInfo *info = params->info.ptr;
+  MTLFXFrameInterpolatorDescriptor *desc;
+  id<MTL4Compiler> compiler = nil;
 
-    if (params->metal4 ? ![MTLFXFrameInterpolatorDescriptor supportsMetal4FX:device]
-                       : ![MTLFXFrameInterpolatorDescriptor supportsDevice:device])
-      return STATUS_SUCCESS;
-    if (params->metal4 && !(compiler = device_compiler(device)))
-      return STATUS_SUCCESS;
-    desc = [[MTLFXFrameInterpolatorDescriptor alloc] init];
-    desc.colorTextureFormat = to_metal_pixel_format(info->color_format);
-    desc.outputTextureFormat = to_metal_pixel_format(info->output_format);
-    desc.depthTextureFormat = to_metal_pixel_format(info->depth_format);
-    desc.motionTextureFormat = to_metal_pixel_format(info->motion_format);
-    if (info->ui_format != WMTPixelFormatInvalid)
-      desc.uiTextureFormat = to_metal_pixel_format(info->ui_format);
-    desc.inputWidth = info->input_width;
-    desc.inputHeight = info->input_height;
-    desc.outputWidth = info->output_width;
-    desc.outputHeight = info->output_height;
-    // by name: the property came with the macOS 27 SDK, and a build with an earlier one still makes interpolators
-    // where the system has it. a descriptor without it would want the last frame's color from us, so makes none
-    SEL keeps_color = sel_registerName("setRequiresPrevColorTexture:");
-    if (![desc respondsToSelector:keeps_color]) {
-      [desc release];
-      return STATUS_SUCCESS;
-    }
-    ((void (*)(id, SEL, BOOL))objc_msgSend)(desc, keeps_color, NO);
-    params->ret = params->metal4 ? (obj_handle_t)[desc newFrameInterpolatorWithDevice:device compiler:compiler]
-                                 : (obj_handle_t)[desc newFrameInterpolatorWithDevice:device];
+  if (params->metal4 ? ![MTLFXFrameInterpolatorDescriptor supportsMetal4FX:device]
+                     : ![MTLFXFrameInterpolatorDescriptor supportsDevice:device])
+    return STATUS_SUCCESS;
+  if (params->metal4 && !(compiler = device_compiler(device)))
+    return STATUS_SUCCESS;
+  desc = [[MTLFXFrameInterpolatorDescriptor alloc] init];
+  desc.colorTextureFormat = to_metal_pixel_format(info->color_format);
+  desc.outputTextureFormat = to_metal_pixel_format(info->output_format);
+  desc.depthTextureFormat = to_metal_pixel_format(info->depth_format);
+  desc.motionTextureFormat = to_metal_pixel_format(info->motion_format);
+  if (info->ui_format != WMTPixelFormatInvalid)
+    desc.uiTextureFormat = to_metal_pixel_format(info->ui_format);
+  desc.inputWidth = info->input_width;
+  desc.inputHeight = info->input_height;
+  desc.outputWidth = info->output_width;
+  desc.outputHeight = info->output_height;
+  // by name: the property came with the macOS 27 SDK, and a build with an earlier one still makes interpolators
+  // where the system has it. a descriptor without it would want the last frame's color from us, so makes none
+  SEL keeps_color = sel_registerName("setRequiresPrevColorTexture:");
+  if (![desc respondsToSelector:keeps_color]) {
     [desc release];
+    return STATUS_SUCCESS;
   }
+  ((void (*)(id, SEL, BOOL))objc_msgSend)(desc, keeps_color, NO);
+  params->ret = params->metal4 ? (obj_handle_t)[desc newFrameInterpolatorWithDevice:device compiler:compiler]
+                               : (obj_handle_t)[desc newFrameInterpolatorWithDevice:device];
+  [desc release];
   return STATUS_SUCCESS;
 }
 
@@ -2251,11 +2152,9 @@ static NTSTATUS
 _MTLDevice_supportsFXDenoisedScaler(void *obj) {
   struct unixcall_generic_obj_uint64_uint64_ret *params = obj;
   id<MTLDevice> device = (id<MTLDevice>)params->handle;
-  params->ret = 0;
   // "MetalFX denoised upscaling", Apple9
-  if (@available(macOS 26.0, *))
-    params->ret = (params->arg ? [MTLFXTemporalDenoisedScalerDescriptor supportsMetal4FX:device]
-                                                : [MTLFXTemporalDenoisedScalerDescriptor supportsDevice:device]);
+  params->ret = (params->arg ? [MTLFXTemporalDenoisedScalerDescriptor supportsMetal4FX:device]
+                             : [MTLFXTemporalDenoisedScalerDescriptor supportsDevice:device]);
   return STATUS_SUCCESS;
 }
 
@@ -2263,22 +2162,13 @@ static NTSTATUS
 _MTLDevice_temporalScalerSupport(void *obj) {
   struct unixcall_mtldevice_fxtemporalscalersupport *params = obj;
   id<MTLDevice> device = (id<MTLDevice>)params->device;
-  // no scale but the output's size where MetalFX does not say (macOS 14)
-  params->support.input_content_min_scale = params->support.input_content_max_scale = 1.0f;
-  if (@available(macOS 14.0, *)) {
-    params->support.input_content_min_scale =
-        [MTLFXTemporalScalerDescriptor supportedInputContentMinScaleForDevice:device];
-    params->support.input_content_max_scale =
-        [MTLFXTemporalScalerDescriptor supportedInputContentMaxScaleForDevice:device];
-  }
-  params->support.content_offsets = params->support.output_resolution_motion_vectors = false;
-#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 270000
-  if (@available(macOS 27.0, *)) {
-    params->support.content_offsets = true;
-    params->support.output_resolution_motion_vectors =
-        [MTLFXTemporalScalerDescriptor instancesRespondToSelector:@selector(setOutputResolutionMotionVectorsEnabled:)];
-  }
-#endif
+  params->support.input_content_min_scale =
+      [MTLFXTemporalScalerDescriptor supportedInputContentMinScaleForDevice:device];
+  params->support.input_content_max_scale =
+      [MTLFXTemporalScalerDescriptor supportedInputContentMaxScaleForDevice:device];
+  params->support.content_offsets = true;
+  params->support.output_resolution_motion_vectors =
+      [MTLFXTemporalScalerDescriptor instancesRespondToSelector:@selector(setOutputResolutionMotionVectorsEnabled:)];
   return STATUS_SUCCESS;
 }
 
@@ -4083,14 +3973,10 @@ _MTLBinaryArchive_add(void *obj) {
       added = [archive addRenderPipelineFunctionsWithDescriptor:descriptor error:&err];
     else if ([descriptor isKindOfClass:MTLComputePipelineDescriptor.class])
       added = [archive addComputePipelineFunctionsWithDescriptor:descriptor error:&err];
-#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 150000
-    else if (@available(macOS 15, *)) {
-      if ([descriptor isKindOfClass:MTLMeshRenderPipelineDescriptor.class])
-        added = [archive addMeshRenderPipelineFunctionsWithDescriptor:descriptor error:&err];
-      else if ([descriptor isKindOfClass:MTLTileRenderPipelineDescriptor.class])
-        added = [archive addTileRenderPipelineFunctionsWithDescriptor:descriptor error:&err];
-    }
-#endif
+    else if ([descriptor isKindOfClass:MTLMeshRenderPipelineDescriptor.class])
+      added = [archive addMeshRenderPipelineFunctionsWithDescriptor:descriptor error:&err];
+    else if ([descriptor isKindOfClass:MTLTileRenderPipelineDescriptor.class])
+      added = [archive addTileRenderPipelineFunctionsWithDescriptor:descriptor error:&err];
     objc_setAssociatedObject(pipeline, &archive_descriptor, nil, OBJC_ASSOCIATION_RETAIN);
     if (!added) {
       fprintf(
@@ -4445,9 +4331,7 @@ static NTSTATUS
 _MTLDevice_supportsPlacementSparse(void *obj) {
   struct unixcall_generic_obj_uint64_ret *params = obj;
   id<MTLDevice> device = (id<MTLDevice>)params->handle;
-  params->ret = 0;
-  if (@available(macOS 26.4, *))
-    params->ret = [device supportsPlacementSparse];
+  params->ret = [device supportsPlacementSparse];
   return STATUS_SUCCESS;
 }
 
@@ -4465,11 +4349,9 @@ _MTLDevice_sparseTileSize(void *obj) {
 static NTSTATUS
 CREATES(_MTLDevice_newPlacementSparseBuffer)(void *obj) {
   struct unixcall_new_placement_sparse_buffer *params = obj;
-  id<MTLBuffer> buffer = nil;
-  if (@available(macOS 26.0, *))
-    buffer = [(id<MTLDevice>)params->device newBufferWithLength:params->length
-                                                        options:(MTLResourceOptions)params->options
-                                        placementSparsePageSize:(MTLSparsePageSize)params->page_size];
+  id<MTLBuffer> buffer = [(id<MTLDevice>)params->device newBufferWithLength:params->length
+                                                                    options:(MTLResourceOptions)params->options
+                                                    placementSparsePageSize:(MTLSparsePageSize)params->page_size];
   params->ret = (obj_handle_t)buffer;
   params->gpu_address = [buffer gpuAddress];
   return STATUS_SUCCESS;
@@ -4490,110 +4372,108 @@ _MTLDevice_sparseTailHolds(void *obj) {
   params->ret = 1;
   params->first_mip = 0;
   params->bytes = 0;
-  if (@available(macOS 26.0, *)) {
-    @autoreleasepool {
-      id<MTLDevice> device = (id<MTLDevice>)params->device;
-      struct WMTTextureInfo info = *(const struct WMTTextureInfo *)params->info.ptr;
-      MTLSparsePageSize page_size = (MTLSparsePageSize)info.placement_sparse_page_size;
-      if (!page_size || info.sample_count > 1 || !params->block_bytes || !params->block_width || !params->block_height)
-        return STATUS_SUCCESS;
-      MTLTextureDescriptor *desc = [[MTLTextureDescriptor alloc] init];
-      fill_texture_descriptor(desc, &info);
-      desc.storageMode = MTLStorageModePrivate;
-      id<MTLTexture> texture = [device newTextureWithDescriptor:desc];
-      [desc release];
-      if (!texture)
-        return STATUS_SUCCESS;
-      NSUInteger first = texture.firstMipmapInTail, mips = texture.mipmapLevelCount;
-      params->first_mip = first;
-      params->bytes = texture.tailSizeInBytes;
-      NSUInteger page = [device sparseTileSizeInBytesForSparsePageSize:page_size];
-      if (first >= mips || !params->bytes || !page) {
-        [texture release];
-        return STATUS_SUCCESS;
-      }
-      // the tail's pages, along x, as the queue maps a texture's packed tiles (Tiling::place)
-      NSUInteger pages = (params->bytes + page - 1) / page;
-      MTLHeapDescriptor *heap_desc = [[MTLHeapDescriptor alloc] init];
-      heap_desc.type = MTLHeapTypePlacement;
-      heap_desc.storageMode = MTLStorageModePrivate;
-      heap_desc.maxCompatiblePlacementSparsePageSize = page_size;
-      heap_desc.size = pages * page;
-      id<MTLHeap> heap = [device newHeapWithDescriptor:heap_desc];
-      [heap_desc release];
-      MTLResidencySetDescriptor *set_desc = [[MTLResidencySetDescriptor alloc] init];
-      id<MTLResidencySet> set = heap ? [device newResidencySetWithDescriptor:set_desc error:nil] : nil;
-      [set_desc release];
-      id<MTL4CommandQueue> mapper = set ? [device newMTL4CommandQueue] : nil;
-      id<MTLCommandQueue> queue = mapper ? [device newCommandQueue] : nil;
-      id<MTLSharedEvent> mapped = queue ? [device newSharedEvent] : nil;
-      // each tail mip's blocks, one after the other, every byte of a mip its own value
-      NSUInteger offsets[32] = {0}, rows[32] = {0}, images[32] = {0}, total = 0;
-      for (NSUInteger m = first; m < mips && m < 32; m++) {
-        NSUInteger w = MAX(1, info.width >> m), h = MAX(1, info.height >> m);
-        NSUInteger d = info.type == WMTTextureType3D ? MAX(1, info.depth >> m) : 1;
-        rows[m] = (w + params->block_width - 1) / params->block_width * params->block_bytes;
-        images[m] = (h + params->block_height - 1) / params->block_height * rows[m];
-        offsets[m] = total;
-        total += images[m] * d;
-      }
-      id<MTLBuffer> upload = mapped ? [device newBufferWithLength:total options:MTLResourceStorageModeShared] : nil;
-      id<MTLBuffer> readback = upload ? [device newBufferWithLength:total options:MTLResourceStorageModeShared] : nil;
-      if (readback) {
-        [set addAllocation:heap];
-        [set commit];
-        MTL4UpdateSparseTextureMappingOperation op = {};
-        op.mode = MTLSparseTextureMappingModeMap;
-        op.textureRegion = MTLRegionMake3D(0, 0, 0, pages, 1, 1);
-        op.textureLevel = first;
-        op.textureSlice = 0;
-        op.heapOffset = 0;
-        [mapper updateTextureMappings:texture heap:heap operations:&op count:1];
-        [mapper signalEvent:mapped value:1];
-        id<MTLCommandBuffer> cmdbuf = [queue commandBuffer];
-        [cmdbuf useResidencySet:set];
-        [cmdbuf encodeWaitForEvent:mapped value:1];
-        for (int pass = 0; pass < 2; pass++) {
-          id<MTLBlitCommandEncoder> blit = [cmdbuf blitCommandEncoder];
-          for (NSUInteger m = first; m < mips && m < 32; m++) {
-            NSUInteger w = MAX(1, info.width >> m), h = MAX(1, info.height >> m);
-            NSUInteger d = info.type == WMTTextureType3D ? MAX(1, info.depth >> m) : 1;
-            if (!pass) {
-              memset((char *)upload.contents + offsets[m], 0x40 + (int)m, images[m] * d);
-              [blit copyFromBuffer:upload sourceOffset:offsets[m] sourceBytesPerRow:rows[m] sourceBytesPerImage:images[m]
-                        sourceSize:MTLSizeMake(w, h, d) toTexture:texture destinationSlice:0 destinationLevel:m
-                 destinationOrigin:MTLOriginMake(0, 0, 0)];
-            } else {
-              [blit copyFromTexture:texture sourceSlice:0 sourceLevel:m sourceOrigin:MTLOriginMake(0, 0, 0)
-                         sourceSize:MTLSizeMake(w, h, d) toBuffer:readback destinationOffset:offsets[m]
-             destinationBytesPerRow:rows[m] destinationBytesPerImage:images[m]];
-            }
-          }
-          [blit endEncoding];
-        }
-        [cmdbuf commit];
-        [cmdbuf waitUntilCompleted];
-        if (cmdbuf.status == MTLCommandBufferStatusCompleted) {
-          const unsigned char *bytes = readback.contents;
-          for (NSUInteger m = first; m < mips && m < 32 && params->ret; m++) {
-            NSUInteger d = info.type == WMTTextureType3D ? MAX(1, info.depth >> m) : 1;
-            for (NSUInteger i = 0; i < images[m] * d; i++)
-              if (bytes[offsets[m] + i] != (unsigned char)(0x40 + m)) {
-                params->ret = 0;
-                break;
-              }
-          }
-        }
-      }
-      [readback release];
-      [upload release];
-      [mapped release];
-      [queue release];
-      [mapper release];
-      [set release];
-      [heap release];
+  @autoreleasepool {
+    id<MTLDevice> device = (id<MTLDevice>)params->device;
+    struct WMTTextureInfo info = *(const struct WMTTextureInfo *)params->info.ptr;
+    MTLSparsePageSize page_size = (MTLSparsePageSize)info.placement_sparse_page_size;
+    if (!page_size || info.sample_count > 1 || !params->block_bytes || !params->block_width || !params->block_height)
+      return STATUS_SUCCESS;
+    MTLTextureDescriptor *desc = [[MTLTextureDescriptor alloc] init];
+    fill_texture_descriptor(desc, &info);
+    desc.storageMode = MTLStorageModePrivate;
+    id<MTLTexture> texture = [device newTextureWithDescriptor:desc];
+    [desc release];
+    if (!texture)
+      return STATUS_SUCCESS;
+    NSUInteger first = texture.firstMipmapInTail, mips = texture.mipmapLevelCount;
+    params->first_mip = first;
+    params->bytes = texture.tailSizeInBytes;
+    NSUInteger page = [device sparseTileSizeInBytesForSparsePageSize:page_size];
+    if (first >= mips || !params->bytes || !page) {
       [texture release];
+      return STATUS_SUCCESS;
     }
+    // the tail's pages, along x, as the queue maps a texture's packed tiles (Tiling::place)
+    NSUInteger pages = (params->bytes + page - 1) / page;
+    MTLHeapDescriptor *heap_desc = [[MTLHeapDescriptor alloc] init];
+    heap_desc.type = MTLHeapTypePlacement;
+    heap_desc.storageMode = MTLStorageModePrivate;
+    heap_desc.maxCompatiblePlacementSparsePageSize = page_size;
+    heap_desc.size = pages * page;
+    id<MTLHeap> heap = [device newHeapWithDescriptor:heap_desc];
+    [heap_desc release];
+    MTLResidencySetDescriptor *set_desc = [[MTLResidencySetDescriptor alloc] init];
+    id<MTLResidencySet> set = heap ? [device newResidencySetWithDescriptor:set_desc error:nil] : nil;
+    [set_desc release];
+    id<MTL4CommandQueue> mapper = set ? [device newMTL4CommandQueue] : nil;
+    id<MTLCommandQueue> queue = mapper ? [device newCommandQueue] : nil;
+    id<MTLSharedEvent> mapped = queue ? [device newSharedEvent] : nil;
+    // each tail mip's blocks, one after the other, every byte of a mip its own value
+    NSUInteger offsets[32] = {0}, rows[32] = {0}, images[32] = {0}, total = 0;
+    for (NSUInteger m = first; m < mips && m < 32; m++) {
+      NSUInteger w = MAX(1, info.width >> m), h = MAX(1, info.height >> m);
+      NSUInteger d = info.type == WMTTextureType3D ? MAX(1, info.depth >> m) : 1;
+      rows[m] = (w + params->block_width - 1) / params->block_width * params->block_bytes;
+      images[m] = (h + params->block_height - 1) / params->block_height * rows[m];
+      offsets[m] = total;
+      total += images[m] * d;
+    }
+    id<MTLBuffer> upload = mapped ? [device newBufferWithLength:total options:MTLResourceStorageModeShared] : nil;
+    id<MTLBuffer> readback = upload ? [device newBufferWithLength:total options:MTLResourceStorageModeShared] : nil;
+    if (readback) {
+      [set addAllocation:heap];
+      [set commit];
+      MTL4UpdateSparseTextureMappingOperation op = {};
+      op.mode = MTLSparseTextureMappingModeMap;
+      op.textureRegion = MTLRegionMake3D(0, 0, 0, pages, 1, 1);
+      op.textureLevel = first;
+      op.textureSlice = 0;
+      op.heapOffset = 0;
+      [mapper updateTextureMappings:texture heap:heap operations:&op count:1];
+      [mapper signalEvent:mapped value:1];
+      id<MTLCommandBuffer> cmdbuf = [queue commandBuffer];
+      [cmdbuf useResidencySet:set];
+      [cmdbuf encodeWaitForEvent:mapped value:1];
+      for (int pass = 0; pass < 2; pass++) {
+        id<MTLBlitCommandEncoder> blit = [cmdbuf blitCommandEncoder];
+        for (NSUInteger m = first; m < mips && m < 32; m++) {
+          NSUInteger w = MAX(1, info.width >> m), h = MAX(1, info.height >> m);
+          NSUInteger d = info.type == WMTTextureType3D ? MAX(1, info.depth >> m) : 1;
+          if (!pass) {
+            memset((char *)upload.contents + offsets[m], 0x40 + (int)m, images[m] * d);
+            [blit copyFromBuffer:upload sourceOffset:offsets[m] sourceBytesPerRow:rows[m] sourceBytesPerImage:images[m]
+                      sourceSize:MTLSizeMake(w, h, d) toTexture:texture destinationSlice:0 destinationLevel:m
+               destinationOrigin:MTLOriginMake(0, 0, 0)];
+          } else {
+            [blit copyFromTexture:texture sourceSlice:0 sourceLevel:m sourceOrigin:MTLOriginMake(0, 0, 0)
+                       sourceSize:MTLSizeMake(w, h, d) toBuffer:readback destinationOffset:offsets[m]
+           destinationBytesPerRow:rows[m] destinationBytesPerImage:images[m]];
+          }
+        }
+        [blit endEncoding];
+      }
+      [cmdbuf commit];
+      [cmdbuf waitUntilCompleted];
+      if (cmdbuf.status == MTLCommandBufferStatusCompleted) {
+        const unsigned char *bytes = readback.contents;
+        for (NSUInteger m = first; m < mips && m < 32 && params->ret; m++) {
+          NSUInteger d = info.type == WMTTextureType3D ? MAX(1, info.depth >> m) : 1;
+          for (NSUInteger i = 0; i < images[m] * d; i++)
+            if (bytes[offsets[m] + i] != (unsigned char)(0x40 + m)) {
+              params->ret = 0;
+              break;
+            }
+        }
+      }
+    }
+    [readback release];
+    [upload release];
+    [mapped release];
+    [queue release];
+    [mapper release];
+    [set release];
+    [heap release];
+    [texture release];
   }
   return STATUS_SUCCESS;
 }
@@ -4601,79 +4481,66 @@ _MTLDevice_sparseTailHolds(void *obj) {
 static NTSTATUS
 CREATES(_MTLDevice_newMTL4CommandQueue)(void *obj) {
   struct unixcall_generic_obj_uint64_ret *params = obj;
-  params->ret = 0;
-  if (@available(macOS 26.0, *))
-    params->ret = (obj_handle_t)[(id<MTLDevice>)params->handle newMTL4CommandQueue];
+  params->ret = (obj_handle_t)[(id<MTLDevice>)params->handle newMTL4CommandQueue];
   return STATUS_SUCCESS;
 }
 
-/* the WMTSparse* operations are Metal's MTL4 sparse mapping operations, field for field. a sizeof is answered at
- * compile time, on any macOS, so these need no availability check */
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunguarded-availability-new"
+/* the WMTSparse* operations are Metal's MTL4 sparse mapping operations, field for field */
 _Static_assert(sizeof(struct WMTSparseBufferMapping) == sizeof(MTL4UpdateSparseBufferMappingOperation), "");
 _Static_assert(sizeof(struct WMTSparseTextureMapping) == sizeof(MTL4UpdateSparseTextureMappingOperation), "");
 _Static_assert(sizeof(struct WMTSparseBufferMappingCopy) == sizeof(MTL4CopySparseBufferMappingOperation), "");
 _Static_assert(sizeof(struct WMTSparseTextureMappingCopy) == sizeof(MTL4CopySparseTextureMappingOperation), "");
-#pragma clang diagnostic pop
 
 static NTSTATUS
 _MTL4CommandQueue_updateMappings(void *obj) {
   struct unixcall_mtl4_mappings *params = obj;
-  if (@available(macOS 26.0, *)) {
-    id<MTL4CommandQueue> queue = (id<MTL4CommandQueue>)params->queue;
-    if (params->texture)
-      [queue updateTextureMappings:(id<MTLTexture>)params->resource
-                              heap:(id<MTLHeap>)params->other
-                        operations:params->operations.ptr
-                             count:params->count];
-    else
-      [queue updateBufferMappings:(id<MTLBuffer>)params->resource
-                             heap:(id<MTLHeap>)params->other
-                       operations:params->operations.ptr
-                            count:params->count];
-  }
+  id<MTL4CommandQueue> queue = (id<MTL4CommandQueue>)params->queue;
+  if (params->texture)
+    [queue updateTextureMappings:(id<MTLTexture>)params->resource
+                            heap:(id<MTLHeap>)params->other
+                      operations:params->operations.ptr
+                           count:params->count];
+  else
+    [queue updateBufferMappings:(id<MTLBuffer>)params->resource
+                           heap:(id<MTLHeap>)params->other
+                     operations:params->operations.ptr
+                          count:params->count];
   return STATUS_SUCCESS;
 }
 
 static NTSTATUS
 _MTL4CommandQueue_copyMappings(void *obj) {
   struct unixcall_mtl4_mappings *params = obj;
-  if (@available(macOS 26.0, *)) {
-    id<MTL4CommandQueue> queue = (id<MTL4CommandQueue>)params->queue;
-    if (params->texture)
-      [queue copyTextureMappingsFromTexture:(id<MTLTexture>)params->resource
-                                  toTexture:(id<MTLTexture>)params->other
-                                 operations:params->operations.ptr
-                                      count:params->count];
-    else
-      [queue copyBufferMappingsFromBuffer:(id<MTLBuffer>)params->resource
-                                 toBuffer:(id<MTLBuffer>)params->other
+  id<MTL4CommandQueue> queue = (id<MTL4CommandQueue>)params->queue;
+  if (params->texture)
+    [queue copyTextureMappingsFromTexture:(id<MTLTexture>)params->resource
+                                toTexture:(id<MTLTexture>)params->other
                                operations:params->operations.ptr
                                     count:params->count];
-  }
+  else
+    [queue copyBufferMappingsFromBuffer:(id<MTLBuffer>)params->resource
+                               toBuffer:(id<MTLBuffer>)params->other
+                             operations:params->operations.ptr
+                                  count:params->count];
   return STATUS_SUCCESS;
 }
 
 static NTSTATUS
 _MTL4CommandQueue_signalEvent(void *obj) {
   struct unixcall_generic_obj_obj_uint64_noret *params = obj;
-  if (@available(macOS 26.0, *))
-    [(id<MTL4CommandQueue>)params->handle signalEvent:(id<MTLEvent>)params->arg0 value:params->arg1];
+  [(id<MTL4CommandQueue>)params->handle signalEvent:(id<MTLEvent>)params->arg0 value:params->arg1];
   return STATUS_SUCCESS;
 }
 
 static NTSTATUS
 _MTL4CommandQueue_event(void *obj) {
   struct unixcall_mtl4_event *params = obj;
-  if (@available(macOS 26.0, *)) {
-    id<MTL4CommandQueue> queue = (id<MTL4CommandQueue>)params->queue;
-    id<MTLEvent> event = (id<MTLEvent>)params->event;
-    if (params->wait)
-      [queue waitForEvent:event value:params->value];
-    else
-      [queue signalEvent:event value:params->value];
-  }
+  id<MTL4CommandQueue> queue = (id<MTL4CommandQueue>)params->queue;
+  id<MTLEvent> event = (id<MTLEvent>)params->event;
+  if (params->wait)
+    [queue waitForEvent:event value:params->value];
+  else
+    [queue signalEvent:event value:params->value];
   return STATUS_SUCCESS;
 }
 
@@ -4855,27 +4722,19 @@ CREATES(_MTLDevice_newTileRenderPipelineState)(void *obj) {
 
   descriptor.tileFunction = (id<MTLFunction>)info->tile_function;
 
-  MTLPipelineOption options = MTLPipelineOptionNone;
-#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 150000
-  if (@available(macOS 15, *)) {
-    if (info->num_binary_archives_for_lookup && info->binary_archives_for_lookup.ptr)
-      descriptor.binaryArchives = [NSArray arrayWithObjects:(id<MTLBinaryArchive> *)info->binary_archives_for_lookup.ptr
-                                                      count:info->num_binary_archives_for_lookup];
-    options = info->fail_on_binary_archive_miss ? MTLPipelineOptionFailOnBinaryArchiveMiss : MTLPipelineOptionNone;
-  }
-#endif
+  if (info->num_binary_archives_for_lookup && info->binary_archives_for_lookup.ptr)
+    descriptor.binaryArchives = [NSArray arrayWithObjects:(id<MTLBinaryArchive> *)info->binary_archives_for_lookup.ptr
+                                                    count:info->num_binary_archives_for_lookup];
+  MTLPipelineOption options =
+      info->fail_on_binary_archive_miss ? MTLPipelineOptionFailOnBinaryArchiveMiss : MTLPipelineOptionNone;
   NSError *err = NULL;
   params->ret_pso = (obj_handle_t)[(id<MTLDevice>)params->device newRenderPipelineStateWithTileDescriptor:descriptor
                                                                                                   options:options
                                                                                                reflection:nil
                                                                                                     error:&err];
   params->ret_error = (obj_handle_t)[err retain];
-#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 150000
-  if (@available(macOS 15, *)) {
-    if (params->ret_pso && info->keep_for_binary_archive)
-      objc_setAssociatedObject((id)params->ret_pso, &archive_descriptor, descriptor, OBJC_ASSOCIATION_RETAIN);
-  }
-#endif
+  if (params->ret_pso && info->keep_for_binary_archive)
+    objc_setAssociatedObject((id)params->ret_pso, &archive_descriptor, descriptor, OBJC_ASSOCIATION_RETAIN);
   [descriptor release];
   return STATUS_SUCCESS;
 }
@@ -4950,7 +4809,7 @@ CREATES(_MTLDevice_newHeap)(void *obj) {
   desc.type = (MTLHeapType)info->type;
   if (desc.type == MTLHeapTypeSparse)
     desc.sparsePageSize = (MTLSparsePageSize)info->sparse_page_size;
-  else if (@available(macOS 26.0, *))
+  else
     desc.maxCompatiblePlacementSparsePageSize = (MTLSparsePageSize)info->sparse_page_size;
   desc.size = info->size;
 
@@ -5573,98 +5432,96 @@ _MTLDevice_sparseResidencyInTiles(void *obj) {
   struct unixcall_generic_obj_uint64_ret *params = obj;
   id<MTLDevice> device = (id<MTLDevice>)params->handle;
   params->ret = 0;
-  if (@available(macOS 26.4, *)) {
-    @autoreleasepool {
-      const MTLSparsePageSize page_size = MTLSparsePageSize16;
-      NSUInteger page = [device supportsPlacementSparse] ? [device sparseTileSizeInBytesForSparsePageSize:page_size] : 0;
-      if (!page)
-        return STATUS_SUCCESS;
-      MTLSize tile = [device sparseTileSizeWithTextureType:MTLTextureType2D
-                                               pixelFormat:MTLPixelFormatR32Uint
-                                               sampleCount:1
-                                            sparsePageSize:page_size];
-      MTLTextureDescriptor *desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR32Uint
-                                                                                      width:tile.width * 4
-                                                                                     height:tile.height * 4
-                                                                                  mipmapped:NO];
-      desc.storageMode = MTLStorageModePrivate;
-      desc.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
-      desc.placementSparsePageSize = page_size;
-      id<MTLTexture> texture = [device newTextureWithDescriptor:desc];
-      MTLHeapDescriptor *heap_desc = [[MTLHeapDescriptor alloc] init];
-      heap_desc.type = MTLHeapTypePlacement;
-      heap_desc.storageMode = MTLStorageModePrivate;
-      heap_desc.maxCompatiblePlacementSparsePageSize = page_size;
-      heap_desc.size = page;
-      id<MTLHeap> heap = texture ? [device newHeapWithDescriptor:heap_desc] : nil;
-      [heap_desc release];
-      MTLResidencySetDescriptor *set_desc = [[MTLResidencySetDescriptor alloc] init];
-      id<MTLResidencySet> set = heap ? [device newResidencySetWithDescriptor:set_desc error:nil] : nil;
-      [set_desc release];
-      id<MTL4CommandQueue> mapper = set ? [device newMTL4CommandQueue] : nil;
-      id<MTLCommandQueue> queue = mapper ? [device newCommandQueue] : nil;
-      id<MTLSharedEvent> mapped = queue ? [device newSharedEvent] : nil;
-      id<MTLLibrary> library =
-          mapped ? [device newLibraryWithSource:@"#include <metal_stdlib>\n"
-                                                 "using namespace metal;\n"
-                                                 "kernel void residency(texture2d<uint> t [[texture(0)]],\n"
-                                                 "                      constant uint2 *at [[buffer(0)]],\n"
-                                                 "                      device uint *out [[buffer(1)]]) {\n"
-                                                 "  out[0] = t.sparse_read(at[0]).resident();\n"
-                                                 "  out[1] = t.sparse_read(at[1]).resident();\n"
-                                                 "}\n"
-                                        options:nil
-                                          error:nil]
-                 : nil;
-      id<MTLFunction> function = [library newFunctionWithName:@"residency"];
-      id<MTLComputePipelineState> pipeline = function ? [device newComputePipelineStateWithFunction:function error:nil] : nil;
-      id<MTLBuffer> at = pipeline ? [device newBufferWithLength:4 * sizeof(uint32_t) options:MTLResourceStorageModeShared] : nil;
-      id<MTLBuffer> out = at ? [device newBufferWithLength:2 * sizeof(uint32_t) options:MTLResourceStorageModeShared] : nil;
-      if (out) {
-        uint32_t *coordinates = at.contents, *answers = out.contents;
-        coordinates[0] = tile.width + tile.width / 2, coordinates[1] = tile.height / 2;
-        coordinates[2] = 1, coordinates[3] = 0;
-        answers[0] = answers[1] = ~0u;
-        [set addAllocation:heap];
-        [set commit];
-        MTL4UpdateSparseTextureMappingOperation op = {};
-        op.mode = MTLSparseTextureMappingModeMap;
-        op.textureRegion = MTLRegionMake3D(1, 0, 0, 1, 1, 1);
-        op.heapOffset = 0;
-        [mapper updateTextureMappings:texture heap:heap operations:&op count:1];
-        [mapper signalEvent:mapped value:1];
-        id<MTLCommandBuffer> cmdbuf = [queue commandBuffer];
-        [cmdbuf useResidencySet:set];
-        [cmdbuf encodeWaitForEvent:mapped value:1];
-        id<MTLComputeCommandEncoder> encoder = [cmdbuf computeCommandEncoder];
-        [encoder setComputePipelineState:pipeline];
-        [encoder setTexture:texture atIndex:0];
-        [encoder setBuffer:at offset:0 atIndex:0];
-        [encoder setBuffer:out offset:0 atIndex:1];
-        [encoder dispatchThreadgroups:MTLSizeMake(1, 1, 1) threadsPerThreadgroup:MTLSizeMake(1, 1, 1)];
-        [encoder endEncoding];
-        [cmdbuf commit];
-        [cmdbuf waitUntilCompleted];
-        if (cmdbuf.status == MTLCommandBufferStatusCompleted)
-          params->ret = answers[0] == 0 && answers[1] == 1;
-        if (answers[0] + answers[1] != 1)
-          fprintf(stderr, "mullion: a sparse read's residency is neither by texel nor by tile here (%u, %u)\n", answers[0],
-                  answers[1]);
-      } else {
-        fprintf(stderr, "mullion: how a sparse read answers for residency could not be asked\n");
-      }
-      [out release];
-      [at release];
-      [pipeline release];
-      [function release];
-      [library release];
-      [mapped release];
-      [queue release];
-      [mapper release];
-      [set release];
-      [heap release];
-      [texture release];
+  @autoreleasepool {
+    const MTLSparsePageSize page_size = MTLSparsePageSize16;
+    NSUInteger page = [device supportsPlacementSparse] ? [device sparseTileSizeInBytesForSparsePageSize:page_size] : 0;
+    if (!page)
+      return STATUS_SUCCESS;
+    MTLSize tile = [device sparseTileSizeWithTextureType:MTLTextureType2D
+                                             pixelFormat:MTLPixelFormatR32Uint
+                                             sampleCount:1
+                                          sparsePageSize:page_size];
+    MTLTextureDescriptor *desc = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:MTLPixelFormatR32Uint
+                                                                                    width:tile.width * 4
+                                                                                   height:tile.height * 4
+                                                                                mipmapped:NO];
+    desc.storageMode = MTLStorageModePrivate;
+    desc.usage = MTLTextureUsageShaderRead | MTLTextureUsageShaderWrite;
+    desc.placementSparsePageSize = page_size;
+    id<MTLTexture> texture = [device newTextureWithDescriptor:desc];
+    MTLHeapDescriptor *heap_desc = [[MTLHeapDescriptor alloc] init];
+    heap_desc.type = MTLHeapTypePlacement;
+    heap_desc.storageMode = MTLStorageModePrivate;
+    heap_desc.maxCompatiblePlacementSparsePageSize = page_size;
+    heap_desc.size = page;
+    id<MTLHeap> heap = texture ? [device newHeapWithDescriptor:heap_desc] : nil;
+    [heap_desc release];
+    MTLResidencySetDescriptor *set_desc = [[MTLResidencySetDescriptor alloc] init];
+    id<MTLResidencySet> set = heap ? [device newResidencySetWithDescriptor:set_desc error:nil] : nil;
+    [set_desc release];
+    id<MTL4CommandQueue> mapper = set ? [device newMTL4CommandQueue] : nil;
+    id<MTLCommandQueue> queue = mapper ? [device newCommandQueue] : nil;
+    id<MTLSharedEvent> mapped = queue ? [device newSharedEvent] : nil;
+    id<MTLLibrary> library =
+        mapped ? [device newLibraryWithSource:@"#include <metal_stdlib>\n"
+                                               "using namespace metal;\n"
+                                               "kernel void residency(texture2d<uint> t [[texture(0)]],\n"
+                                               "                      constant uint2 *at [[buffer(0)]],\n"
+                                               "                      device uint *out [[buffer(1)]]) {\n"
+                                               "  out[0] = t.sparse_read(at[0]).resident();\n"
+                                               "  out[1] = t.sparse_read(at[1]).resident();\n"
+                                               "}\n"
+                                      options:nil
+                                        error:nil]
+               : nil;
+    id<MTLFunction> function = [library newFunctionWithName:@"residency"];
+    id<MTLComputePipelineState> pipeline = function ? [device newComputePipelineStateWithFunction:function error:nil] : nil;
+    id<MTLBuffer> at = pipeline ? [device newBufferWithLength:4 * sizeof(uint32_t) options:MTLResourceStorageModeShared] : nil;
+    id<MTLBuffer> out = at ? [device newBufferWithLength:2 * sizeof(uint32_t) options:MTLResourceStorageModeShared] : nil;
+    if (out) {
+      uint32_t *coordinates = at.contents, *answers = out.contents;
+      coordinates[0] = tile.width + tile.width / 2, coordinates[1] = tile.height / 2;
+      coordinates[2] = 1, coordinates[3] = 0;
+      answers[0] = answers[1] = ~0u;
+      [set addAllocation:heap];
+      [set commit];
+      MTL4UpdateSparseTextureMappingOperation op = {};
+      op.mode = MTLSparseTextureMappingModeMap;
+      op.textureRegion = MTLRegionMake3D(1, 0, 0, 1, 1, 1);
+      op.heapOffset = 0;
+      [mapper updateTextureMappings:texture heap:heap operations:&op count:1];
+      [mapper signalEvent:mapped value:1];
+      id<MTLCommandBuffer> cmdbuf = [queue commandBuffer];
+      [cmdbuf useResidencySet:set];
+      [cmdbuf encodeWaitForEvent:mapped value:1];
+      id<MTLComputeCommandEncoder> encoder = [cmdbuf computeCommandEncoder];
+      [encoder setComputePipelineState:pipeline];
+      [encoder setTexture:texture atIndex:0];
+      [encoder setBuffer:at offset:0 atIndex:0];
+      [encoder setBuffer:out offset:0 atIndex:1];
+      [encoder dispatchThreadgroups:MTLSizeMake(1, 1, 1) threadsPerThreadgroup:MTLSizeMake(1, 1, 1)];
+      [encoder endEncoding];
+      [cmdbuf commit];
+      [cmdbuf waitUntilCompleted];
+      if (cmdbuf.status == MTLCommandBufferStatusCompleted)
+        params->ret = answers[0] == 0 && answers[1] == 1;
+      if (answers[0] + answers[1] != 1)
+        fprintf(stderr, "mullion: a sparse read's residency is neither by texel nor by tile here (%u, %u)\n", answers[0],
+                answers[1]);
+    } else {
+      fprintf(stderr, "mullion: how a sparse read answers for residency could not be asked\n");
     }
+    [out release];
+    [at release];
+    [pipeline release];
+    [function release];
+    [library release];
+    [mapped release];
+    [queue release];
+    [mapper release];
+    [set release];
+    [heap release];
+    [texture release];
   }
   return STATUS_SUCCESS;
 }
@@ -5741,7 +5598,7 @@ enum {
   Metal4BindingStageCount
 };
 
-API_AVAILABLE(macos(26.0)) @interface MullionMetal4Buffer : NSObject {
+@interface MullionMetal4Buffer : NSObject {
 @public
   id<MTLDevice> device;
   id<MTL4CommandQueue> queue;
@@ -5802,7 +5659,7 @@ API_AVAILABLE(macos(26.0)) @interface MullionMetal4Buffer : NSObject {
 - (void)fail:(NSError *)error;
 @end
 
-API_AVAILABLE(macos(26.0)) @interface MullionMetal4Encoder : NSObject {
+@interface MullionMetal4Encoder : NSObject {
 @public
   MullionMetal4Buffer *owner;
   id<MTL4CommandEncoder> encoder;
@@ -5835,7 +5692,7 @@ API_AVAILABLE(macos(26.0)) @interface MullionMetal4Encoder : NSObject {
 // what a command buffer the GPU is done with leaves for the queue's next ones: its residency set with what it
 // used still in it (`carried`), and its argument tables, with nothing bound: a new set took two microseconds
 // and each new table one, where they were measured, of every command buffer of a frame of many submissions
-API_AVAILABLE(macos(26.0)) @interface MullionMetal4Parts : NSObject {
+@interface MullionMetal4Parts : NSObject {
 @public
   id<MTL4CommandBuffer> buffer;
   id<MTL4CommandAllocator> allocator;
@@ -5868,7 +5725,7 @@ API_AVAILABLE(macos(26.0)) @interface MullionMetal4Parts : NSObject {
 
 // the buffer and its allocator are idle together after the queue signals completion
 static NSMutableArray *
-API_AVAILABLE(macos(26.0)) metal4_parts(id<MTL4CommandQueue> queue) {
+metal4_parts(id<MTL4CommandQueue> queue) {
   static char key;
   @synchronized(queue) {
     NSMutableArray *pool = objc_getAssociatedObject(queue, &key);
@@ -6014,7 +5871,7 @@ API_AVAILABLE(macos(26.0)) metal4_parts(id<MTL4CommandQueue> queue) {
 // what the set carried from the buffer before and this one didn't use leaves it at the commit, which lets go
 // of it after (metal4_release_carried): the set may have it until then
 static void
-API_AVAILABLE(macos(26.0)) metal4_drop_carried(MullionMetal4Buffer *state) {
+metal4_drop_carried(MullionMetal4Buffer *state) {
   NSUInteger count = state->carried.count;
   if (count) {
     id<MTLAllocation> *stale = malloc(count * sizeof(*stale));
@@ -6033,13 +5890,13 @@ API_AVAILABLE(macos(26.0)) metal4_drop_carried(MullionMetal4Buffer *state) {
 }
 
 static void
-API_AVAILABLE(macos(26.0)) metal4_release_carried(MullionMetal4Buffer *state) {
+metal4_release_carried(MullionMetal4Buffer *state) {
   [state->carried release];
   state->carried = nil;
 }
 
 static void
-API_AVAILABLE(macos(26.0)) metal4_resident(MullionMetal4Buffer *state, id<MTLAllocation> resource) {
+metal4_resident(MullionMetal4Buffer *state, id<MTLAllocation> resource) {
   if (!resource)
     return;
   uintptr_t h = (uintptr_t)resource;
@@ -6062,20 +5919,20 @@ API_AVAILABLE(macos(26.0)) metal4_resident(MullionMetal4Buffer *state, id<MTLAll
 }
 
 static MTLGPUAddress
-API_AVAILABLE(macos(26.0)) metal4_address(MullionMetal4Buffer *state, obj_handle_t buffer) {
+metal4_address(MullionMetal4Buffer *state, obj_handle_t buffer) {
   metal4_resident(state, (id<MTLBuffer>)buffer);
   return [(id<MTLBuffer>)buffer gpuAddress];
 }
 
 static MTL4BufferRange
-API_AVAILABLE(macos(26.0)) metal4_range(MullionMetal4Buffer *state, obj_handle_t buffer, uint64_t offset) {
+metal4_range(MullionMetal4Buffer *state, obj_handle_t buffer, uint64_t offset) {
   return MTL4BufferRangeMake(
       buffer ? metal4_address(state, buffer) + offset : 0, buffer ? [(id<MTLBuffer>)buffer length] - offset : 0
   );
 }
 
 static id<MTL4ArgumentTable>
-API_AVAILABLE(macos(26.0)) metal4_table(MullionMetal4Encoder *state, unsigned stage) {
+metal4_table(MullionMetal4Encoder *state, unsigned stage) {
   MullionMetal4Buffer *owner = state->owner;
   if (!owner->tables[stage]) {
     MTL4ArgumentTableDescriptor *desc = [[MTL4ArgumentTableDescriptor alloc] init];
@@ -6106,7 +5963,7 @@ API_AVAILABLE(macos(26.0)) metal4_table(MullionMetal4Encoder *state, unsigned st
 }
 
 static void
-API_AVAILABLE(macos(26.0)) metal4_buffer(
+metal4_buffer(
     MullionMetal4Encoder *state, unsigned stage, obj_handle_t buffer, uint64_t offset, unsigned index
 ) {
   MTLGPUAddress base = buffer ? metal4_address(state->owner, buffer) : 0;
@@ -6125,7 +5982,7 @@ API_AVAILABLE(macos(26.0)) metal4_buffer(
 }
 
 static void
-API_AVAILABLE(macos(26.0)) metal4_offset(MullionMetal4Encoder *state, unsigned stage, uint64_t offset, unsigned index) {
+metal4_offset(MullionMetal4Encoder *state, unsigned stage, uint64_t offset, unsigned index) {
   MTLGPUAddress base = state->bases[stage * state->owner->bindings.buffers + index];
   MTLGPUAddress addr = base ? base + offset : 0;
   if (index < 32 && state->tables_set[stage] && state->last_addr[stage * 32 + index] == addr)
@@ -6138,7 +5995,7 @@ API_AVAILABLE(macos(26.0)) metal4_offset(MullionMetal4Encoder *state, unsigned s
 }
 
 static void
-API_AVAILABLE(macos(26.0)) metal4_bytes(
+metal4_bytes(
     MullionMetal4Encoder *state, unsigned stage, const void *bytes, uint64_t length, unsigned index
 ) {
   // a command buffer's bytes share buffers it keeps until it completes, each twice the last, at offsets that suit
@@ -6164,7 +6021,7 @@ API_AVAILABLE(macos(26.0)) metal4_bytes(
 }
 
 static void
-API_AVAILABLE(macos(26.0)) metal4_texture(
+metal4_texture(
     MullionMetal4Encoder *state, unsigned stage, obj_handle_t texture, unsigned index
 ) {
   metal4_resident(state->owner, (id<MTLTexture>)texture);
@@ -6175,74 +6032,72 @@ API_AVAILABLE(macos(26.0)) metal4_texture(
 static NTSTATUS
 CREATES(_MTL4CommandBuffer_new)(void *obj) {
   struct unixcall_metal4_new *p = obj;
-  if (@available(macOS 26.0, *)) {
-    MullionMetal4Buffer *state = [[MullionMetal4Buffer alloc] init];
-    if (!state)
-      return STATUS_SUCCESS;
-    state->queue = [(id<MTL4CommandQueue>)p->queue retain];
-    state->device = [state->queue device];
-    state->fence = [(id<MTLFence>)p->fence retain];
-    state->event = [(id<MTLSharedEvent>)p->event retain];
-    state->value = p->value;
-    state->bindings = p->bindings;
-    state->feedback_ready = dispatch_group_create();
-    NSMutableArray *parts_pool = metal4_parts(state->queue);
-    MullionMetal4Parts *parts;
-    @synchronized(parts_pool) {
-      parts = [[parts_pool lastObject] retain];
-      if (parts)
-        [parts_pool removeLastObject];
-    }
-    // tables made for other counts go with their set
-    if (parts) {
-      state->buffer = parts->buffer;
-      parts->buffer = nil;
-      state->allocator = parts->allocator;
-      parts->allocator = nil;
-      state->transient = parts->transient;
-      parts->transient = nil;
-      state->residency = parts->residency;
-      parts->residency = nil;
-      state->carried = parts->carried;
-      parts->carried = nil;
-      state->objects = parts->objects;
-      parts->objects = nil;
-      state->render_desc = parts->render_desc;
-      parts->render_desc = nil;
-      if (!memcmp(&parts->bindings, &state->bindings, sizeof(state->bindings))) {
-        for (unsigned i = 0; i < Metal4BindingStageCount; i++) {
-          state->tables[i] = parts->tables[i];
-          parts->tables[i] = nil;
-        }
+  MullionMetal4Buffer *state = [[MullionMetal4Buffer alloc] init];
+  if (!state)
+    return STATUS_SUCCESS;
+  state->queue = [(id<MTL4CommandQueue>)p->queue retain];
+  state->device = [state->queue device];
+  state->fence = [(id<MTLFence>)p->fence retain];
+  state->event = [(id<MTLSharedEvent>)p->event retain];
+  state->value = p->value;
+  state->bindings = p->bindings;
+  state->feedback_ready = dispatch_group_create();
+  NSMutableArray *parts_pool = metal4_parts(state->queue);
+  MullionMetal4Parts *parts;
+  @synchronized(parts_pool) {
+    parts = [[parts_pool lastObject] retain];
+    if (parts)
+      [parts_pool removeLastObject];
+  }
+  // tables made for other counts go with their set
+  if (parts) {
+    state->buffer = parts->buffer;
+    parts->buffer = nil;
+    state->allocator = parts->allocator;
+    parts->allocator = nil;
+    state->transient = parts->transient;
+    parts->transient = nil;
+    state->residency = parts->residency;
+    parts->residency = nil;
+    state->carried = parts->carried;
+    parts->carried = nil;
+    state->objects = parts->objects;
+    parts->objects = nil;
+    state->render_desc = parts->render_desc;
+    parts->render_desc = nil;
+    if (!memcmp(&parts->bindings, &state->bindings, sizeof(state->bindings))) {
+      for (unsigned i = 0; i < Metal4BindingStageCount; i++) {
+        state->tables[i] = parts->tables[i];
+        parts->tables[i] = nil;
       }
     }
-    [parts release];
-    if (!state->allocator)
-      state->allocator = [state->device newCommandAllocator];
-    if (!state->buffer)
-      state->buffer = [state->device newCommandBuffer];
-    if (!state->allocations)
-      state->allocations = [[NSMutableSet alloc] init];
-    if (!state->transient)
-      state->transient = [[NSMutableSet alloc] init];
-    if (!state->objects)
-      state->objects = [[NSMutableArray alloc] init];
-    if (!state->residency)
-      state->residency =
-          [state->device newResidencySetWithDescriptor:[[[MTLResidencySetDescriptor alloc] init] autorelease]
-                                                 error:nil];
-    if (!state->buffer || !state->allocator || !state->residency || !state->objects || !state->allocations ||
-        !state->transient) {
-      [state fail:nil];
-      p->ret = (obj_handle_t)state;
-      return STATUS_SUCCESS;
-    }
-    [state->buffer beginCommandBufferWithAllocator:state->allocator];
-    if (p->residency)
-      [state->buffer useResidencySet:(id<MTLResidencySet>)p->residency];
-    [state->buffer useResidencySet:state->residency];
-    p->ret = (obj_handle_t)state;
   }
+  [parts release];
+  if (!state->allocator)
+    state->allocator = [state->device newCommandAllocator];
+  if (!state->buffer)
+    state->buffer = [state->device newCommandBuffer];
+  if (!state->allocations)
+    state->allocations = [[NSMutableSet alloc] init];
+  if (!state->transient)
+    state->transient = [[NSMutableSet alloc] init];
+  if (!state->objects)
+    state->objects = [[NSMutableArray alloc] init];
+  if (!state->residency)
+    state->residency =
+        [state->device newResidencySetWithDescriptor:[[[MTLResidencySetDescriptor alloc] init] autorelease]
+                                               error:nil];
+  if (!state->buffer || !state->allocator || !state->residency || !state->objects || !state->allocations ||
+      !state->transient) {
+    [state fail:nil];
+    p->ret = (obj_handle_t)state;
+    return STATUS_SUCCESS;
+  }
+  [state->buffer beginCommandBufferWithAllocator:state->allocator];
+  if (p->residency)
+    [state->buffer useResidencySet:(id<MTLResidencySet>)p->residency];
+  [state->buffer useResidencySet:state->residency];
+  p->ret = (obj_handle_t)state;
   return STATUS_SUCCESS;
 }
 
@@ -6270,7 +6125,7 @@ empty_kernel(id<MTLDevice> device) {
 // lanes/2026-11-30-dmn/probes/m4stamp.m). one after a dispatch waits for it, and a dispatch after a barrier waits for
 // the copies: so an empty one goes before the timestamp
 static void
-API_AVAILABLE(macos(26.0)) metal4_stamp_after_blits(MullionMetal4Encoder *state) {
+metal4_stamp_after_blits(MullionMetal4Encoder *state) {
   if (!state->blits)
     return;
   id<MTL4ComputeCommandEncoder> encoder = (id<MTL4ComputeCommandEncoder>)state->encoder;
@@ -6286,7 +6141,7 @@ API_AVAILABLE(macos(26.0)) metal4_stamp_after_blits(MullionMetal4Encoder *state)
 }
 
 static void
-API_AVAILABLE(macos(26.0)) metal4_begin_samples(
+metal4_begin_samples(
     MullionMetal4Encoder *state, const struct WMTSampleBufferAttachmentInfo *sample
 ) {
   state->samples = (struct WMTSampleBufferAttachmentInfo){0};
@@ -6319,273 +6174,267 @@ API_AVAILABLE(macos(26.0)) metal4_begin_samples(
 static NTSTATUS
 _MTL4CommandBuffer_encoder(void *obj) {
   struct unixcall_metal4_encoder *p = obj;
-  if (@available(macOS 26.0, *)) {
-    MullionMetal4Buffer *owner = (MullionMetal4Buffer *)p->buffer;
-    // a barrier against the queue's earlier work takes an encoder of its own: the open compute encoder ends first.
-    // when that encoder began with one and is all the work since, the barrier is inside it, against its own work
-    // (d3d12_alias_chain)
-    bool inside = owner->order_aliases && owner->aliases_inside && owner->compute_aliases && p->kind != WMTMetal4Render;
-    if (owner->order_aliases && !inside)
-      [owner closeCompute];
-    if (p->kind != WMTMetal4Render && owner->compute) {
-      MullionMetal4Encoder *state = owner->compute;
-      [(id<MTL4ComputeCommandEncoder>)state->encoder
-          barrierAfterEncoderStages:[(id<MTL4ComputeCommandEncoder>)state->encoder stages]
-                beforeEncoderStages:MTLStageDispatch | MTLStageBlit | MTLStageAccelerationStructure
-                  visibilityOptions:inside ? MTL4VisibilityOptionDevice | MTL4VisibilityOptionResourceAlias
-                                           : MTL4VisibilityOptionDevice];
-      if (inside)
-        owner->order_aliases = false;
-      // the barrier starts this pass where that sample ended the last, and Metal drops a timestamp that follows
-      // another with no work between
-      struct WMTSampleBufferAttachmentInfo *sample = p->samples.ptr, start = {0};
-      if (sample)
-        start = *sample;
-      if (sample && sample->sample_buffer && sample->sample_buffer == owner->stamp_heap &&
-          sample->start_of_encoder_sample_index != MTLCounterDontSample) {
-        start.start_of_encoder_sample_index = MTLCounterDontSample;
-        sample->start_of_encoder_sample_index = owner->stamp_index;
-      }
-      owner->stamp_heap = 0;
-      state->blits = false;
-      metal4_begin_samples(state, sample ? &start : NULL);
-      p->ret = (obj_handle_t)state;
-      return STATUS_SUCCESS;
+  MullionMetal4Buffer *owner = (MullionMetal4Buffer *)p->buffer;
+  // a barrier against the queue's earlier work takes an encoder of its own: the open compute encoder ends first.
+  // when that encoder began with one and is all the work since, the barrier is inside it, against its own work
+  // (d3d12_alias_chain)
+  bool inside = owner->order_aliases && owner->aliases_inside && owner->compute_aliases && p->kind != WMTMetal4Render;
+  if (owner->order_aliases && !inside)
+    [owner closeCompute];
+  if (p->kind != WMTMetal4Render && owner->compute) {
+    MullionMetal4Encoder *state = owner->compute;
+    [(id<MTL4ComputeCommandEncoder>)state->encoder
+        barrierAfterEncoderStages:[(id<MTL4ComputeCommandEncoder>)state->encoder stages]
+              beforeEncoderStages:MTLStageDispatch | MTLStageBlit | MTLStageAccelerationStructure
+                visibilityOptions:inside ? MTL4VisibilityOptionDevice | MTL4VisibilityOptionResourceAlias
+                                         : MTL4VisibilityOptionDevice];
+    if (inside)
+      owner->order_aliases = false;
+    // the barrier starts this pass where that sample ended the last, and Metal drops a timestamp that follows
+    // another with no work between
+    struct WMTSampleBufferAttachmentInfo *sample = p->samples.ptr, start = {0};
+    if (sample)
+      start = *sample;
+    if (sample && sample->sample_buffer && sample->sample_buffer == owner->stamp_heap &&
+        sample->start_of_encoder_sample_index != MTLCounterDontSample) {
+      start.start_of_encoder_sample_index = MTLCounterDontSample;
+      sample->start_of_encoder_sample_index = owner->stamp_index;
     }
-    MullionMetal4Encoder *state = [[[MullionMetal4Encoder alloc] init] autorelease];
-    if (!state) {
+    owner->stamp_heap = 0;
+    state->blits = false;
+    metal4_begin_samples(state, sample ? &start : NULL);
+    p->ret = (obj_handle_t)state;
+    return STATUS_SUCCESS;
+  }
+  MullionMetal4Encoder *state = [[[MullionMetal4Encoder alloc] init] autorelease];
+  if (!state) {
+    [owner fail:nil];
+    return STATUS_SUCCESS;
+  }
+  state->owner = owner;
+  state->render = p->kind == WMTMetal4Render;
+  [owner->objects addObject:state];
+  p->ret = (obj_handle_t)state;
+  if (owner->feedback.error)
+    return STATUS_SUCCESS;
+  if (owner->bindings.buffers <= 32) {
+    state->bases = state->inline_bases;
+  } else {
+    state->bases =
+        calloc(owner->bindings.buffers * Metal4BindingStageCount, sizeof(MTLGPUAddress));
+    if (!state->bases) {
       [owner fail:nil];
       return STATUS_SUCCESS;
     }
-    state->owner = owner;
-    state->render = p->kind == WMTMetal4Render;
-    [owner->objects addObject:state];
-    p->ret = (obj_handle_t)state;
-    if (owner->feedback.error)
-      return STATUS_SUCCESS;
-    if (owner->bindings.buffers <= 32) {
-      state->bases = state->inline_bases;
-    } else {
-      state->bases =
-          calloc(owner->bindings.buffers * Metal4BindingStageCount, sizeof(MTLGPUAddress));
-      if (!state->bases) {
-        [owner fail:nil];
-        return STATUS_SUCCESS;
-      }
-    }
-    if (state->render) {
-      [owner closeCompute];
-      const struct WMTRenderPassInfo *info = p->render.ptr;
-      bool custom_tile = info->tile_height && info->tile_width;
-      MTL4RenderPassDescriptor *descriptor = nil;
-      if (custom_tile || info->programmed_samples > 1) {
-        descriptor = [[MTL4RenderPassDescriptor alloc] init];
-      } else {
-        if (!owner->render_desc)
-          owner->render_desc = [[MTL4RenderPassDescriptor alloc] init];
-        descriptor = owner->render_desc;
-        if (owner->render_desc_color_mask) {
-          MTLRenderPassColorAttachmentDescriptorArray *colors = descriptor.colorAttachments;
-          uint8_t mask = owner->render_desc_color_mask;
-          while (mask) {
-            unsigned i = (unsigned)__builtin_ctz(mask);
-            mask &= mask - 1;
-            MTLRenderPassColorAttachmentDescriptor *att = colors[i];
-            att.texture = nil;
-            att.resolveTexture = nil;
-          }
-          owner->render_desc_color_mask = 0;
-        }
-        if (owner->render_desc_depth) {
-          descriptor.depthAttachment.texture = nil;
-          owner->render_desc_depth = false;
-        }
-        if (owner->render_desc_stencil) {
-          descriptor.stencilAttachment.texture = nil;
-          owner->render_desc_stencil = false;
-        }
-      }
-      MTLRenderPassColorAttachmentDescriptorArray *colors = descriptor.colorAttachments;
-      for (unsigned i = 0; i < sizeof(info->colors) / sizeof(info->colors[0]); i++) {
-        if (!info->colors[i].texture)
-          continue;
-        if (descriptor == owner->render_desc)
-          owner->render_desc_color_mask |= (uint8_t)(1u << i);
-        MTLRenderPassColorAttachmentDescriptor *att = colors[i];
-        att.clearColor = MTLClearColorMake(
-            info->colors[i].clear_color.r, info->colors[i].clear_color.g, info->colors[i].clear_color.b,
-            info->colors[i].clear_color.a
-        );
-        att.level = info->colors[i].level;
-        att.slice = info->colors[i].slice;
-        att.depthPlane = info->colors[i].depth_plane;
-        att.texture = (id<MTLTexture>)info->colors[i].texture;
-        att.loadAction = (MTLLoadAction)info->colors[i].load_action;
-        att.storeAction = (MTLStoreAction)info->colors[i].store_action;
-        if (info->colors[i].resolve_texture) {
-          att.resolveTexture = (id<MTLTexture>)info->colors[i].resolve_texture;
-          att.resolveLevel = info->colors[i].resolve_level;
-          att.resolveSlice = info->colors[i].resolve_slice;
-          att.resolveDepthPlane = info->colors[i].resolve_depth_plane;
-        }
-      }
-
-      if (info->depth.texture) {
-        if (descriptor == owner->render_desc)
-          owner->render_desc_depth = true;
-        MTLRenderPassDepthAttachmentDescriptor *att = descriptor.depthAttachment;
-        att.clearDepth = info->depth.clear_depth;
-        att.depthPlane = info->depth.depth_plane;
-        att.level = info->depth.level;
-        att.slice = info->depth.slice;
-        att.texture = (id<MTLTexture>)info->depth.texture;
-        att.loadAction = (MTLLoadAction)info->depth.load_action;
-        att.storeAction = (MTLStoreAction)info->depth.store_action;
-      }
-
-      if (info->stencil.texture) {
-        if (descriptor == owner->render_desc)
-          owner->render_desc_stencil = true;
-        MTLRenderPassStencilAttachmentDescriptor *att = descriptor.stencilAttachment;
-        att.clearStencil = info->stencil.clear_stencil;
-        att.depthPlane = info->stencil.depth_plane;
-        att.level = info->stencil.level;
-        att.slice = info->stencil.slice;
-        att.texture = (id<MTLTexture>)info->stencil.texture;
-        att.loadAction = (MTLLoadAction)info->stencil.load_action;
-        att.storeAction = (MTLStoreAction)info->stencil.store_action;
-      }
-
-      descriptor.defaultRasterSampleCount = info->default_raster_sample_count;
-      descriptor.renderTargetArrayLength = info->render_target_array_length;
-      descriptor.renderTargetHeight = info->render_target_height;
-      descriptor.renderTargetWidth = info->render_target_width;
-      descriptor.visibilityResultBuffer = (id<MTLBuffer>)info->visibility_buffer;
-      // set either way: the pooled descriptor is reused from pass to pass, and a fresh one's type is Reset
-      descriptor.visibilityResultType =
-          info->visibility_accumulate ? MTLVisibilityResultTypeAccumulate : MTLVisibilityResultTypeReset;
-      if (info->programmed_samples > 1)
-        sample_positions(descriptor, info);
-
-      if (custom_tile) {
-        descriptor.tileWidth = info->tile_width;
-        descriptor.tileHeight = info->tile_height;
-      }
-
-      for (unsigned i = 0; i < sizeof(info->colors) / sizeof(info->colors[0]); i++) {
-        metal4_resident(owner, (id<MTLTexture>)info->colors[i].texture);
-        metal4_resident(owner, (id<MTLTexture>)info->colors[i].resolve_texture);
-      }
-      metal4_resident(owner, (id<MTLTexture>)info->depth.texture);
-      metal4_resident(owner, (id<MTLTexture>)info->stencil.texture);
-      metal4_resident(owner, (id<MTLBuffer>)info->visibility_buffer);
-      state->encoder = [[owner->buffer renderCommandEncoderWithDescriptor:descriptor] retain];
-      if (descriptor != owner->render_desc)
-        [descriptor release];
-    } else {
-      state->encoder = [[owner->buffer computeCommandEncoder] retain];
-      [state->encoder waitForFence:owner->fence
-               beforeEncoderStages:MTLStageDispatch | MTLStageBlit | MTLStageAccelerationStructure];
-      owner->compute = state;
-      owner->compute_aliases = owner->order_aliases;
-    }
-    if (!state->encoder) {
-      [owner fail:[NSError errorWithDomain:MTL4CommandQueueErrorDomain
-                                      code:MTL4CommandQueueErrorOutOfMemory
-                                  userInfo:nil]];
-      return STATUS_SUCCESS;
-    }
-    if (state->render)
-      owner->feedback.render_passes++;
-    else
-      owner->feedback.compute_passes++;
-    if (owner->order_aliases) {
-      // memory one resource writes and another reads through an aliased address is consistent only after a barrier
-      // with resource-alias visibility: a fence orders execution alone, and device visibility leaves the aliased
-      // addresses' caches (MTL4VisibilityOptionResourceAlias; d3d12_sparse_remap)
-      owner->order_aliases = false;
-      [(id<MTL4CommandEncoder>)state->encoder barrierAfterQueueStages:MTLStageAll
-                                                       beforeStages:MTLStageAll
-                                                  visibilityOptions:MTL4VisibilityOptionDevice |
-                                                                    MTL4VisibilityOptionResourceAlias];
-    }
-    metal4_begin_samples(state, p->samples.ptr);
   }
+  if (state->render) {
+    [owner closeCompute];
+    const struct WMTRenderPassInfo *info = p->render.ptr;
+    bool custom_tile = info->tile_height && info->tile_width;
+    MTL4RenderPassDescriptor *descriptor = nil;
+    if (custom_tile || info->programmed_samples > 1) {
+      descriptor = [[MTL4RenderPassDescriptor alloc] init];
+    } else {
+      if (!owner->render_desc)
+        owner->render_desc = [[MTL4RenderPassDescriptor alloc] init];
+      descriptor = owner->render_desc;
+      if (owner->render_desc_color_mask) {
+        MTLRenderPassColorAttachmentDescriptorArray *colors = descriptor.colorAttachments;
+        uint8_t mask = owner->render_desc_color_mask;
+        while (mask) {
+          unsigned i = (unsigned)__builtin_ctz(mask);
+          mask &= mask - 1;
+          MTLRenderPassColorAttachmentDescriptor *att = colors[i];
+          att.texture = nil;
+          att.resolveTexture = nil;
+        }
+        owner->render_desc_color_mask = 0;
+      }
+      if (owner->render_desc_depth) {
+        descriptor.depthAttachment.texture = nil;
+        owner->render_desc_depth = false;
+      }
+      if (owner->render_desc_stencil) {
+        descriptor.stencilAttachment.texture = nil;
+        owner->render_desc_stencil = false;
+      }
+    }
+    MTLRenderPassColorAttachmentDescriptorArray *colors = descriptor.colorAttachments;
+    for (unsigned i = 0; i < sizeof(info->colors) / sizeof(info->colors[0]); i++) {
+      if (!info->colors[i].texture)
+        continue;
+      if (descriptor == owner->render_desc)
+        owner->render_desc_color_mask |= (uint8_t)(1u << i);
+      MTLRenderPassColorAttachmentDescriptor *att = colors[i];
+      att.clearColor = MTLClearColorMake(
+          info->colors[i].clear_color.r, info->colors[i].clear_color.g, info->colors[i].clear_color.b,
+          info->colors[i].clear_color.a
+      );
+      att.level = info->colors[i].level;
+      att.slice = info->colors[i].slice;
+      att.depthPlane = info->colors[i].depth_plane;
+      att.texture = (id<MTLTexture>)info->colors[i].texture;
+      att.loadAction = (MTLLoadAction)info->colors[i].load_action;
+      att.storeAction = (MTLStoreAction)info->colors[i].store_action;
+      if (info->colors[i].resolve_texture) {
+        att.resolveTexture = (id<MTLTexture>)info->colors[i].resolve_texture;
+        att.resolveLevel = info->colors[i].resolve_level;
+        att.resolveSlice = info->colors[i].resolve_slice;
+        att.resolveDepthPlane = info->colors[i].resolve_depth_plane;
+      }
+    }
+
+    if (info->depth.texture) {
+      if (descriptor == owner->render_desc)
+        owner->render_desc_depth = true;
+      MTLRenderPassDepthAttachmentDescriptor *att = descriptor.depthAttachment;
+      att.clearDepth = info->depth.clear_depth;
+      att.depthPlane = info->depth.depth_plane;
+      att.level = info->depth.level;
+      att.slice = info->depth.slice;
+      att.texture = (id<MTLTexture>)info->depth.texture;
+      att.loadAction = (MTLLoadAction)info->depth.load_action;
+      att.storeAction = (MTLStoreAction)info->depth.store_action;
+    }
+
+    if (info->stencil.texture) {
+      if (descriptor == owner->render_desc)
+        owner->render_desc_stencil = true;
+      MTLRenderPassStencilAttachmentDescriptor *att = descriptor.stencilAttachment;
+      att.clearStencil = info->stencil.clear_stencil;
+      att.depthPlane = info->stencil.depth_plane;
+      att.level = info->stencil.level;
+      att.slice = info->stencil.slice;
+      att.texture = (id<MTLTexture>)info->stencil.texture;
+      att.loadAction = (MTLLoadAction)info->stencil.load_action;
+      att.storeAction = (MTLStoreAction)info->stencil.store_action;
+    }
+
+    descriptor.defaultRasterSampleCount = info->default_raster_sample_count;
+    descriptor.renderTargetArrayLength = info->render_target_array_length;
+    descriptor.renderTargetHeight = info->render_target_height;
+    descriptor.renderTargetWidth = info->render_target_width;
+    descriptor.visibilityResultBuffer = (id<MTLBuffer>)info->visibility_buffer;
+    // set either way: the pooled descriptor is reused from pass to pass, and a fresh one's type is Reset
+    descriptor.visibilityResultType =
+        info->visibility_accumulate ? MTLVisibilityResultTypeAccumulate : MTLVisibilityResultTypeReset;
+    if (info->programmed_samples > 1)
+      sample_positions(descriptor, info);
+
+    if (custom_tile) {
+      descriptor.tileWidth = info->tile_width;
+      descriptor.tileHeight = info->tile_height;
+    }
+
+    for (unsigned i = 0; i < sizeof(info->colors) / sizeof(info->colors[0]); i++) {
+      metal4_resident(owner, (id<MTLTexture>)info->colors[i].texture);
+      metal4_resident(owner, (id<MTLTexture>)info->colors[i].resolve_texture);
+    }
+    metal4_resident(owner, (id<MTLTexture>)info->depth.texture);
+    metal4_resident(owner, (id<MTLTexture>)info->stencil.texture);
+    metal4_resident(owner, (id<MTLBuffer>)info->visibility_buffer);
+    state->encoder = [[owner->buffer renderCommandEncoderWithDescriptor:descriptor] retain];
+    if (descriptor != owner->render_desc)
+      [descriptor release];
+  } else {
+    state->encoder = [[owner->buffer computeCommandEncoder] retain];
+    [state->encoder waitForFence:owner->fence
+             beforeEncoderStages:MTLStageDispatch | MTLStageBlit | MTLStageAccelerationStructure];
+    owner->compute = state;
+    owner->compute_aliases = owner->order_aliases;
+  }
+  if (!state->encoder) {
+    [owner fail:[NSError errorWithDomain:MTL4CommandQueueErrorDomain
+                                    code:MTL4CommandQueueErrorOutOfMemory
+                                userInfo:nil]];
+    return STATUS_SUCCESS;
+  }
+  if (state->render)
+    owner->feedback.render_passes++;
+  else
+    owner->feedback.compute_passes++;
+  if (owner->order_aliases) {
+    // memory one resource writes and another reads through an aliased address is consistent only after a barrier
+    // with resource-alias visibility: a fence orders execution alone, and device visibility leaves the aliased
+    // addresses' caches (MTL4VisibilityOptionResourceAlias; d3d12_sparse_remap)
+    owner->order_aliases = false;
+    [(id<MTL4CommandEncoder>)state->encoder barrierAfterQueueStages:MTLStageAll
+                                                     beforeStages:MTLStageAll
+                                                visibilityOptions:MTL4VisibilityOptionDevice |
+                                                                  MTL4VisibilityOptionResourceAlias];
+  }
+  metal4_begin_samples(state, p->samples.ptr);
   return STATUS_SUCCESS;
 }
 
 static NTSTATUS
 _MTL4CommandBuffer_orderAliases(void *obj) {
   struct unixcall_generic_obj_uint64_noret *p = obj;
-  if (@available(macOS 26.0, *)) {
-    MullionMetal4Buffer *buffer = (MullionMetal4Buffer *)p->handle;
-    buffer->order_aliases = true;
-    buffer->aliases_inside = p->arg;
-  }
+  MullionMetal4Buffer *buffer = (MullionMetal4Buffer *)p->handle;
+  buffer->order_aliases = true;
+  buffer->aliases_inside = p->arg;
   return STATUS_SUCCESS;
 }
 
 static NTSTATUS
 _MTL4CommandEncoder_endEncoding(void *obj) {
   struct unixcall_generic_obj_uint64_noret *p = obj;
-  if (@available(macOS 26.0, *)) {
-    MullionMetal4Encoder *state = (MullionMetal4Encoder *)p->handle;
-    if (!state)
-      return STATUS_SUCCESS;
-    if (state->samples.sample_buffer) {
-      if (state->render) {
-        if (SamplesVertexStage(&state->samples))
-          [(id<MTL4RenderCommandEncoder>)state->encoder
-              writeTimestampWithGranularity:MTL4TimestampGranularityPrecise
-                                 afterStage:MTLRenderStageVertex
-                                   intoHeap:(id<MTL4CounterHeap>)state->samples.sample_buffer
-                                    atIndex:state->samples.start_of_encoder_sample_index + 1];
+  MullionMetal4Encoder *state = (MullionMetal4Encoder *)p->handle;
+  if (!state)
+    return STATUS_SUCCESS;
+  if (state->samples.sample_buffer) {
+    if (state->render) {
+      if (SamplesVertexStage(&state->samples))
         [(id<MTL4RenderCommandEncoder>)state->encoder
             writeTimestampWithGranularity:MTL4TimestampGranularityPrecise
-                               afterStage:MTLRenderStageFragment
+                               afterStage:MTLRenderStageVertex
                                  intoHeap:(id<MTL4CounterHeap>)state->samples.sample_buffer
-                                  atIndex:state->samples.end_of_encoder_sample_index];
-      } else {
-        metal4_stamp_after_blits(state);
-        [(id<MTL4ComputeCommandEncoder>)state->encoder
-            writeTimestampWithGranularity:MTL4TimestampGranularityPrecise
-                                 intoHeap:(id<MTL4CounterHeap>)state->samples.sample_buffer
-                                  atIndex:state->samples.end_of_encoder_sample_index];
-        state->owner->stamp_heap = state->samples.sample_buffer;
-        state->owner->stamp_index = state->samples.end_of_encoder_sample_index;
-      }
-      state->samples.sample_buffer = 0;
+                                  atIndex:state->samples.start_of_encoder_sample_index + 1];
+      [(id<MTL4RenderCommandEncoder>)state->encoder
+          writeTimestampWithGranularity:MTL4TimestampGranularityPrecise
+                             afterStage:MTLRenderStageFragment
+                               intoHeap:(id<MTL4CounterHeap>)state->samples.sample_buffer
+                                atIndex:state->samples.end_of_encoder_sample_index];
+    } else {
+      metal4_stamp_after_blits(state);
+      [(id<MTL4ComputeCommandEncoder>)state->encoder
+          writeTimestampWithGranularity:MTL4TimestampGranularityPrecise
+                               intoHeap:(id<MTL4CounterHeap>)state->samples.sample_buffer
+                                atIndex:state->samples.end_of_encoder_sample_index];
+      state->owner->stamp_heap = state->samples.sample_buffer;
+      state->owner->stamp_index = state->samples.end_of_encoder_sample_index;
     }
-    if (state->render) {
-      MullionMetal4Buffer *owner = state->owner;
-      for (unsigned stage = 0; stage < Metal4ComputeBinding; stage++) {
-        id<MTL4ArgumentTable> table = owner->tables[stage];
-        if (table) {
-          uint64_t mask = owner->buffers_mask[stage];
-          while (mask) {
-            unsigned i = (unsigned)__builtin_ctzll(mask);
-            mask &= mask - 1;
-            [table setAddress:0 atIndex:i];
-          }
-          for (unsigned i = 64; i < owner->buffers_set[stage]; i++)
-            [table setAddress:0 atIndex:i];
-          for (unsigned i = 0; i < owner->textures_set[stage]; i++)
-            [table setTexture:(MTLResourceID){0} atIndex:i];
-        }
-        owner->buffers_mask[stage] = 0;
-        owner->buffers_set[stage] = owner->textures_set[stage] = 0;
-      }
-      [state->encoder endEncoding];
-    } else if (!p->arg)
-      [state->owner closeCompute];
+    state->samples.sample_buffer = 0;
   }
+  if (state->render) {
+    MullionMetal4Buffer *owner = state->owner;
+    for (unsigned stage = 0; stage < Metal4ComputeBinding; stage++) {
+      id<MTL4ArgumentTable> table = owner->tables[stage];
+      if (table) {
+        uint64_t mask = owner->buffers_mask[stage];
+        while (mask) {
+          unsigned i = (unsigned)__builtin_ctzll(mask);
+          mask &= mask - 1;
+          [table setAddress:0 atIndex:i];
+        }
+        for (unsigned i = 64; i < owner->buffers_set[stage]; i++)
+          [table setAddress:0 atIndex:i];
+        for (unsigned i = 0; i < owner->textures_set[stage]; i++)
+          [table setTexture:(MTLResourceID){0} atIndex:i];
+      }
+      owner->buffers_mask[stage] = 0;
+      owner->buffers_set[stage] = owner->textures_set[stage] = 0;
+    }
+    [state->encoder endEncoding];
+  } else if (!p->arg)
+    [state->owner closeCompute];
   return STATUS_SUCCESS;
 }
 
 // a queue's commit feedback counts: [received, errors], bumped in the feedback handler, read by
 // MTL4CommandQueue_feedback so settling costs one call, not one per command buffer
 static NSMutableArray *
-API_AVAILABLE(macos(26.0)) metal4_queue_feedback(id queue) {
+metal4_queue_feedback(id queue) {
   static char key;
   @synchronized(queue) {
     NSMutableArray *counts = objc_getAssociatedObject(queue, &key);
@@ -6599,104 +6448,97 @@ API_AVAILABLE(macos(26.0)) metal4_queue_feedback(id queue) {
 
 static NTSTATUS
 _MTL4CommandBuffer_commit(void *obj) {
-  if (@available(macOS 26.0, *)) {
-    MullionMetal4Buffer *state = (MullionMetal4Buffer *)*(obj_handle_t *)obj;
-    // a buffer that failed to begin is never ended (MTL4CommandBuffer: begin before end)
-    @synchronized(state) {
-      if (state->feedback.error) {
-        state->feedback.status = WMTCommandBufferStatusError;
-        state->finished = true;
-        return STATUS_SUCCESS;
-      }
-      state->feedback.status = WMTCommandBufferStatusCommitted;
-    }
-    [state closeCompute];
-    metal4_drop_carried(state);
-    if (state->residency_dirty)
-      [state->residency commit];
-    metal4_release_carried(state);
-    [state->buffer endCommandBuffer];
-    dispatch_group_enter(state->feedback_ready);
-    MTL4CommitOptions *options = [[MTL4CommitOptions alloc] init];
-    if (!options) {
-      [state fail:nil];
+  MullionMetal4Buffer *state = (MullionMetal4Buffer *)*(obj_handle_t *)obj;
+  // a buffer that failed to begin is never ended (MTL4CommandBuffer: begin before end)
+  @synchronized(state) {
+    if (state->feedback.error) {
       state->feedback.status = WMTCommandBufferStatusError;
       state->finished = true;
-      dispatch_group_leave(state->feedback_ready);
       return STATUS_SUCCESS;
     }
-    [options addFeedbackHandler:^(id<MTL4CommitFeedback> feedback) {
-      @synchronized(state) {
-        state->feedback.error = (obj_handle_t)[feedback.error retain];
-        state->feedback.gpu_start = feedback.GPUStartTime * NSEC_PER_SEC;
-        state->feedback.gpu_end = feedback.GPUEndTime * NSEC_PER_SEC;
-        state->feedback.status = feedback.error ? WMTCommandBufferStatusError : WMTCommandBufferStatusCompleted;
-        state->finished = true;
-      }
-      NSMutableArray *counts = metal4_queue_feedback(state->queue);
-      @synchronized(counts) {
-        counts[0] = @([(NSNumber *)counts[0] unsignedLongLongValue] + 1);
-        if (feedback.error)
-          counts[1] = @([(NSNumber *)counts[1] unsignedLongLongValue] + 1);
-      }
-      dispatch_group_leave(state->feedback_ready);
-    }];
-    if (state->wait_event)
-      [state->queue waitForEvent:state->wait_event value:state->wait_value];
-    if (state->drawable)
-      [state->queue waitForDrawable:state->drawable];
-    [state->queue commit:&state->buffer count:1 options:options];
-    [state->queue signalEvent:state->event value:state->value];
-    if (state->drawable) {
-      [state->queue signalDrawable:state->drawable];
-      state->after > 0 ? [state->drawable presentAfterMinimumDuration:state->after] : [state->drawable present];
-    }
-    [options release];
+    state->feedback.status = WMTCommandBufferStatusCommitted;
   }
+  [state closeCompute];
+  metal4_drop_carried(state);
+  if (state->residency_dirty)
+    [state->residency commit];
+  metal4_release_carried(state);
+  [state->buffer endCommandBuffer];
+  dispatch_group_enter(state->feedback_ready);
+  MTL4CommitOptions *options = [[MTL4CommitOptions alloc] init];
+  if (!options) {
+    [state fail:nil];
+    state->feedback.status = WMTCommandBufferStatusError;
+    state->finished = true;
+    dispatch_group_leave(state->feedback_ready);
+    return STATUS_SUCCESS;
+  }
+  [options addFeedbackHandler:^(id<MTL4CommitFeedback> feedback) {
+    @synchronized(state) {
+      state->feedback.error = (obj_handle_t)[feedback.error retain];
+      state->feedback.gpu_start = feedback.GPUStartTime * NSEC_PER_SEC;
+      state->feedback.gpu_end = feedback.GPUEndTime * NSEC_PER_SEC;
+      state->feedback.status = feedback.error ? WMTCommandBufferStatusError : WMTCommandBufferStatusCompleted;
+      state->finished = true;
+    }
+    NSMutableArray *counts = metal4_queue_feedback(state->queue);
+    @synchronized(counts) {
+      counts[0] = @([(NSNumber *)counts[0] unsignedLongLongValue] + 1);
+      if (feedback.error)
+        counts[1] = @([(NSNumber *)counts[1] unsignedLongLongValue] + 1);
+    }
+    dispatch_group_leave(state->feedback_ready);
+  }];
+  if (state->wait_event)
+    [state->queue waitForEvent:state->wait_event value:state->wait_value];
+  if (state->drawable)
+    [state->queue waitForDrawable:state->drawable];
+  [state->queue commit:&state->buffer count:1 options:options];
+  [state->queue signalEvent:state->event value:state->value];
+  if (state->drawable) {
+    [state->queue signalDrawable:state->drawable];
+    state->after > 0 ? [state->drawable presentAfterMinimumDuration:state->after] : [state->drawable present];
+  }
+  [options release];
   return STATUS_SUCCESS;
 }
 
 static NTSTATUS
 _MTL4CommandBuffer_feedback(void *obj) {
   struct unixcall_metal4_feedback *p = obj;
-  if (@available(macOS 26.0, *)) {
-    MullionMetal4Buffer *state = (MullionMetal4Buffer *)p->buffer;
-    if (state)
-      @synchronized(state) {
-        p->ret = state->feedback;
-      }
-  }
+  MullionMetal4Buffer *state = (MullionMetal4Buffer *)p->buffer;
+  if (state)
+    @synchronized(state) {
+      p->ret = state->feedback;
+    }
   return STATUS_SUCCESS;
 }
 
 static NTSTATUS
 _MTL4CommandQueue_feedback(void *obj) {
   struct unixcall_metal4_queue_feedback *p = obj;
-  if (@available(macOS 26.0, *))
-    if (p->queue) {
-      NSMutableArray *counts = metal4_queue_feedback((id)p->queue);
-      @synchronized(counts) {
-        p->ret.received = [(NSNumber *)counts[0] unsignedLongLongValue];
-        p->ret.errors = [(NSNumber *)counts[1] unsignedLongLongValue];
-      }
+  if (p->queue) {
+    NSMutableArray *counts = metal4_queue_feedback((id)p->queue);
+    @synchronized(counts) {
+      p->ret.received = [(NSNumber *)counts[0] unsignedLongLongValue];
+      p->ret.errors = [(NSNumber *)counts[1] unsignedLongLongValue];
     }
+  }
   return STATUS_SUCCESS;
 }
 
 static NTSTATUS
 _MTL4CommandBuffer_waitUntilCompleted(void *obj) {
-  if (@available(macOS 26.0, *)) {
-    MullionMetal4Buffer *state = (MullionMetal4Buffer *)*(obj_handle_t *)obj;
-    for (;;) {
-      @synchronized(state) {
-        if (state->finished && state->feedback.error)
-          break;
-      }
-      // an error's feedback also ends the wait if the GPU cannot signal its event
-      if ([state->event waitUntilSignaledValue:state->value timeoutMS:NSEC_PER_SEC / NSEC_PER_MSEC]) {
-        dispatch_group_wait(state->feedback_ready, DISPATCH_TIME_FOREVER);
+  MullionMetal4Buffer *state = (MullionMetal4Buffer *)*(obj_handle_t *)obj;
+  for (;;) {
+    @synchronized(state) {
+      if (state->finished && state->feedback.error)
         break;
-      }
+    }
+    // an error's feedback also ends the wait if the GPU cannot signal its event
+    if ([state->event waitUntilSignaledValue:state->value timeoutMS:NSEC_PER_SEC / NSEC_PER_MSEC]) {
+      dispatch_group_wait(state->feedback_ready, DISPATCH_TIME_FOREVER);
+      break;
     }
   }
   return STATUS_SUCCESS;
@@ -6704,19 +6546,17 @@ _MTL4CommandBuffer_waitUntilCompleted(void *obj) {
 
 static NTSTATUS
 _MTL4CommandBuffer_waitForGPU(void *obj) {
-  if (@available(macOS 26.0, *)) {
-    MullionMetal4Buffer *state = (MullionMetal4Buffer *)*(obj_handle_t *)obj;
-    for (;;) {
-      @synchronized(state) {
-        if (state->finished && state->feedback.error)
-          break;
-      }
-      // the queue signals the event after the buffer's work; an error's feedback ends the wait if it cannot
-      if ([state->event waitUntilSignaledValue:state->value timeoutMS:NSEC_PER_SEC / NSEC_PER_MSEC]) {
-        // the next submission can drop this set's old allocations even if feedback still owns the buffer
-        [state recycleParts];
+  MullionMetal4Buffer *state = (MullionMetal4Buffer *)*(obj_handle_t *)obj;
+  for (;;) {
+    @synchronized(state) {
+      if (state->finished && state->feedback.error)
         break;
-      }
+    }
+    // the queue signals the event after the buffer's work; an error's feedback ends the wait if it cannot
+    if ([state->event waitUntilSignaledValue:state->value timeoutMS:NSEC_PER_SEC / NSEC_PER_MSEC]) {
+      // the next submission can drop this set's old allocations even if feedback still owns the buffer
+      [state recycleParts];
+      break;
     }
   }
   return STATUS_SUCCESS;
@@ -6725,47 +6565,40 @@ _MTL4CommandBuffer_waitForGPU(void *obj) {
 static NTSTATUS
 _MTL4CounterHeap_new(void *obj) {
   struct unixcall_generic_obj_uint64_obj_ret *p = obj;
-  if (@available(macOS 26.0, *)) {
-    _Static_assert(sizeof(MTL4TimestampHeapEntry) == sizeof(uint64_t), "timestamp query layout");
-    MTL4CounterHeapDescriptor *desc = [[MTL4CounterHeapDescriptor alloc] init];
-    desc.type = MTL4CounterHeapTypeTimestamp;
-    desc.count = p->arg;
-    // the driver writes the error of a heap past its size without checking that one was asked for
-    NSError *error = nil;
-    p->ret = (obj_handle_t)[(id<MTLDevice>)p->handle newCounterHeapWithDescriptor:desc error:&error];
-    [desc release];
-  }
+  _Static_assert(sizeof(MTL4TimestampHeapEntry) == sizeof(uint64_t), "timestamp query layout");
+  MTL4CounterHeapDescriptor *desc = [[MTL4CounterHeapDescriptor alloc] init];
+  desc.type = MTL4CounterHeapTypeTimestamp;
+  desc.count = p->arg;
+  // the driver writes the error of a heap past its size without checking that one was asked for
+  NSError *error = nil;
+  p->ret = (obj_handle_t)[(id<MTLDevice>)p->handle newCounterHeapWithDescriptor:desc error:&error];
+  [desc release];
   return STATUS_SUCCESS;
 }
 
 static NTSTATUS
 _MTLDevice_queryTimestampFrequency(void *obj) {
   struct unixcall_generic_obj_uint64_ret *p = obj;
-  if (@available(macOS 26.0, *))
-    p->ret = [(id<MTLDevice>)p->handle queryTimestampFrequency];
+  p->ret = [(id<MTLDevice>)p->handle queryTimestampFrequency];
   return STATUS_SUCCESS;
 }
 
 static NTSTATUS
 _MTL4CommandBuffer_waitForEvent(void *obj) {
   struct unixcall_generic_obj_obj_uint64_noret *p = obj;
-  if (@available(macOS 26.0, *)) {
-    MullionMetal4Buffer *state = (MullionMetal4Buffer *)p->handle;
-    [state->wait_event release];
-    state->wait_event = [(id<MTLEvent>)p->arg0 retain];
-    state->wait_value = p->arg1;
-  }
+  MullionMetal4Buffer *state = (MullionMetal4Buffer *)p->handle;
+  [state->wait_event release];
+  state->wait_event = [(id<MTLEvent>)p->arg0 retain];
+  state->wait_value = p->arg1;
   return STATUS_SUCCESS;
 }
 
 static NTSTATUS
 _MTL4CommandBuffer_present(void *obj) {
   struct unixcall_generic_obj_obj_double_noret *p = obj;
-  if (@available(macOS 26.0, *)) {
-    MullionMetal4Buffer *state = (MullionMetal4Buffer *)p->handle;
-    state->drawable = [(id<MTLDrawable>)p->arg0 retain];
-    state->after = p->arg1;
-  }
+  MullionMetal4Buffer *state = (MullionMetal4Buffer *)p->handle;
+  state->drawable = [(id<MTLDrawable>)p->arg0 retain];
+  state->after = p->arg1;
   return STATUS_SUCCESS;
 }
 
@@ -6774,55 +6607,51 @@ _MTL4CommandBuffer_present(void *obj) {
 static NTSTATUS
 _MTL4CommandBuffer_encodeSpatialScale(void *obj) {
   struct unixcall_mtlcommandbuffer_spatial_scale *params = obj;
-  if (@available(macOS 26.0, *)) {
-    MullionMetal4Buffer *state = (MullionMetal4Buffer *)params->cmdbuf;
-    id<MTL4FXSpatialScaler> scaler = (id<MTL4FXSpatialScaler>)params->scaler;
+  MullionMetal4Buffer *state = (MullionMetal4Buffer *)params->cmdbuf;
+  id<MTL4FXSpatialScaler> scaler = (id<MTL4FXSpatialScaler>)params->scaler;
 
-    [state closeCompute];
-    metal4_resident(state, (id<MTLTexture>)params->color);
-    metal4_resident(state, (id<MTLTexture>)params->output);
-    scaler.colorTexture = (id<MTLTexture>)params->color;
-    scaler.outputTexture = (id<MTLTexture>)params->output;
-    scaler.fence = (id<MTLFence>)params->fence;
-    [scaler encodeToCommandBuffer:state->buffer];
-  }
+  [state closeCompute];
+  metal4_resident(state, (id<MTLTexture>)params->color);
+  metal4_resident(state, (id<MTLTexture>)params->output);
+  scaler.colorTexture = (id<MTLTexture>)params->color;
+  scaler.outputTexture = (id<MTLTexture>)params->output;
+  scaler.fence = (id<MTLFence>)params->fence;
+  [scaler encodeToCommandBuffer:state->buffer];
   return STATUS_SUCCESS;
 }
 
 static NTSTATUS
 _MTL4CommandBuffer_encodeTemporalScale(void *obj) {
   struct unixcall_mtlcommandbuffer_temporal_scale *params = obj;
-  if (@available(macOS 26.0, *)) {
-    MullionMetal4Buffer *state = (MullionMetal4Buffer *)params->cmdbuf;
-    id<MTL4FXTemporalScaler> scaler = (id<MTL4FXTemporalScaler>)params->scaler;
-    const struct WMTFXTemporalScalerProps *props = params->props.ptr;
+  MullionMetal4Buffer *state = (MullionMetal4Buffer *)params->cmdbuf;
+  id<MTL4FXTemporalScaler> scaler = (id<MTL4FXTemporalScaler>)params->scaler;
+  const struct WMTFXTemporalScalerProps *props = params->props.ptr;
 
-    [state closeCompute];
-    metal4_resident(state, (id<MTLTexture>)params->color);
-    metal4_resident(state, (id<MTLTexture>)params->output);
-    metal4_resident(state, (id<MTLTexture>)params->depth);
-    metal4_resident(state, (id<MTLTexture>)params->motion);
-    metal4_resident(state, (id<MTLTexture>)params->exposure);
-    metal4_resident(state, (id<MTLTexture>)params->reactive);
-    scaler.colorTexture = (id<MTLTexture>)params->color;
-    scaler.outputTexture = (id<MTLTexture>)params->output;
-    scaler.depthTexture = (id<MTLTexture>)params->depth;
-    scaler.motionTexture = (id<MTLTexture>)params->motion;
-    scaler.exposureTexture = (id<MTLTexture>)params->exposure;
-    scaler.reactiveMaskTexture = (id<MTLTexture>)params->reactive;
-    scaler.fence = (id<MTLFence>)params->fence;
-    scaler.inputContentWidth = props->input_content_width;
-    scaler.inputContentHeight = props->input_content_height;
-    scaler.reset = props->reset;
-    scaler.depthReversed = props->depth_reversed;
-    scaler.motionVectorScaleX = props->motion_vector_scale_x;
-    scaler.motionVectorScaleY = props->motion_vector_scale_y;
-    scaler.jitterOffsetX = props->jitter_offset_x;
-    scaler.jitterOffsetY = props->jitter_offset_y;
-    scaler.preExposure = props->pre_exposure;
-    temporal_scaler_offsets(scaler, props);
-    [scaler encodeToCommandBuffer:state->buffer];
-  }
+  [state closeCompute];
+  metal4_resident(state, (id<MTLTexture>)params->color);
+  metal4_resident(state, (id<MTLTexture>)params->output);
+  metal4_resident(state, (id<MTLTexture>)params->depth);
+  metal4_resident(state, (id<MTLTexture>)params->motion);
+  metal4_resident(state, (id<MTLTexture>)params->exposure);
+  metal4_resident(state, (id<MTLTexture>)params->reactive);
+  scaler.colorTexture = (id<MTLTexture>)params->color;
+  scaler.outputTexture = (id<MTLTexture>)params->output;
+  scaler.depthTexture = (id<MTLTexture>)params->depth;
+  scaler.motionTexture = (id<MTLTexture>)params->motion;
+  scaler.exposureTexture = (id<MTLTexture>)params->exposure;
+  scaler.reactiveMaskTexture = (id<MTLTexture>)params->reactive;
+  scaler.fence = (id<MTLFence>)params->fence;
+  scaler.inputContentWidth = props->input_content_width;
+  scaler.inputContentHeight = props->input_content_height;
+  scaler.reset = props->reset;
+  scaler.depthReversed = props->depth_reversed;
+  scaler.motionVectorScaleX = props->motion_vector_scale_x;
+  scaler.motionVectorScaleY = props->motion_vector_scale_y;
+  scaler.jitterOffsetX = props->jitter_offset_x;
+  scaler.jitterOffsetY = props->jitter_offset_y;
+  scaler.preExposure = props->pre_exposure;
+  temporal_scaler_offsets(scaler, props);
+  [scaler encodeToCommandBuffer:state->buffer];
   return STATUS_SUCCESS;
 }
 
@@ -6857,25 +6686,23 @@ _MTL4CommandBuffer_encodeTemporalScale(void *obj) {
 static NTSTATUS
 _MTLCommandBuffer_encodeDenoisedScale(void *obj) {
   struct unixcall_mtlcommandbuffer_denoised_scale *params = obj;
-  if (@available(macOS 26.0, *)) {
-    const struct WMTFXDenoisedScaleArgs *args = params->args.ptr;
-    if (params->metal4) {
-      MullionMetal4Buffer *state = (MullionMetal4Buffer *)params->cmdbuf;
-      id<MTL4FXTemporalDenoisedScaler> scaler = (id<MTL4FXTemporalDenoisedScaler>)params->scaler;
-      const obj_handle_t textures[] = {args->color,  args->depth,     args->motion, args->diffuse_albedo,
-                                       args->specular_albedo, args->normal, args->roughness,
-                                       args->specular_hit_distance, args->exposure, args->output};
+  const struct WMTFXDenoisedScaleArgs *args = params->args.ptr;
+  if (params->metal4) {
+    MullionMetal4Buffer *state = (MullionMetal4Buffer *)params->cmdbuf;
+    id<MTL4FXTemporalDenoisedScaler> scaler = (id<MTL4FXTemporalDenoisedScaler>)params->scaler;
+    const obj_handle_t textures[] = {args->color,  args->depth,     args->motion, args->diffuse_albedo,
+                                     args->specular_albedo, args->normal, args->roughness,
+                                     args->specular_hit_distance, args->exposure, args->output};
 
-      [state closeCompute];
-      for (unsigned i = 0; i < sizeof(textures) / sizeof(textures[0]); i++)
-        metal4_resident(state, (id<MTLTexture>)textures[i]);
-      SET_DENOISED_SCALER(scaler, args);
-      [scaler encodeToCommandBuffer:state->buffer];
-    } else {
-      id<MTLFXTemporalDenoisedScaler> scaler = (id<MTLFXTemporalDenoisedScaler>)params->scaler;
-      SET_DENOISED_SCALER(scaler, args);
-      [scaler encodeToCommandBuffer:(id<MTLCommandBuffer>)params->cmdbuf];
-    }
+    [state closeCompute];
+    for (unsigned i = 0; i < sizeof(textures) / sizeof(textures[0]); i++)
+      metal4_resident(state, (id<MTLTexture>)textures[i]);
+    SET_DENOISED_SCALER(scaler, args);
+    [scaler encodeToCommandBuffer:state->buffer];
+  } else {
+    id<MTLFXTemporalDenoisedScaler> scaler = (id<MTLFXTemporalDenoisedScaler>)params->scaler;
+    SET_DENOISED_SCALER(scaler, args);
+    [scaler encodeToCommandBuffer:(id<MTLCommandBuffer>)params->cmdbuf];
   }
   return STATUS_SUCCESS;
 }
@@ -6939,29 +6766,27 @@ frame_interpolator_content(id interpolator, const struct WMTFXFrameInterpolateAr
 static NTSTATUS
 _MTLCommandBuffer_encodeFrameInterpolation(void *obj) {
   struct unixcall_mtlcommandbuffer_frame_interpolate *params = obj;
-  if (@available(macOS 27.0, *)) {
-    const struct WMTFXFrameInterpolateArgs *args = params->args.ptr;
-    if (params->metal4) {
-      MullionMetal4Buffer *state = (MullionMetal4Buffer *)params->cmdbuf;
-      id<MTL4FXFrameInterpolator> interpolator = (id<MTL4FXFrameInterpolator>)params->interpolator;
-      const obj_handle_t textures[] = {args->color, args->depth, args->motion, args->ui, args->output};
+  const struct WMTFXFrameInterpolateArgs *args = params->args.ptr;
+  if (params->metal4) {
+    MullionMetal4Buffer *state = (MullionMetal4Buffer *)params->cmdbuf;
+    id<MTL4FXFrameInterpolator> interpolator = (id<MTL4FXFrameInterpolator>)params->interpolator;
+    const obj_handle_t textures[] = {args->color, args->depth, args->motion, args->ui, args->output};
 
-      [state closeCompute];
-      for (unsigned i = 0; i < sizeof(textures) / sizeof(textures[0]); i++)
-        metal4_resident(state, (id<MTLTexture>)textures[i]);
-      SET_FRAME_INTERPOLATOR(interpolator, args);
-      [interpolator encodeToCommandBuffer:state->buffer];
-    } else {
-      id<MTLFXFrameInterpolator> interpolator = (id<MTLFXFrameInterpolator>)params->interpolator;
-      SET_FRAME_INTERPOLATOR(interpolator, args);
-      [interpolator encodeToCommandBuffer:(id<MTLCommandBuffer>)params->cmdbuf];
-    }
+    [state closeCompute];
+    for (unsigned i = 0; i < sizeof(textures) / sizeof(textures[0]); i++)
+      metal4_resident(state, (id<MTLTexture>)textures[i]);
+    SET_FRAME_INTERPOLATOR(interpolator, args);
+    [interpolator encodeToCommandBuffer:state->buffer];
+  } else {
+    id<MTLFXFrameInterpolator> interpolator = (id<MTLFXFrameInterpolator>)params->interpolator;
+    SET_FRAME_INTERPOLATOR(interpolator, args);
+    [interpolator encodeToCommandBuffer:(id<MTLCommandBuffer>)params->cmdbuf];
   }
   return STATUS_SUCCESS;
 }
 
 static void
-API_AVAILABLE(macos(26.0)) metal4_draw_geometry_parts(
+metal4_draw_geometry_parts(
     MullionMetal4Encoder *state, uint32_t warps, uint32_t instances, uint32_t threads, uint32_t max, bool mesh_only,
     uint32_t mesh_threads
 ) {
@@ -6994,7 +6819,7 @@ API_AVAILABLE(macos(26.0)) metal4_draw_geometry_parts(
 /* an indirect geometry draw's `parts` Metal draws, whose grids and origins the GS dispatch marshal wrote in `args`:
  * grids from `grids` on, 12 bytes apart, origins (SM50_BINDING_INDEX_DRAW_ORIGIN) from `origins` on, 8 bytes apart */
 static void
-API_AVAILABLE(macos(26.0)) metal4_draw_geometry_indirect_parts(
+metal4_draw_geometry_indirect_parts(
     MullionMetal4Encoder *state, id<MTLBuffer> args, uint64_t grids, uint64_t origins, uint32_t parts, uint32_t threads,
     uint32_t mesh_threads
 ) {
@@ -7008,7 +6833,7 @@ API_AVAILABLE(macos(26.0)) metal4_draw_geometry_indirect_parts(
 }
 
 static void
-API_AVAILABLE(macos(26.0)) metal4_render(MullionMetal4Encoder *state, const struct wmtcmd_base *next) {
+metal4_render(MullionMetal4Encoder *state, const struct wmtcmd_base *next) {
   id<MTL4RenderCommandEncoder> encoder = (id<MTL4RenderCommandEncoder>)state->encoder;
   // a pipeline that could not be built is set as none: the draws after it are left out until another is set
   bool pipeline = true;
@@ -7155,8 +6980,7 @@ API_AVAILABLE(macos(26.0)) metal4_render(MullionMetal4Encoder *state, const stru
     }
     case WMTRenderCommandSetDepthTestBounds: {
       struct wmtcmd_render_setdepthtestbounds *body = (struct wmtcmd_render_setdepthtestbounds *)next;
-      if (@available(macOS 26.0, *))
-        [encoder setDepthTestMinBound:body->min maxBound:body->max];
+      [encoder setDepthTestMinBound:body->min maxBound:body->max];
       break;
     }
     case WMTRenderCommandSetVisibilityMode: {
@@ -7410,7 +7234,7 @@ API_AVAILABLE(macos(26.0)) metal4_render(MullionMetal4Encoder *state, const stru
   }
 }
 static void
-API_AVAILABLE(macos(26.0)) metal4_compute(MullionMetal4Encoder *state, const struct wmtcmd_base *next) {
+metal4_compute(MullionMetal4Encoder *state, const struct wmtcmd_base *next) {
   id<MTL4ComputeCommandEncoder> encoder = (id<MTL4ComputeCommandEncoder>)state->encoder;
   MTLSize threadgroup_size = state->threadgroup;
   while (next && !state->owner->feedback.error) {
@@ -7565,7 +7389,7 @@ API_AVAILABLE(macos(26.0)) metal4_compute(MullionMetal4Encoder *state, const str
   }
 }
 static void
-API_AVAILABLE(macos(26.0)) metal4_blit(MullionMetal4Encoder *state, const struct wmtcmd_base *next) {
+metal4_blit(MullionMetal4Encoder *state, const struct wmtcmd_base *next) {
   id<MTL4ComputeCommandEncoder> encoder = (id<MTL4ComputeCommandEncoder>)state->encoder;
   state->blits |= next != NULL;
   while (next && !state->owner->feedback.error) {
@@ -7685,7 +7509,7 @@ API_AVAILABLE(macos(26.0)) metal4_blit(MullionMetal4Encoder *state, const struct
   }
 }
 static MTL4AccelerationStructureDescriptor *
-API_AVAILABLE(macos(26.0)) metal4_structure_descriptor(
+metal4_structure_descriptor(
     MullionMetal4Buffer *state, const struct WMTAccelerationStructureInfo *info
 ) {
   if (info->instances) {
@@ -7740,7 +7564,7 @@ API_AVAILABLE(macos(26.0)) metal4_structure_descriptor(
 }
 
 static void
-API_AVAILABLE(macos(26.0)) metal4_acceleration(MullionMetal4Encoder *state, const struct wmtcmd_base *next) {
+metal4_acceleration(MullionMetal4Encoder *state, const struct wmtcmd_base *next) {
   id<MTL4ComputeCommandEncoder> encoder = (id<MTL4ComputeCommandEncoder>)state->encoder;
   while (next && !state->owner->feedback.error) {
     @autoreleasepool {
@@ -7810,26 +7634,24 @@ API_AVAILABLE(macos(26.0)) metal4_acceleration(MullionMetal4Encoder *state, cons
 static NTSTATUS
 _MTL4CommandEncoder_encodeCommands(void *obj) {
   struct unixcall_metal4_commands *p = obj;
-  if (@available(macOS 26.0, *)) {
-    MullionMetal4Encoder *state = (MullionMetal4Encoder *)p->encoder;
-    if (!state || state->owner->feedback.error)
-      return STATUS_SUCCESS;
-    switch (p->kind) {
-    case WMTMetal4Render:
-      metal4_render(state, p->head.ptr);
-      break;
-    case WMTMetal4Compute:
-      metal4_compute(state, p->head.ptr);
-      break;
-    case WMTMetal4Blit:
-      metal4_blit(state, p->head.ptr);
-      break;
-    case WMTMetal4AccelerationStructure:
-      metal4_acceleration(state, p->head.ptr);
-      break;
-    default:
-      return STATUS_UNSUCCESSFUL;
-    }
+  MullionMetal4Encoder *state = (MullionMetal4Encoder *)p->encoder;
+  if (!state || state->owner->feedback.error)
+    return STATUS_SUCCESS;
+  switch (p->kind) {
+  case WMTMetal4Render:
+    metal4_render(state, p->head.ptr);
+    break;
+  case WMTMetal4Compute:
+    metal4_compute(state, p->head.ptr);
+    break;
+  case WMTMetal4Blit:
+    metal4_blit(state, p->head.ptr);
+    break;
+  case WMTMetal4AccelerationStructure:
+    metal4_acceleration(state, p->head.ptr);
+    break;
+  default:
+    return STATUS_UNSUCCESSFUL;
   }
   return STATUS_SUCCESS;
 }

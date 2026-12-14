@@ -251,61 +251,8 @@ llvm::Error write(const llvm::Module &module, raw_ostream &OS) {
         });
         function_def_stream << "ENDT";
 
-        std::vector<InputAttribute> attributes;
-
-        // auto inputs = dyn_cast<MDTuple>(fn->getOperand(2).get());
-        // for (auto &input : inputs->operands()) {
-        //   auto inputElement = dyn_cast<MDTuple>(input.get());
-        //   auto inputKind =
-        //     dyn_cast<MDString>(inputElement->getOperand(1))->getString();
-        //   if (inputKind == "air.vertex_input") {
-        //     uint32_t location =
-        //       dyn_cast<ConstantInt>(
-        //         dyn_cast<ConstantAsMetadata>(inputElement->getOperand(3))
-        //           ->getValue()
-        //       )
-        //         ->getValue()
-        //         .getZExtValue();
-        //     auto typeName =
-        //       dyn_cast<MDString>(inputElement->getOperand(6))->getString();
-        //     auto argName =
-        //       dyn_cast<MDString>(inputElement->getOperand(8))->getString();
-        //     attributes.push_back(InputAttribute{
-        //       .attribute = (uint8_t)location,
-        //       .name = (argName.str()),
-        //       .type =
-        //         (uint8_t)(typeName == "float4"  ? 0x06
-        //                   : typeName == "uint4" ? 0x24
-        //                                         : 0x20), // REFACTOR IT: hope
-        //                                         it
-        //                                                  // works in general?
-        //     });
-        //   }
-        // }
         SmallVector<char, 0> fn_public_metadata;
         raw_svector_ostream fn_public_metadata_stream(fn_public_metadata);
-        // fn_public_metadata_stream << value(MTLBFourCC::VertexAttribute);
-        // auto lenOffset = fn_public_metadata_stream.tell();
-        // fn_public_metadata_stream << value((uint16_t)0);
-        // fn_public_metadata_stream << value((uint16_t)attributes.size());
-        // for (auto &vattr : attributes) {
-        //   fn_public_metadata_stream << vattr.name << '\0';
-        //   fn_public_metadata_stream << value(MTLB_VATY{
-        //     .attribute = vattr.attribute,
-        //     .__ = 0,
-        //     .usage = 0,
-        //     .active = 1,
-        //   });
-        // }
-        // auto vatt_written = fn_public_metadata_stream.tell() - lenOffset;
-        // *(uint16_t *)(&fn_public_metadata[lenOffset]) = vatt_written - 2;
-        // fn_public_metadata_stream << value(MTLBFourCC::VertexAttributeType);
-        // fn_public_metadata_stream << value((uint16_t)(2 +
-        // attributes.size())); fn_public_metadata_stream <<
-        // value((uint16_t)(attributes.size())); for (auto &vattr : attributes)
-        // {
-        //   fn_public_metadata_stream << value(vattr.type);
-        // }
         fn_public_metadata_stream << "ENDT";
 
         public_metadata_stream << value((uint32_t)fn_public_metadata.size());

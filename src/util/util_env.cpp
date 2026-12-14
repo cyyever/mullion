@@ -14,11 +14,6 @@
 #include <numeric>
 #include <filesystem>
 
-#ifdef __linux__
-#include <unistd.h>
-#include <limits.h>
-#endif
-
 #include "util_env.hpp"
 #include <cstring>
 #include "unknwn.h"
@@ -103,12 +98,6 @@ std::string getExePath() {
       return str::fromws(exePath.data());
     exePath.resize(len + 1);
   }
-#elif defined(__linux__)
-  std::array<char, PATH_MAX> exePath = {};
-
-  size_t count = readlink("/proc/self/exe", exePath.data(), exePath.size());
-
-  return std::string(exePath.begin(), exePath.begin() + count);
 #else
   return std::string(""); //TODO
 #endif
