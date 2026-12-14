@@ -687,7 +687,7 @@ static HRESULT CreateFactory(UINT Flags, bool Extended, REFIID riid, void **ppFa
       return hr;
 
     return S_OK;
-  } catch (const std::runtime_error &e) {
+  } catch (const MTLD3DError &e) {
     Logger::err(e.what());
     return E_FAIL;
   }

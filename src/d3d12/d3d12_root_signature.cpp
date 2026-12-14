@@ -458,13 +458,11 @@ class MTLD3D12RootSignatureImpl : public MTLD3D12DeviceChild<MTLD3D12RootSignatu
 public:
   // of a container's root signature, or of the root signature subobject of that name in a library
   MTLD3D12RootSignatureImpl(
-      MTLD3D12Device *pDevice, const void *pBytecode, SIZE_T BytecodeLength, LPCWSTR Subobject = nullptr
+      MTLD3D12Device *pDevice, std::span<const uint8_t> bytecode, LPCWSTR Subobject = nullptr
   ) :
       MTLD3D12DeviceChild<MTLD3D12RootSignature>(pDevice),
-      subobject_(Subobject) {
-    blob_.resize(BytecodeLength);
-    memcpy(blob_.data(), pBytecode, BytecodeLength);
-  }
+      blob_(bytecode.begin(), bytecode.end()),
+      subobject_(Subobject) {}
 
   ~MTLD3D12RootSignatureImpl() override {
     // shaders read the static samplers by the buffer's address: it stays for the work in flight (~MTLD3D12Buffer)
@@ -736,8 +734,12 @@ CreateRootSignature(
     void **ppRootSignature
 ) {
   InitReturnPtr(ppRootSignature);
+  if (!pBytecode || !BytecodeLength)
+    return FAIL(E_INVALIDARG);
 
-  auto root_sig = Com(new MTLD3D12RootSignatureImpl(pDevice, pBytecode, BytecodeLength));
+  auto root_sig = Com(new MTLD3D12RootSignatureImpl(
+      pDevice, std::span<const uint8_t>(static_cast<const uint8_t *>(pBytecode), BytecodeLength)
+  ));
   HRESULT hr = root_sig->Initialize();
   if (FAILED(hr))
     return hr;
@@ -755,7 +757,9 @@ CreateLibraryRootSignature(
   if (!pLibrary || !LibraryLength)
     return FAIL(E_INVALIDARG);
 
-  auto root_sig = Com(new MTLD3D12RootSignatureImpl(pDevice, pLibrary, LibraryLength, Name));
+  auto root_sig = Com(new MTLD3D12RootSignatureImpl(
+      pDevice, std::span<const uint8_t>(static_cast<const uint8_t *>(pLibrary), LibraryLength), Name
+  ));
   HRESULT hr = root_sig->Initialize();
   if (FAILED(hr))
     return hr;

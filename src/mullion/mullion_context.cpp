@@ -1174,7 +1174,7 @@ ArgumentEncodingContext::flushCommands(WMT::CommandBuffer cmdbuf, uint64_t seqId
   QueryReadbacks readbacks{};
 
   auto count = vro_state_.reset();
-  if (count || std::any_of(pending_queries_.begin(), pending_queries_.end(), [=](auto &query) {
+  if (count || std::ranges::any_of(pending_queries_, [=](auto &query) {
         return !query->statistics.empty() || !query->dispatch_statistics.empty() || query->queryEndAt() == seqId;
       })) {
     readbacks.visibility = std::make_unique<VisibilityResultReadback>(

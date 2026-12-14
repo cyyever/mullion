@@ -10,6 +10,7 @@
 #include <cassert>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -177,11 +178,11 @@ private:
 class VisibilityResultReadback {
 public:
   VisibilityResultReadback(
-      WMT::Device device, uint64_t seq_id, uint64_t num_results, std::vector<Rc<VisibilityResultQuery>> &queries,
+      WMT::Device device, uint64_t seq_id, uint64_t num_results, std::span<const Rc<VisibilityResultQuery>> queries,
       std::vector<uint64_t> &&offsets
   ) :
       seq_id(seq_id),
-      queries(queries),
+      queries(queries.begin(), queries.end()),
       visibility_result_offsets(std::move(offsets)) {
     visibility_result_offsets.push_back(num_results);
     for (size_t i = 0; i + 1 < visibility_result_offsets.size(); i++) {

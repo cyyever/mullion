@@ -197,7 +197,7 @@ retainSharedFence(HANDLE handle, WMT::SharedEvent event, const char (&event_name
   try {
     mullion::thread(sweep).detach();
     r.sweeping = true;
-  } catch (const std::runtime_error &) {
+  } catch (const MTLD3DError &) {
     WARN("shareHandle: the fence opens only while one of its objects lives: no thread to look at its handle");
     r.fences.pop_back();
   }

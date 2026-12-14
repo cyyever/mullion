@@ -41,7 +41,7 @@ public:
       IDXGIFactory1 *pFactory, MTLD3D11Device *pDevice, IDXGIAdapter *pAdapter, HWND hWnd,
       const DXGI_SWAP_CHAIN_DESC1 *pDesc, const DXGI_SWAP_CHAIN_FULLSCREEN_DESC *pFullscreenDesc
   ) :
-      SwapChain(pFactory, pDevice, pAdapter, hWnd, pDesc, pFullscreenDesc, "d3d11"),
+      SwapChain(pFactory, *pDevice, pAdapter, hWnd, *pDesc, pFullscreenDesc, "d3d11"),
       device_context_(pDevice->GetImmediateContextPrivate()) {
 
     presenter = Rc(new Presenter(pDevice->GetMTLDevice(), layer_weak_,

@@ -595,25 +595,25 @@ class MTLD3D12GraphicsCommandListImpl : public MTLD3D12DeviceChild<MTLD3D12Graph
   // a copy, clear or resolve in a predication region: Metal has no way to skip one, so the queue leaves its passes out
   // once the GPU has run the region's kernel
   struct PredicatedPasses {
-    MTLD3D12CommandAllocatorImpl *allocator;
+    MTLD3D12CommandAllocatorImpl &allocator;
     PredicateEncoderData *predicate = nullptr;
 
-    PredicatedPasses(MTLD3D12GraphicsCommandListImpl *list) : allocator(list->allocator_.ptr()) {
-      if (!list->predication_region_)
+    explicit PredicatedPasses(MTLD3D12GraphicsCommandListImpl &list) : allocator(*list.allocator_.ptr()) {
+      if (!list.predication_region_)
         return;
-      allocator->InvalidateCurrentPass();
-      predicate = allocator->AllocatePass<PredicateEncoderData>();
+      allocator.InvalidateCurrentPass();
+      predicate = allocator.AllocatePass<PredicateEncoderData>();
       predicate->type = EncoderType::Predicate;
-      predicate->skips = &list->predication_region_->skips;
-      allocator->InvalidateCurrentPass();
+      predicate->skips = &list.predication_region_->skips;
+      allocator.InvalidateCurrentPass();
     }
 
     ~PredicatedPasses() {
       if (!predicate)
         return;
-      allocator->InvalidateCurrentPass();
-      predicate->end = allocator->AllocatePass<EncoderData>();
-      allocator->InvalidateCurrentPass();
+      allocator.InvalidateCurrentPass();
+      predicate->end = allocator.AllocatePass<EncoderData>();
+      allocator.InvalidateCurrentPass();
     }
   };
 
@@ -2473,7 +2473,7 @@ public:
         (Y > D3D12_CS_DISPATCH_MAX_THREAD_GROUPS_PER_DIMENSION || Z > D3D12_CS_DISPATCH_MAX_THREAD_GROUPS_PER_DIMENSION))
       return;
     if (pso_compute_ && pso_compute_->groups_work_together) {
-      PredicatedPasses predicated(this);
+      PredicatedPasses predicated(*this);
       auto parts = static_cast<ComputePartsEncoderData *>(StartComputePass(true));
       if (!PreDispatch())
         return;
@@ -2672,21 +2672,21 @@ public:
   // destination's give them theirs after, whatever part of it the copy wrote; a compressed destination's twins take
   // its contents after. declared before Hoisted, it ends after it
   struct CopySync {
-    MTLD3D12GraphicsCommandListImpl *list;
+    MTLD3D12GraphicsCommandListImpl &list;
     ID3D12Resource *dst;
     UINT dst_subresource;
-    CopySync(MTLD3D12GraphicsCommandListImpl *list, ID3D12Resource *dst, UINT dst_subresource, ID3D12Resource *src,
+    CopySync(MTLD3D12GraphicsCommandListImpl &list, ID3D12Resource *dst, UINT dst_subresource, ID3D12Resource *src,
              UINT src_subresource)
         : list(list), dst(dst), dst_subresource(dst_subresource) {
-      list->SyncPlanes(src, src_subresource, true);
-      list->SyncPlanes(dst, dst_subresource, true);
+      list.SyncPlanes(src, src_subresource, true);
+      list.SyncPlanes(dst, dst_subresource, true);
       if (auto *s = static_cast<MTLD3D12Resource *>(src);
           s && s->texture && s->texture->cast_twin && s->texture->cast_twin_dirty.load(std::memory_order_acquire) == 2)
-        list->SyncTwins(src, src_subresource, true);
+        list.SyncTwins(src, src_subresource, true);
     }
     ~CopySync() {
-      list->SyncPlanes(dst, dst_subresource, false);
-      list->SyncTwins(dst, dst_subresource, false);
+      list.SyncPlanes(dst, dst_subresource, false);
+      list.SyncTwins(dst, dst_subresource, false);
     }
   };
 
@@ -2735,7 +2735,7 @@ public:
   ) override {
     if (RejectInRenderPass())
       return;
-    PredicatedPasses predicated(this);
+    PredicatedPasses predicated(*this);
     if (!pDstBuffer || !pSrcBuffer)
       return;
     Hoisted hoisted{.list=this};
@@ -2837,7 +2837,7 @@ public:
   ) override {
     if (RejectInRenderPass())
       return;
-    PredicatedPasses predicated(this);
+    PredicatedPasses predicated(*this);
     if (!pDst || !pSrc || !pDst->pResource || !pSrc->pResource)
       return;
     if (auto *s = static_cast<MTLD3D12Resource *>(pSrc->pResource); s && s->texture)
@@ -2866,7 +2866,7 @@ public:
                                      ",", pSrcBox->bottom, ",", pSrcBox->back)
                        : std::string());
     CopySync synced(
-        this, pDst->pResource,
+        *this, pDst->pResource,
         pDst->Type == D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX ? pDst->SubresourceIndex
                                                                 : D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
         pSrc->pResource,
@@ -3144,7 +3144,7 @@ public:
   CopyResource(ID3D12Resource *pDstResource, ID3D12Resource *pSrcResource) override {
     if (RejectInRenderPass())
       return;
-    PredicatedPasses predicated(this);
+    PredicatedPasses predicated(*this);
     auto *pDst = static_cast<MTLD3D12Resource *>(pDstResource);
     auto *pSrc = static_cast<MTLD3D12Resource *>(pSrcResource);
     if (!pDst || !pSrc || (pDst == pSrc))
@@ -3160,7 +3160,7 @@ public:
       return;
 
     CopySync synced(
-        this, pDstResource, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, pSrcResource, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES
+        *this, pDstResource, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES, pSrcResource, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES
     );
     // a texture of two planes copies itself through CopyTextureRegion
     Hoisted hoisted{.list=this};
@@ -3226,7 +3226,7 @@ public:
   ) override {
     if (RejectInRenderPass())
       return;
-    PredicatedPasses predicated(this);
+    PredicatedPasses predicated(*this);
     if (!PreBlit())
       return;
     // the buffer holds each tile as 64KB of rows a full tile wide, in the region's order; packed tiles are undefined
@@ -3986,7 +3986,7 @@ public:
   ) override {
     if (RejectInRenderPass())
       return;
-    PredicatedPasses predicated(this);
+    PredicatedPasses predicated(*this);
     auto [Heap, Index] = GetRenderTargetHeap(device_, DSV);
     auto AttachmentDesc = Heap->GetRenderTarget(Index);
     if (!AttachmentDesc.Texture)
@@ -4146,7 +4146,7 @@ public:
   ) override {
     if (RejectInRenderPass())
       return;
-    PredicatedPasses predicated(this);
+    PredicatedPasses predicated(*this);
     auto [Heap, Index] = GetRenderTargetHeap(device_, RTV);
     auto AttachmentDesc = Heap->GetRenderTarget(Index);
     if (!AttachmentDesc.Texture)
@@ -4355,17 +4355,17 @@ public:
   // the clear's kernel joins the open compute pass (share_compute_), and the list's next dispatch binds its own
   // pipeline and arguments again
   struct SharedComputePass {
-    MTLD3D12GraphicsCommandListImpl *list;
+    MTLD3D12GraphicsCommandListImpl &list;
     bool shared;
-    SharedComputePass(MTLD3D12GraphicsCommandListImpl *list) :
+    explicit SharedComputePass(MTLD3D12GraphicsCommandListImpl &list) :
         list(list),
-        shared(list->allocator_->encoder_current && list->allocator_->encoder_current->type == EncoderType::Compute) {
-      list->allocator_->share_compute_ = shared;
+        shared(list.allocator_->encoder_current && list.allocator_->encoder_current->type == EncoderType::Compute) {
+      list.allocator_->share_compute_ = shared;
     }
     ~SharedComputePass() {
-      list->allocator_->share_compute_ = false;
+      list.allocator_->share_compute_ = false;
       if (shared)
-        list->dirty_state_.set(
+        list.dirty_state_.set(
             DirtyState::ComputePipelineState, DirtyState::ComputeRootArguments, DirtyState::ComputeRootSignature
         );
     }
@@ -4427,7 +4427,7 @@ public:
   ) override {
     if (RejectInRenderPass())
       return;
-    PredicatedPasses predicated(this);
+    PredicatedPasses predicated(*this);
     auto [Heap, Index] = GetShaderVisibleDescriptorHeap(device_, CpuHandle);
     auto &Descriptor = Heap->GetDescriptor(Index);
     auto color = std::array<uint32_t, 4>({Values[0], Values[1], Values[2], Values[3]});
@@ -4448,7 +4448,7 @@ public:
     if (Descriptor.type == ShaderVisibleDescriptorType::UAVTexture &&
         BlitNaNClear(Descriptor.UAVTexture, color, RectCount, pRects))
       return;
-    SharedComputePass shared(this);
+    SharedComputePass shared(*this);
     switch (Descriptor.type) {
     case ShaderVisibleDescriptorType::UAVBuffer:
       allocator_->clear_uav_.begin(color, *Descriptor.UAVBuffer.buffer);
@@ -4473,7 +4473,7 @@ public:
   ) override {
     if (RejectInRenderPass())
       return;
-    PredicatedPasses predicated(this);
+    PredicatedPasses predicated(*this);
     auto [Heap, Index] = GetShaderVisibleDescriptorHeap(device_, CpuHandle);
     auto &Descriptor = Heap->GetDescriptor(Index);
     auto color = std::array<float, 4>({Values[0], Values[1], Values[2], Values[3]});
@@ -4486,7 +4486,7 @@ public:
     if (Descriptor.type == ShaderVisibleDescriptorType::UAVBuffer &&
         FillBufferClear(Descriptor.UAVBuffer, std::bit_cast<uint32_t>(color[0]), RectCount, pRects))
       return;
-    SharedComputePass shared(this);
+    SharedComputePass shared(*this);
     switch (Descriptor.type) {
     case ShaderVisibleDescriptorType::UAVBuffer:
       allocator_->clear_uav_.begin(color, *Descriptor.UAVBuffer.buffer);
@@ -5410,7 +5410,7 @@ public:
         return;
       }
     }
-    PredicatedPasses predicated(this);
+    PredicatedPasses predicated(*this);
     if (ResolveMode == D3D12_RESOLVE_MODE_ENCODE_SAMPLER_FEEDBACK ||
         ResolveMode == D3D12_RESOLVE_MODE_DECODE_SAMPLER_FEEDBACK) {
       bool encode = ResolveMode == D3D12_RESOLVE_MODE_ENCODE_SAMPLER_FEEDBACK;

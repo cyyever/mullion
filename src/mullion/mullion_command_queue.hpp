@@ -49,51 +49,50 @@ namespace mullion {
 
 template <typename T> class moveonly_list {
 public:
-  moveonly_list(T *storage, size_t size) noexcept : storage(storage), size_(size) {
+  explicit moveonly_list(std::span<T> storage) noexcept : storage_(storage) {
     static_assert(std::is_nothrow_default_constructible_v<T>);
-    assert(size == 0 || storage != nullptr);
-    for (size_t i = 0; i < size_; i++) {
-      new (storage + i) T();
-    }
+    std::ranges::uninitialized_default_construct(storage_);
   }
 
   moveonly_list(const moveonly_list &copy) = delete;
-  moveonly_list(moveonly_list &&move) noexcept {
-    storage = move.storage;
-    move.storage = nullptr;
-    size_ = move.size_;
-    move.size_ = 0;
-  };
+  moveonly_list(moveonly_list &&move) noexcept : storage_(std::exchange(move.storage_, {})) {}
 
   ~moveonly_list() {
-    for (size_t i = 0; i < size_; i++) {
-      storage[i].~T();
-    }
-  };
+    std::ranges::destroy(storage_);
+  }
 
   T &
-  operator[](int index) {
-    return storage[index];
+  operator[](size_t index) noexcept {
+    return storage_[index];
+  }
+
+  auto
+  begin() const noexcept {
+    return storage_.begin();
+  }
+
+  auto
+  end() const noexcept {
+    return storage_.end();
   }
 
   std::span<T>
-  span() const {
-    return std::span<T>(storage, size_);
+  span() const noexcept {
+    return storage_;
   }
 
   T *
-  data() const {
-    return storage;
+  data() const noexcept {
+    return storage_.data();
   }
 
   size_t
-  size() const {
-    return size_;
+  size() const noexcept {
+    return storage_.size();
   }
 
 private:
-  T *storage;
-  size_t size_;
+  std::span<T> storage_;
 };
 
 class CommandQueue;

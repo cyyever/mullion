@@ -52,7 +52,7 @@ template <typename T>
 moveonly_list<T>
 ImmediateContextBase::AllocateCommandData(size_t n) {
   CommandChunk *chk = ctx_state.cmd_queue.CurrentChunk();
-  return moveonly_list<T>((T *)chk->allocate_cpu_heap(sizeof(T) * n, alignof(T)), n);
+  return moveonly_list<T>({static_cast<T *>(chk->allocate_cpu_heap(sizeof(T) * n, alignof(T))), n});
 }
 
 template <>

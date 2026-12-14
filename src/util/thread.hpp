@@ -19,7 +19,7 @@
 #include <thread>
 #include <unknwn.h>
 
-#include <stdexcept>
+#include "util_error.hpp"
 
 #include "./rc/util_rc.hpp"
 #include "./rc/util_rc_ptr.hpp"
@@ -61,7 +61,7 @@ public:
 
     if (m_handle == nullptr) {
       this->decRef();
-      throw std::runtime_error("Failed to create thread");
+      throw MTLD3DError("Failed to create thread");
     }
   }
 
@@ -77,7 +77,7 @@ public:
 
   void join() {
     if (::WaitForSingleObjectEx(m_handle, INFINITE, FALSE) == WAIT_FAILED)
-      throw std::runtime_error("Failed to join thread");
+      throw MTLD3DError("Failed to join thread");
     this->detach();
   }
 

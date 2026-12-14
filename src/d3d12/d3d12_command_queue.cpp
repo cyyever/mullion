@@ -1172,13 +1172,13 @@ private:
   };
 
   struct CommittingScope {
-    MTLD3D12CommandQueueImpl *queue;
+    MTLD3D12CommandQueueImpl &queue;
     std::scoped_lock<mullion::mutex> lock;
     InflightCommandBuffer *inflight;
     WMT::Reference<WMT::Object> pool;
 
-    CommittingScope(MTLD3D12CommandQueueImpl *queue) :
-        queue(queue), lock(queue->mutex_commit_) {
+    explicit CommittingScope(MTLD3D12CommandQueueImpl &queue) :
+        queue(queue), lock(queue.mutex_commit_) {
       Start();
     };
 
@@ -1187,24 +1187,24 @@ private:
     // command buffer of the queue's encoded already (Metal 3), which the slot then has
     void
     Start(WMT::Reference<MetalCommandBuffer> encoded = {}) {
-      wait_while(queue->inflight_cmdbuf_count_, kCommandQueueSize, std::memory_order_acquire);
-      queue->inflight_cmdbuf_count_.fetch_add(1, std::memory_order_relaxed);
-      auto seq = queue->inflight_cmdbuf_seq_.load(std::memory_order_relaxed);
-      inflight = &queue->inflight_cmdbuf_pool_[seq % kCommandQueueSize];
+      wait_while(queue.inflight_cmdbuf_count_, kCommandQueueSize, std::memory_order_acquire);
+      queue.inflight_cmdbuf_count_.fetch_add(1, std::memory_order_relaxed);
+      auto seq = queue.inflight_cmdbuf_seq_.load(std::memory_order_relaxed);
+      inflight = &queue.inflight_cmdbuf_pool_[seq % kCommandQueueSize];
       pool = WMT::MakeAutoreleasePool();
       if constexpr (Metal4) {
-        const bool needs_alias_ordering = !encoded && queue->order_aliases_;
-        inflight->cmdbuf = encoded ? std::move(encoded) : queue->NewCommandBuffer(seq);
+        const bool needs_alias_ordering = !encoded && queue.order_aliases_;
+        inflight->cmdbuf = encoded ? std::move(encoded) : queue.NewCommandBuffer(seq);
         if (!inflight->cmdbuf)
-          queue->device_->LoseDevice();
+          queue.device_->LoseDevice();
         else if (needs_alias_ordering)
           inflight->cmdbuf.orderAliases();
       } else {
-        inflight->cmdbuf = encoded ? std::move(encoded) : queue->queue_.commandBuffer();
+        inflight->cmdbuf = encoded ? std::move(encoded) : queue.queue_.commandBuffer();
       }
-      if (queue->profile_) {
-        auto &buffer = queue->profile_->buffers[seq % kCommandQueueSize];
-        queue->device_->GetMTLDevice().sampleTimestamps(buffer.cpu_begin, buffer.gpu_begin);
+      if (queue.profile_) {
+        auto &buffer = queue.profile_->buffers[seq % kCommandQueueSize];
+        queue.device_->GetMTLDevice().sampleTimestamps(buffer.cpu_begin, buffer.gpu_begin);
       }
     };
 
@@ -1214,10 +1214,10 @@ private:
       if (out)
         *out = inflight->cmdbuf;
       if constexpr (!Metal4)
-        if ((++queue->ends_since_signal_ == queue->ends_between_signals_ || inflight->presents)) {
+        if ((++queue.ends_since_signal_ == queue.ends_between_signals_ || inflight->presents)) {
           // last, after all the buffer's work; the slot is the sequence number's until it retires
-          auto seq = queue->inflight_cmdbuf_seq_.load(std::memory_order_relaxed);
-          ended.encodeSignalEvent(queue->slot_events_[seq % kCommandQueueSize], seq);
+          auto seq = queue.inflight_cmdbuf_seq_.load(std::memory_order_relaxed);
+          ended.encodeSignalEvent(queue.slot_events_[seq % kCommandQueueSize], seq);
           inflight->signals = true;
         }
       if (diag::events)
@@ -1237,15 +1237,15 @@ private:
             )
         );
       }
-      (inflight->gate = queue->gate_)->Commit(
-          ended, queue->profile_
-                     ? &queue->profile_->buffers[queue->inflight_cmdbuf_seq_.load() % kCommandQueueSize].committed
+      (inflight->gate = queue.gate_)->Commit(
+          ended, queue.profile_
+                     ? &queue.profile_->buffers[queue.inflight_cmdbuf_seq_.load() % kCommandQueueSize].committed
                      : nullptr);
-      FLIGHT_HEAVY(Gpu, "queue %p: command buffer %llu is %#llx", queue, queue->inflight_cmdbuf_seq_.load(), ended.handle);
+      FLIGHT_HEAVY(Gpu, "queue %p: command buffer %llu is %#llx", &queue, queue.inflight_cmdbuf_seq_.load(), ended.handle);
       inflight = nullptr;
-      queue->waited_ = false;
-      queue->inflight_cmdbuf_seq_.fetch_add(1, std::memory_order_release);
-      queue->inflight_cmdbuf_seq_.notify_one();
+      queue.waited_ = false;
+      queue.inflight_cmdbuf_seq_.fetch_add(1, std::memory_order_release);
+      queue.inflight_cmdbuf_seq_.notify_one();
       pool = nullptr;
     }
 
@@ -1259,13 +1259,13 @@ private:
         inflight->cmdbuf.orderAliases(true);
         // and again at each command buffer after it, until a pass has taken it: one that ends first, or that is only a
         // queue's wait, has no encoder to begin with the barrier
-        queue->order_aliases_ = true;
+        queue.order_aliases_ = true;
       } else {
-        auto value = ++queue->alias_value_;
-        inflight->cmdbuf.encodeSignalEvent(queue->alias_event_, value);
+        auto value = ++queue.alias_value_;
+        inflight->cmdbuf.encodeSignalEvent(queue.alias_event_, value);
         End();
         Start();
-        inflight->cmdbuf.encodeWaitForEvent(queue->alias_event_, value);
+        inflight->cmdbuf.encodeWaitForEvent(queue.alias_event_, value);
       }
     }
 
@@ -1275,7 +1275,7 @@ private:
     Settle() {
       WMT::Reference<MetalCommandBuffer> ended;
       End(&ended);
-      wait_while(queue->gate_->closed, true);
+      wait_while(queue.gate_->closed, true);
       if (ended.status() < WMTCommandBufferStatusCommitted)
         return false;
       ended.waitUntilCompleted();
@@ -1290,7 +1290,7 @@ private:
 
   CommittingScope
   StartCommitting() {
-    return CommittingScope(this);
+    return CommittingScope(*this);
   }
 
   // a Metal 4 command buffer for the slot of sequence number `seq`, whose commit signals that number;

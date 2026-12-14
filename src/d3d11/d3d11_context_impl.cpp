@@ -6344,7 +6344,7 @@ public:
   template <typename T>
   moveonly_list<T>
   AllocateCommandData(size_t n) {
-    return moveonly_list<T>((T *)allocate_cpu_heap(sizeof(T) * n, alignof(T)), n);
+    return moveonly_list<T>({static_cast<T *>(allocate_cpu_heap(sizeof(T) * n, alignof(T))), n});
   }
 
   std::tuple<WMT::Buffer, uint64_t>

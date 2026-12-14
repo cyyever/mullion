@@ -66,12 +66,12 @@ public:
 template <typename Device>
 class SwapChain : public MTLDXGIObject<IMTLDXGISwapChain> {
 public:
-  SwapChain(IDXGIFactory1 *pFactory, Device *pDevice, IDXGIAdapter *pAdapter,
-            HWND hWnd, const DXGI_SWAP_CHAIN_DESC1 *pDesc,
+  SwapChain(IDXGIFactory1 *pFactory, Device &device, IDXGIAdapter *pAdapter,
+            HWND hWnd, const DXGI_SWAP_CHAIN_DESC1 &desc,
             const DXGI_SWAP_CHAIN_FULLSCREEN_DESC *pFullscreenDesc,
             const char *api)
-      : device_(pDevice), factory_(pFactory), adapter_(pAdapter), hWnd(hWnd),
-        monitor_(wsi::getWindowMonitor(hWnd)), desc_(*pDesc),
+      : device_(&device), factory_(pFactory), adapter_(pAdapter), hWnd(hWnd),
+        monitor_(wsi::getWindowMonitor(hWnd)), desc_(desc),
         hud(WMT::DeveloperHUDProperties::instance()) {
     // frames can go to the window through GDI instead, as they do when a window
     // gets no Metal view: slower, and readable from the window. a composition
@@ -81,11 +81,11 @@ public:
         !Config::getInstance().getOption<bool>("dxgi.presentThroughGDI", false)) {
       if (isTopLevelWindowLocal(hWnd))
         native_view_ = WMT::CreateMetalViewFromHWND(
-            (intptr_t)hWnd, follower_.placement(hWnd), pDevice->GetMTLDevice(),
+            (intptr_t)hWnd, follower_.placement(hWnd), device.GetMTLDevice(),
             layer_weak_);
       else if (supportsRemoteMetalLayer(hWnd))
         native_view_ = WMT::CreateRemoteMetalView(
-            follower_.placement(hWnd), pDevice->GetMTLDevice(), layer_weak_,
+            follower_.placement(hWnd), device.GetMTLDevice(), layer_weak_,
             remote_context_id);
     }
     if (hWnd)
@@ -119,7 +119,7 @@ public:
                   : config.getOption<bool>("d3d11.metalSpatialUpscale", false);
     if (hWnd && (env::getEnvVar("MULLION_METALFX_SPATIAL_SWAPCHAIN") == "1" ||
                  metalfx)) {
-      if (pDevice->GetMTLDevice().supportsFXSpatialScaler()) {
+      if (device.GetMTLDevice().supportsFXSpatialScaler()) {
         metalfx_ = true;
         const float factor =
             d3d12_api ? config.getOption<float>(

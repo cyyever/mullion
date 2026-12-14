@@ -72,7 +72,7 @@ public:
       IDXGIFactory1 *pFactory, MTLD3D12Device *pDevice, IDXGIAdapter *pAdapter, MTLD3D12CommandQueue *pQueue, HWND hWnd,
       const DXGI_SWAP_CHAIN_DESC1 *pDesc, const DXGI_SWAP_CHAIN_FULLSCREEN_DESC *pFullscreenDesc
   ) :
-      SwapChain(pFactory, pDevice, pAdapter, hWnd, pDesc, pFullscreenDesc, "d3d12"),
+      SwapChain(pFactory, *pDevice, pAdapter, hWnd, *pDesc, pFullscreenDesc, "d3d12"),
       queue_(pQueue),
       lib(pDevice->GetMTLDevice()) {
 
