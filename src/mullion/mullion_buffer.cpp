@@ -18,6 +18,7 @@
 
 #include "mullion_buffer.hpp"
 #include "mullion_heartbeat.hpp"
+#include "mullion_memory.hpp"
 #include "mullion_diag.hpp"
 #include "mullion_format.hpp"
 #include "thread.hpp"
@@ -25,8 +26,77 @@
 #include "util_math.hpp"
 #include <cassert>
 #include <mutex>
+#include <vector>
 
 namespace mullion {
+
+namespace {
+
+constexpr uint64_t kSmallBufferMaxBytes = 64ull * 1024;
+constexpr uint64_t kSmallBufferHeapSize = 4ull * 1024 * 1024;
+
+// Sub-allocates small (<= 64 KB) non-placed buffers from 4 MiB MTLHeapTypeAutomatic
+// heaps bucketed by (device, resourceOptions). Eliminates thousands of 16 KB
+// per-buffer IOAccelerator kernel objects while letting Metal reclaim freed slots.
+class SmallBufferHeapPool {
+public:
+  static SmallBufferHeapPool &
+  instance() {
+    static SmallBufferHeapPool pool;
+    return pool;
+  }
+
+  WMT::Reference<WMT::Buffer>
+  allocate(WMT::Device device, WMTBufferInfo &info) {
+    std::scoped_lock lock(mutex_);
+    auto &bucket = findOrCreateBucket(device.handle, info.options);
+
+    // Try newest heap first (hot path: single attempt).
+    for (size_t i = bucket.heaps.size(); i > 0; --i) {
+      if (auto buf = bucket.heaps[i - 1].newBuffer(info, ~0ull))
+        return buf;
+    }
+
+    if (!memory::AdmitBytes(device, kSmallBufferHeapSize))
+      return {};
+
+    WMTHeapInfo heap_info{
+        .size = kSmallBufferHeapSize,
+        .options = info.options,
+        .type = WMTHeapTypeAutomatic,
+        .sparse_page_size = WMTSparsePageSize16,
+    };
+    auto heap = device.newHeap(heap_info);
+    if (!heap)
+      return {};
+
+    heartbeat::Keep(heap, kSmallBufferHeapSize);
+    auto buf = heap.newBuffer(info, ~0ull);
+    bucket.heaps.push_back(std::move(heap));
+    return buf;
+  }
+
+private:
+  struct Bucket {
+    obj_handle_t device;
+    WMTResourceOptions options;
+    std::vector<WMT::Reference<WMT::Heap>> heaps;
+  };
+
+  Bucket &
+  findOrCreateBucket(obj_handle_t device, WMTResourceOptions options) {
+    for (auto &b : buckets_) {
+      if (b.device == device && b.options == options)
+        return b;
+    }
+    return buckets_.emplace_back(Bucket{.device = device, .options = options, .heaps = {}});
+  }
+
+  mullion::mutex mutex_;
+  std::vector<Bucket> buckets_;
+};
+
+} // namespace
 
 std::atomic_uint64_t global_buffer_seq = {0};
 
@@ -46,12 +116,23 @@ BufferAllocation::BufferAllocation(
     suballocation_count_ = info_.length / suballocation_size_;
   }
   fenceTrackers.resize(suballocation_count_);
-  obj_ = device.newBuffer(info_);
+  const uint64_t storage_mode = static_cast<uint64_t>(info_.options) & 0xF0ull;
+  const bool heap_eligible =
+      !memory_ && info_.memory.get() == nullptr &&
+      info_.length <= kSmallBufferMaxBytes &&
+      (storage_mode == WMTResourceStorageModeShared || storage_mode == WMTResourceStorageModePrivate);
+  bool from_heap = false;
+  if (heap_eligible) {
+    obj_ = SmallBufferHeapPool::instance().allocate(device, info_);
+    from_heap = static_cast<bool>(obj_);
+  }
+  if (!obj_)
+    obj_ = device.newBuffer(info_);
   if (diag::profile && obj_)
     diag::Write(diag::Line("buffer", diag::Now(), obj_.handle, info_.length));
   gpuAddress_ = info_.gpu_address;
   mappedMemory_ = info_.memory.get();
-  kept_ = heartbeat::Keep(obj_, info_.length);
+  kept_ = from_heap ? false : heartbeat::Keep(obj_, info_.length);
 };
 
 BufferAllocation::BufferAllocation(uint64_t length, WMT::Heap heap, uint64_t offset) :

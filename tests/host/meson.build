@@ -207,3 +207,8 @@ if air_tidy.found()
   test('host_air_tidy', find_program('python3', native : true),
        args : [files('air_tidy.py'), air_tidy.full_path()], suite : 'host', timeout : 90)
 endif
+
+test('metal_small_buffer_heap', executable('metal_small_buffer_heap', 'small_buffer_heap.cpp',
+  cpp_args : ['-x', 'objective-c++', '-fobjc-arc'],
+  link_args : ['-framework', 'Foundation', '-framework', 'Metal'],
+  native : true), suite : 'native-metal')

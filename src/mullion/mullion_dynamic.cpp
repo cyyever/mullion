@@ -6,6 +6,7 @@ namespace mullion {
 // Keep at most 2 idle allocations queued for reuse (enough for triple-buffered
 // frames in flight) so burst MAP_DISCARD spikes don't pin GPU memory forever.
 constexpr size_t kMaxIdleDynamicAllocations = 2;
+constexpr uint64_t kMaxDynamicBufferPackBytes = 4ull * 1024 * 1024;
 
 DynamicBuffer::DynamicBuffer(Buffer *buffer, Flags<BufferAllocationFlag> flags) :
     buffer(buffer),
@@ -38,15 +39,15 @@ DynamicBuffer::allocate(uint64_t coherent_seq_id, std::optional<uint32_t> filled
   // a command list's filled allocation, or an immediate one with an older name pending, doubles within a staging block
   // round its stride as BufferAllocation does (D3D11.3 5.6.1: Map pointers are 16-byte aligned)
   // a deferred context supplies its own count. only the immediate thread may read its live cursor.
-  if (!filled)
-    filled = fifo.empty() ? 0 : name_suballocation_ + 1;
-  auto names = 2ull * *filled;
-  return buffer->allocate(flags_, std::min<uint64_t>(names, kStagingBlockSize / align(name_->suballocation_size_, 16)));
+  auto names = 2ull * filled.value_or(fifo.empty() ? 0 : name_suballocation_ + 1);
+  return buffer->allocate(
+      flags_, std::min<uint64_t>(names, kMaxDynamicBufferPackBytes / align(name_->suballocation_size_, 16))
+  );
 }
 
 void
 DynamicBuffer::updateImmediateName(uint64_t current_seq_id, Rc<BufferAllocation> &&allocation, uint32_t suballocation, bool owned_by_command_list) {
-  std::lock_guard<mullion::mutex> lock(mutex_);
+  std::scoped_lock lock(mutex_);
   if (immediate_count_.load(std::memory_order_relaxed))
     fifo.push(QueueEntry{.allocation = std::move(name_), .will_free_at = current_seq_id});
   name_ = std::move(allocation);
@@ -56,7 +57,7 @@ DynamicBuffer::updateImmediateName(uint64_t current_seq_id, Rc<BufferAllocation>
 
 void
 DynamicBuffer::recycle(uint64_t current_seq_id, Rc<BufferAllocation> &&allocation) {
-  std::lock_guard<mullion::mutex> lock(mutex_);
+  std::scoped_lock lock(mutex_);
   if (name_.ptr() == allocation.ptr()) {
     immediate_count_.store(name_->suballocation_count_, std::memory_order_release);
     allocation = nullptr;
