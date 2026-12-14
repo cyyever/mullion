@@ -34,11 +34,7 @@ namespace mullion {
 // heap. List the textures explicitly when instrumentation is requested, using the same fixed policy on removal.
 static bool
 HeapTextureValidationResidency() {
-  static const bool enabled = [] {
-    auto value = env::getEnvVar("MTL_SHADER_VALIDATION");
-    return !value.empty() && value != "0";
-  }();
-  return enabled;
+  return env::shaderValidation();
 }
 
 // the size D3D12 estimates a texture's most-detailed mip level of one slice at, for 4KB alignment: its width and height

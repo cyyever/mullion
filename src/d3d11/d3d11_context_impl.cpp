@@ -27,6 +27,7 @@
 #include <unordered_set>
 #include "d3d11_annotation.hpp"
 #include "mullion_geometry.hpp"
+#include "mullion_state_maps.hpp"
 #include "d3d11_context.hpp"
 #include "d3d11_device_child.hpp"
 #include "d3d11_enumerable.hpp"
@@ -53,16 +54,6 @@ namespace mullion {
 
 template<typename Object> Rc<Object> forward_rc(Rc<Object>& obj);
 
-inline bool
-is_adjacency_topology(D3D11_PRIMITIVE_TOPOLOGY topo) {
-  return topo >= D3D_PRIMITIVE_TOPOLOGY_LINELIST_ADJ && topo <= D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP_ADJ;
-}
-
-inline bool
-is_patch_list(D3D11_PRIMITIVE_TOPOLOGY topo) {
-  return topo >= D3D_PRIMITIVE_TOPOLOGY_1_CONTROL_POINT_PATCHLIST && topo <= D3D_PRIMITIVE_TOPOLOGY_32_CONTROL_POINT_PATCHLIST;
-}
-
 // metal's primitive types are d3d's first five topologies, in order
 constexpr D3D_PRIMITIVE_TOPOLOGY
 to_d3d_topology(WMTPrimitiveType primitive) {
@@ -71,56 +62,8 @@ to_d3d_topology(WMTPrimitiveType primitive) {
 static_assert(to_d3d_topology(WMTPrimitiveTypeLineStrip) == D3D_PRIMITIVE_TOPOLOGY_LINESTRIP);
 static_assert(to_d3d_topology(WMTPrimitiveTypeTriangleStrip) == D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
 
-// adjacency and patch lists draw points: a geometry or tessellation stage expands them
-inline bool
-to_metal_primitive_type(D3D11_PRIMITIVE_TOPOLOGY topo, WMTPrimitiveType& primitive, uint32_t& control_point_num) {
-  control_point_num = is_patch_list(topo) ? topo - D3D_PRIMITIVE_TOPOLOGY_1_CONTROL_POINT_PATCHLIST + 1 : 0;
-  switch (topo) {
-  case D3D_PRIMITIVE_TOPOLOGY_POINTLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_LINELIST:
-  case D3D_PRIMITIVE_TOPOLOGY_LINESTRIP:
-  case D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST:
-  case D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP:
-    primitive = WMTPrimitiveType(topo - D3D_PRIMITIVE_TOPOLOGY_POINTLIST);
-    return true;
-  default:
-    primitive = WMTPrimitiveTypePoint;
-    return control_point_num || is_adjacency_topology(topo);
-  }
-}
-
 inline std::pair<uint32_t, uint32_t> get_primitive_vertex_count(WMTPrimitiveType topology) {
   return get_primitive_vertex_count(to_d3d_topology(topology));
-}
-
-// the primitives `vertices` vertices of `topo` make
-inline uint64_t
-topology_primitives(D3D11_PRIMITIVE_TOPOLOGY topo, uint64_t vertices) {
-  auto at_least = [&](uint64_t first) { return vertices >= first ? vertices - first + 1 : 0; };
-  switch (topo) {
-  case D3D_PRIMITIVE_TOPOLOGY_POINTLIST:
-    return vertices;
-  case D3D_PRIMITIVE_TOPOLOGY_LINELIST:
-    return vertices / 2;
-  case D3D_PRIMITIVE_TOPOLOGY_LINESTRIP:
-    return at_least(2);
-  case D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST:
-    return vertices / 3;
-  case D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP:
-    return at_least(3);
-  case D3D_PRIMITIVE_TOPOLOGY_LINELIST_ADJ:
-    return vertices / 4;
-  case D3D_PRIMITIVE_TOPOLOGY_LINESTRIP_ADJ:
-    return at_least(4);
-  case D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST_ADJ:
-    return vertices / 6;
-  case D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP_ADJ:
-    return vertices >= 6 ? (vertices - 4) / 2 : 0;
-  default:
-    if (topo < D3D_PRIMITIVE_TOPOLOGY_1_CONTROL_POINT_PATCHLIST)
-      return 0;
-    return vertices / (topo - D3D_PRIMITIVE_TOPOLOGY_1_CONTROL_POINT_PATCHLIST + 1);
-  }
 }
 
 inline WMTPrimitiveTopologyClass

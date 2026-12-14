@@ -62,10 +62,7 @@ get_vertex_primitive_count_in_warp(D3D10_SB_PRIMITIVE primitive, bool strip, uin
 // several shared one (it is in the shader cache's key)
 static bool
 gs_packing_skipped() {
-  static const bool skipped = [] {
-    auto names = getenv("MULLION_AIRCONV_SKIP");
-    return names && strstr(names, "gs-packing");
-  }();
+  static const bool skipped = AirconvSkipped("gs-packing");
   return skipped;
 }
 

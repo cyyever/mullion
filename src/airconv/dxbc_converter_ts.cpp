@@ -73,10 +73,7 @@ get_output_primitive(const SM50ShaderInternal &hull_stage) {
 // makes all its primitives
 static bool
 tessellation_groups() {
-  static const bool groups = [] {
-    auto skip = getenv("MULLION_AIRCONV_SKIP");
-    return !skip || !strstr(skip, "tessellation-groups");
-  }();
+  static const bool groups = !AirconvSkipped("tessellation-groups");
   return groups;
 }
 
@@ -170,10 +167,7 @@ tessellation_group_limit(const SM50ShaderInternal &hull_stage, SM50_SHADER_COMPI
 // MULLION_AIRCONV_SKIP=tessellation-templates: no patch is drawn from a template
 static bool
 tessellation_templates_enabled() {
-  static const bool enabled = [] {
-    auto skip = getenv("MULLION_AIRCONV_SKIP");
-    return !skip || !strstr(skip, "tessellation-templates");
-  }();
+  static const bool enabled = !AirconvSkipped("tessellation-templates");
   return enabled;
 }
 

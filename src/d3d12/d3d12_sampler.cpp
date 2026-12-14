@@ -22,55 +22,11 @@
 #include "config/config.hpp"
 #include <algorithm>
 #include <array>
+#include "mullion_state_maps.hpp"
 #include <bit>
 #include <shared_mutex>
 
 namespace mullion {
-
-constexpr WMTCompareFunction kCompareFunctionMap[] = {
-    WMTCompareFunctionNever, // padding 0
-    WMTCompareFunctionNever, // 1 - 1
-    WMTCompareFunctionLess,    WMTCompareFunctionEqual,    WMTCompareFunctionLessEqual,
-    WMTCompareFunctionGreater, WMTCompareFunctionNotEqual, WMTCompareFunctionGreaterEqual,
-    WMTCompareFunctionAlways // 8 - 1
-};
-
-constexpr WMTSamplerAddressMode kAddressModeMap[] = {
-    // MTL: Texture coordinates wrap to the other side of the texture,
-    // effectively keeping only the fractional part of the texture coordinate.
-
-    // MSDN: Tile the texture at every (u,v) integer junction. For example, for
-    // u values between 0 and 3, the texture is repeated three times.
-    WMTSamplerAddressModeRepeat, // 1 - 1
-
-    // MTL:Between -1.0 and 1.0, the texture coordinates are mirrored across the
-    // axis; outside -1.0 and 1.0, the image is repeated.
-
-    // MSDN: Flip the texture at every (u,v) integer junction. For u values
-    // between 0 and 1, for example, the texture is addressed normally; between
-    // 1 and 2, the texture is flipped (mirrored); between 2 and 3, the texture
-    // is normal again; and so on.
-    WMTSamplerAddressModeMirrorRepeat,
-    // MTL: Texture coordinates are clamped between 0.0 and 1.0, inclusive.
-    // MSDN: Texture coordinates outside the range [0.0, 1.0] are set to the
-    // texture color at 0.0 or 1.0, respectively.
-    WMTSamplerAddressModeClampToEdge,
-
-    // MTL: Out-of-range texture coordinates return the value specified by the
-    // borderColor property.
-
-    // MSDN: Texture coordinates outside the range [0.0, 1.0] are set to the
-    // border color specified in D3D11_SAMPLER_DESC or HLSL code.
-    WMTSamplerAddressModeClampToBorderColor,
-    // MTL: Between -1.0 and 1.0, the texture coordinates are mirrored across
-    // the axis; outside -1.0 and 1.0, texture coordinates are clamped.
-
-    // MSDN:
-    //  Similar to D3D11_TEXTURE_ADDRESS_MIRROR and D3D11_TEXTURE_ADDRESS_CLAMP.
-    //  Takes the absolute value of the texture coordinate (thus, mirroring
-    //  around 0), and then clamps to the maximum value.
-    WMTSamplerAddressModeMirrorClampToEdge // 5 - 1
-};
 
 bool
 PopulateWMTSamplerInfo(WMT::Device Device, WMTSamplerInfo &InfoOut, D3D12_SAMPLER_DESC const &Desc, bool IntegerBorder) {

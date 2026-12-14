@@ -475,10 +475,7 @@ ray_calls(const Function &F) {
 // map itself (WriteSamplerFeedback), as before lanes put their writes together. it is in the shader cache's key
 bool
 feedback_merge_skipped() {
-  static const bool skipped = [] {
-    auto names = getenv("MULLION_AIRCONV_SKIP");
-    return names && strstr(names, "feedback-merge");
-  }();
+  static const bool skipped = AirconvSkipped("feedback-merge");
   return skipped;
 }
 

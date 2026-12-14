@@ -40,6 +40,8 @@ std::string getEnvVar(const char *name);
  */
 bool metalVR();
 
+bool shaderValidation();
+
 /**
  * \brief Checks whether a file name has a given extension
  *

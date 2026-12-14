@@ -39,6 +39,7 @@
 #include "llvm/Transforms/Utils/Mem2Reg.h"
 
 #include "airconv_context.hpp"
+#include "shader_common.hpp"
 
 #include "air_msad.h"
 #include "air_denorm.h"
@@ -107,7 +108,7 @@ hasDeclaredFunctionWithPrefix(const llvm::Module &M, std::initializer_list<Strin
 
 static void
 AvoidNarrowedSignBitCounts(llvm::Module &M) {
-  if (auto skip = getenv("MULLION_AIRCONV_SKIP"); skip && strstr(skip, "sign-bit-counts"))
+  if (AirconvSkipped("sign-bit-counts"))
     return;
   if (!hasDeclaredFunctionWithPrefix(M, {"air.clz.", "air.popcount."}))
     return;
@@ -156,7 +157,7 @@ AvoidNarrowedSignBitCounts(llvm::Module &M) {
 // reverse_bits twice, which Metal does not fold. MULLION_AIRCONV_SKIP=constant-dividends leaves it
 static void
 AvoidConstantDividends(llvm::Module &M) {
-  if (auto skip = getenv("MULLION_AIRCONV_SKIP"); skip && strstr(skip, "constant-dividends"))
+  if (AirconvSkipped("constant-dividends"))
     return;
   std::vector<BinaryOperator *> divisions;
   for (auto &F : M)
@@ -237,7 +238,7 @@ MeshRegisterVaryings(const MDNode *Node, StringRef Kind, std::set<uint64_t> &Ind
 // MULLION_AIRCONV_SKIP=position-contraction keeps every operation of those stages as written
 static void
 ContractOutsidePosition(llvm::Module &M) {
-  if (auto skip = getenv("MULLION_AIRCONV_SKIP"); skip && strstr(skip, "position-contraction"))
+  if (AirconvSkipped("position-contraction"))
     return;
   for (auto Kind : {"air.vertex", "air.mesh"}) {
     auto Functions = M.getNamedMetadata(Kind);
@@ -506,23 +507,16 @@ runOptimizationPasses(llvm::Module &M, llvm::raw_ostream &Error) {
     // optimizations.
     FunctionPassManager GlobalCleanupPM;
     // MULLION_AIRCONV_SKIP=sample-branch-merge leaves a branch per sample (SampleImplicit)
-    if (auto skip = getenv("MULLION_AIRCONV_SKIP"); !skip || !strstr(skip, "sample-branch-merge"))
-      GlobalCleanupPM.addPass(air::MergeSampleBranchesPass());
-    else
-      GlobalCleanupPM.addPass(air::MergeSampleBranchesPass(false));
+    GlobalCleanupPM.addPass(air::MergeSampleBranchesPass(!AirconvSkipped("sample-branch-merge")));
     // MULLION_AIRCONV_SKIP=minmax-branch-merge leaves a minimum and maximum filter branch per sample (MinMaxFilter)
-    {
-      auto skip = getenv("MULLION_AIRCONV_SKIP");
-      GlobalCleanupPM.addPass(air::MergeMinMaxBranchesPass(!skip || !strstr(skip, "minmax-branch-merge")));
-    }
+    GlobalCleanupPM.addPass(air::MergeMinMaxBranchesPass(!AirconvSkipped("minmax-branch-merge")));
     GlobalCleanupPM.addPass(InstCombinePass());
 
     GlobalCleanupPM.addPass(SimplifyCFGPass(SimplifyCFGOptions().convertSwitchRangeToICmp(true)));
 
     GlobalCleanupPM.addPass(air::Lower16BitTexReadPass());
     // MULLION_AIRCONV_SKIP names what the converter leaves out, to find the one a shader goes wrong with
-    auto skip = getenv("MULLION_AIRCONV_SKIP");
-    if (!skip || !strstr(skip, "simdgroup-barrier"))
+    if (!AirconvSkipped("simdgroup-barrier"))
       GlobalCleanupPM.addPass(air::SimdgroupImplicitMemBarrierPass());
     GlobalCleanupPM.addPass(air::GuardOutOfBoundsPass());
 
@@ -590,7 +584,7 @@ runOptimizationPasses(llvm::Module &M, llvm::raw_ostream &Error) {
   }
 
   // loads move ahead of what uses them, at most 32 registers of values ahead
-  if (auto skip = getenv("MULLION_AIRCONV_SKIP"); !skip || !strstr(skip, "hoist-loads")) {
+  if (!AirconvSkipped("hoist-loads")) {
     MAM.invalidate(M, PreservedAnalyses::none());
     ModulePassManager HoistMPM;
     FunctionPassManager HoistPM;

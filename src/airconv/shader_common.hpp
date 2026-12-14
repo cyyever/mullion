@@ -1,9 +1,22 @@
 #pragma once
 
+#include <cstdlib>
+#include <string_view>
+
 /*
  * This header file contains shader-related enumerations that are designed to be
  * implementation-independent in case we need these for other projects
  */
+
+namespace mullion {
+
+inline bool
+AirconvSkipped(std::string_view name) {
+  const char *skip = std::getenv("MULLION_AIRCONV_SKIP");
+  return skip && std::string_view(skip).contains(name);
+}
+
+} // namespace mullion
 
 namespace mullion::shader::common {
 

@@ -18,6 +18,7 @@
 
 
 #include "mullion_format.hpp"
+#include "mullion_state_maps.hpp"
 #include "Metal.hpp"
 #include "d3d11_device.hpp"
 #include "d3d11_state_object.hpp"
@@ -31,111 +32,6 @@
 
 namespace mullion {
 
-constexpr WMTCompareFunction kCompareFunctionMap[] = {
-  WMTCompareFunctionNever, // padding 0
-  WMTCompareFunctionNever, // 1 - 1
-  WMTCompareFunctionLess,
-  WMTCompareFunctionEqual,
-  WMTCompareFunctionLessEqual,
-  WMTCompareFunctionGreater,
-  WMTCompareFunctionNotEqual,
-  WMTCompareFunctionGreaterEqual,
-  WMTCompareFunctionAlways // 8 - 1
-};
-
-constexpr WMTSamplerAddressMode kAddressModeMap[] = {
-    // MTL: Texture coordinates wrap to the other side of the texture,
-    // effectively keeping only the fractional part of the texture coordinate.
-
-    // MSDN: Tile the texture at every (u,v) integer junction. For example, for
-    // u values between 0 and 3, the texture is repeated three times.
-    WMTSamplerAddressModeRepeat, // 1 - 1
-
-    // MTL:Between -1.0 and 1.0, the texture coordinates are mirrored across the
-    // axis; outside -1.0 and 1.0, the image is repeated.
-
-    // MSDN: Flip the texture at every (u,v) integer junction. For u values
-    // between 0 and 1, for example, the texture is addressed normally; between
-    // 1 and 2, the texture is flipped (mirrored); between 2 and 3, the texture
-    // is normal again; and so on.
-    WMTSamplerAddressModeMirrorRepeat,
-    // MTL: Texture coordinates are clamped between 0.0 and 1.0, inclusive.
-    // MSDN: Texture coordinates outside the range [0.0, 1.0] are set to the
-    // texture color at 0.0 or 1.0, respectively.
-    WMTSamplerAddressModeClampToEdge,
-
-    // MTL: Out-of-range texture coordinates return the value specified by the
-    // borderColor property.
-
-    // MSDN: Texture coordinates outside the range [0.0, 1.0] are set to the
-    // border color specified in D3D11_SAMPLER_DESC or HLSL code.
-    WMTSamplerAddressModeClampToBorderColor,
-    // MTL: Between -1.0 and 1.0, the texture coordinates are mirrored across
-    // the axis; outside -1.0 and 1.0, texture coordinates are clamped.
-
-    // MSDN:
-    //  Similar to D3D11_TEXTURE_ADDRESS_MIRROR and D3D11_TEXTURE_ADDRESS_CLAMP.
-    //  Takes the absolute value of the texture coordinate (thus, mirroring
-    //  around 0), and then clamps to the maximum value.
-    WMTSamplerAddressModeMirrorClampToEdge // 5 - 1
-};
-
-constexpr WMTStencilOperation kStencilOperationMap[] = {
-    WMTStencilOperationZero, // invalid
-    WMTStencilOperationKeep,
-    WMTStencilOperationZero,
-    WMTStencilOperationReplace,
-    // D3D11_STENCIL_OP_INCR_SAT: Increment the stencil value by 1, and clamp
-    // the result.
-    WMTStencilOperationIncrementClamp,
-    WMTStencilOperationDecrementClamp,
-    WMTStencilOperationInvert,
-    // D3D11_STENCIL_OP_INCR:Increment the stencil value by 1, and wrap the
-    // result if necessary.
-
-    WMTStencilOperationIncrementWrap,
-    WMTStencilOperationDecrementWrap,
-
-};
-
-constexpr WMTBlendOperation kBlendOpMap[] = {
-    WMTBlendOperationAdd, // padding 0
-    WMTBlendOperationAdd,
-    WMTBlendOperationSubtract,
-    WMTBlendOperationReverseSubtract,
-    WMTBlendOperationMin,
-    WMTBlendOperationMax,
-};
-
-// in the alpha slot a color factor reads its alpha (BlendColor is the constant's alpha there)
-constexpr WMTBlendFactor kBlendFactorMap[] = {
-    WMTBlendFactorZero, // padding 0
-    WMTBlendFactorZero,
-    WMTBlendFactorOne,
-    WMTBlendFactorSourceColor,
-    WMTBlendFactorOneMinusSourceColor,
-    WMTBlendFactorSourceAlpha,
-    WMTBlendFactorOneMinusSourceAlpha,
-    WMTBlendFactorDestinationAlpha,
-    WMTBlendFactorOneMinusDestinationAlpha,
-    WMTBlendFactorDestinationColor,
-    WMTBlendFactorOneMinusDestinationColor,
-    WMTBlendFactorSourceAlphaSaturated,
-    WMTBlendFactorZero,       // invalid,12
-    WMTBlendFactorZero,       // invalid,13
-    WMTBlendFactorBlendColor, // BLEND_FACTOR
-    WMTBlendFactorOneMinusBlendColor,
-    WMTBlendFactorSource1Color,
-    WMTBlendFactorOneMinusSource1Color,
-    WMTBlendFactorSource1Alpha,
-    WMTBlendFactorOneMinusSource1Alpha,
-};
-
-// D3D11's mask has red to alpha in bits 0 to 3, Metal's in bits 3 to 0
-constexpr WMTColorWriteMask
-to_metal_write_mask(UINT8 mask) {
-  return WMTColorWriteMask((mask & 1) << 3 | (mask & 2) << 1 | (mask & 4) >> 1 | (mask & 8) >> 3);
-}
 static_assert(to_metal_write_mask(D3D11_COLOR_WRITE_ENABLE_RED) == WMTColorWriteMaskRed &&
               to_metal_write_mask(D3D11_COLOR_WRITE_ENABLE_GREEN) == WMTColorWriteMaskGreen &&
               to_metal_write_mask(D3D11_COLOR_WRITE_ENABLE_BLUE) == WMTColorWriteMaskBlue &&

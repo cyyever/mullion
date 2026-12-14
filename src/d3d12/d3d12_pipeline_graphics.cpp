@@ -19,6 +19,7 @@
 #include "d3d12_device.hpp"
 #include "d3d12_pipeline.hpp"
 #include "mullion_format.hpp"
+#include "mullion_state_maps.hpp"
 #include "mullion_command_constants.hpp"
 #include "mullion_stream_output.hpp"
 #include "mullion_shader_cache.hpp"
@@ -43,63 +44,6 @@
 #include <variant>
 
 namespace mullion {
-
-constexpr WMTCompareFunction kCompareFunctionMap[] = {
-    WMTCompareFunctionNever, // padding 0
-    WMTCompareFunctionNever, // 1 - 1
-    WMTCompareFunctionLess,    WMTCompareFunctionEqual,    WMTCompareFunctionLessEqual,
-    WMTCompareFunctionGreater, WMTCompareFunctionNotEqual, WMTCompareFunctionGreaterEqual,
-    WMTCompareFunctionAlways // 8 - 1
-};
-
-constexpr WMTStencilOperation kStencilOperationMap[] = {
-    WMTStencilOperationZero, // invalid
-    WMTStencilOperationKeep,
-    WMTStencilOperationZero,
-    WMTStencilOperationReplace,
-    // D3D11_STENCIL_OP_INCR_SAT: Increment the stencil value by 1, and clamp
-    // the result.
-    WMTStencilOperationIncrementClamp,
-    WMTStencilOperationDecrementClamp,
-    WMTStencilOperationInvert,
-    // D3D11_STENCIL_OP_INCR:Increment the stencil value by 1, and wrap the
-    // result if necessary.
-
-    WMTStencilOperationIncrementWrap,
-    WMTStencilOperationDecrementWrap,
-
-};
-
-constexpr WMTBlendOperation kBlendOpMap[] = {
-    WMTBlendOperationAdd, // padding 0
-    WMTBlendOperationAdd, WMTBlendOperationSubtract, WMTBlendOperationReverseSubtract,
-    WMTBlendOperationMin, WMTBlendOperationMax,
-};
-
-constexpr WMTBlendFactor kBlendFactorMap[] = {
-    WMTBlendFactorZero, // padding 0
-    WMTBlendFactorZero,
-    WMTBlendFactorOne,
-    WMTBlendFactorSourceColor,
-    WMTBlendFactorOneMinusSourceColor,
-    WMTBlendFactorSourceAlpha,
-    WMTBlendFactorOneMinusSourceAlpha,
-    WMTBlendFactorDestinationAlpha,
-    WMTBlendFactorOneMinusDestinationAlpha,
-    WMTBlendFactorDestinationColor,
-    WMTBlendFactorOneMinusDestinationColor,
-    WMTBlendFactorSourceAlphaSaturated,
-    WMTBlendFactorZero,       // invalid,12
-    WMTBlendFactorZero,       // invalid,13
-    WMTBlendFactorBlendColor, // BLEND_FACTOR
-    WMTBlendFactorOneMinusBlendColor,
-    WMTBlendFactorSource1Color,
-    WMTBlendFactorOneMinusSource1Color,
-    WMTBlendFactorSource1Alpha,
-    WMTBlendFactorOneMinusSource1Alpha,
-    WMTBlendFactorBlendAlpha,
-    WMTBlendFactorOneMinusBlendAlpha,
-};
 
 constexpr WMTBlendFactor kBlendAlphaFactorMap[] = {
     WMTBlendFactorZero, // padding 0
@@ -126,42 +70,6 @@ constexpr WMTBlendFactor kBlendAlphaFactorMap[] = {
     WMTBlendFactorOneMinusBlendAlpha,
 };
 static_assert(std::size(kBlendAlphaFactorMap) == std::size(kBlendFactorMap));
-
-constexpr WMTColorWriteMask kColorWriteMaskMap[] = {
-    // 0000
-    WMTColorWriteMaskNone,
-    // 0001
-    WMTColorWriteMaskRed,
-    // 0010
-    WMTColorWriteMaskGreen,
-    // 0011,
-    WMTColorWriteMaskRed | WMTColorWriteMaskGreen,
-    // 0100
-    WMTColorWriteMaskBlue,
-    // 0101
-    WMTColorWriteMaskBlue | WMTColorWriteMaskRed,
-    // 0110
-    WMTColorWriteMaskBlue | WMTColorWriteMaskGreen,
-    // 0111
-    WMTColorWriteMaskBlue | WMTColorWriteMaskRed | WMTColorWriteMaskGreen,
-
-    // 1000
-    WMTColorWriteMaskAlpha,
-    // 1001
-    WMTColorWriteMaskAlpha | WMTColorWriteMaskRed,
-    // 1010
-    WMTColorWriteMaskAlpha | WMTColorWriteMaskGreen,
-    // 1011,
-    WMTColorWriteMaskAlpha | WMTColorWriteMaskRed | WMTColorWriteMaskGreen,
-    // 1100
-    WMTColorWriteMaskAlpha | WMTColorWriteMaskBlue,
-    // 0101
-    WMTColorWriteMaskAlpha | WMTColorWriteMaskBlue | WMTColorWriteMaskRed,
-    // 1110
-    WMTColorWriteMaskAlpha | WMTColorWriteMaskBlue | WMTColorWriteMaskGreen,
-    // 1111
-    WMTColorWriteMaskAlpha | WMTColorWriteMaskBlue | WMTColorWriteMaskRed | WMTColorWriteMaskGreen,
-};
 
 // the scalar varyings a pixel shader takes from the stage before it, of the 124 Metal passes (its input signature: what
 // is neither generated nor the position)
@@ -1223,7 +1131,7 @@ public:
 
       // an undeclared output leaves the target alone even with blending (D3D11.3 16.9.1)
       rt.write_mask = (ref_ps.PixelShader.ValidRenderTargets & (1u << i))
-                          ? RenderTargetWriteMask(rt.pixel_format, kColorWriteMaskMap[renderTarget.RenderTargetWriteMask])
+                          ? RenderTargetWriteMask(rt.pixel_format, to_metal_write_mask(renderTarget.RenderTargetWriteMask))
                           : WMTColorWriteMaskNone;
 
       if (rt.pixel_format == WMTPixelFormatRGB9E5Float)

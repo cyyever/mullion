@@ -95,4 +95,45 @@ indirect_geometry_parts(uint64_t max, uint64_t bound) {
   return uint32_t(bound / capacity + (bound % capacity != 0));
 }
 
+inline bool
+is_adjacency_topology(D3D_PRIMITIVE_TOPOLOGY topo) {
+  return topo >= D3D_PRIMITIVE_TOPOLOGY_LINELIST_ADJ && topo <= D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP_ADJ;
+}
+
+inline bool
+is_patch_list(D3D_PRIMITIVE_TOPOLOGY topo) {
+  return topo >= D3D_PRIMITIVE_TOPOLOGY_1_CONTROL_POINT_PATCHLIST &&
+         topo <= D3D_PRIMITIVE_TOPOLOGY_32_CONTROL_POINT_PATCHLIST;
+}
+
+// the primitives `vertices` vertices of `topo` make
+inline uint64_t
+topology_primitives(D3D_PRIMITIVE_TOPOLOGY topo, uint64_t vertices) {
+  auto at_least = [&](uint64_t first) { return vertices >= first ? vertices - first + 1 : 0; };
+  switch (topo) {
+  case D3D_PRIMITIVE_TOPOLOGY_POINTLIST:
+    return vertices;
+  case D3D_PRIMITIVE_TOPOLOGY_LINELIST:
+    return vertices / 2;
+  case D3D_PRIMITIVE_TOPOLOGY_LINESTRIP:
+    return at_least(2);
+  case D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST:
+    return vertices / 3;
+  case D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP:
+    return at_least(3);
+  case D3D_PRIMITIVE_TOPOLOGY_LINELIST_ADJ:
+    return vertices / 4;
+  case D3D_PRIMITIVE_TOPOLOGY_LINESTRIP_ADJ:
+    return at_least(4);
+  case D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST_ADJ:
+    return vertices / 6;
+  case D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP_ADJ:
+    return vertices >= 6 ? (vertices - 4) / 2 : 0;
+  default:
+    if (topo < D3D_PRIMITIVE_TOPOLOGY_1_CONTROL_POINT_PATCHLIST)
+      return 0;
+    return vertices / (topo - D3D_PRIMITIVE_TOPOLOGY_1_CONTROL_POINT_PATCHLIST + 1);
+  }
+}
+
 } // namespace mullion

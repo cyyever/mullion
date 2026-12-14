@@ -2484,10 +2484,7 @@ AIRCONV_API int SM50Initialize(
   MTL_SHADER_REFLECTION *pRefl, sm50_error_t *ppError
 ) {
   // MULLION_AIRCONV_SKIP=init-cache: every pipeline parses its shaders again
-  static const bool share = [] {
-    auto skip = getenv("MULLION_AIRCONV_SKIP");
-    return !skip || !strstr(skip, "init-cache");
-  }();
+  static const bool share = !mullion::AirconvSkipped("init-cache");
   if (!share || !pBytecode || !BytecodeSize || !ppShader)
     return SM50InitializeUncached(pBytecode, BytecodeSize, ppShader, pRefl, ppError);
   BytecodeKey key(std::string_view(static_cast<const char *>(pBytecode), BytecodeSize));

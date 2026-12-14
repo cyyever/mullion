@@ -52,6 +52,14 @@ bool metalVR() {
   return on;
 }
 
+bool shaderValidation() {
+  static const bool on = [] {
+    auto value = getEnvVar("MTL_SHADER_VALIDATION");
+    return !value.empty() && value != "0";
+  }();
+  return on;
+}
+
 size_t matchFileExtension(const std::string &name, const char *ext) {
   auto pos = name.find_last_of('.');
 

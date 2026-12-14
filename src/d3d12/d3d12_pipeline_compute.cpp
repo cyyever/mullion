@@ -57,13 +57,9 @@ public:
     rootsig.bytecode_length = static_cast<MTLD3D12RootSignature *>(pDesc->pRootSignature)->GetBlob(&rootsig.bytecode);
     rootsig.next = nullptr;
 
-    static const bool shader_validation = [] {
-      auto value = env::getEnvVar("MTL_SHADER_VALIDATION");
-      return !value.empty() && value != "0";
-    }();
     SM50_SHADER_COMMON_DATA common;
     common.flags = SM50_SHADER_FLAG(
-        device_->GetShaderFlags() | left_out | (shader_validation ? SM50_SHADER_FLAG_GUARD_CBUFFER_LOADS : 0)
+        device_->GetShaderFlags() | left_out | (env::shaderValidation() ? SM50_SHADER_FLAG_GUARD_CBUFFER_LOADS : 0)
     );
     common.type = SM50_SHADER_COMMON;
     common.metal_version = device_->GetMetalVersion();

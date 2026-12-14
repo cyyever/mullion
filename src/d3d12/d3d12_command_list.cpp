@@ -28,6 +28,7 @@
 #include "com/com_pointer.hpp"
 #include "mullion_format.hpp"
 #include "mullion_geometry.hpp"
+#include "mullion_state_maps.hpp"
 #include "mullion_command.hpp"
 #include <span>
 #include <cmath>
@@ -61,73 +62,6 @@ enum class DrawCallStatus : uint8_t {
   Invalid,
   Ordinary,
 };
-
-inline bool
-to_metal_primitive_type(D3D12_PRIMITIVE_TOPOLOGY topo, WMTPrimitiveType &primitive, uint32_t &control_point_num) {
-  control_point_num = 0;
-  switch (topo) {
-  case D3D_PRIMITIVE_TOPOLOGY_POINTLIST:
-    primitive = WMTPrimitiveTypePoint;
-    break;
-  case D3D_PRIMITIVE_TOPOLOGY_LINELIST:
-    primitive = WMTPrimitiveTypeLine;
-    break;
-  case D3D_PRIMITIVE_TOPOLOGY_LINESTRIP:
-    primitive = WMTPrimitiveTypeLineStrip;
-    break;
-  case D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST:
-    primitive = WMTPrimitiveTypeTriangle;
-    break;
-  case D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP:
-    primitive = WMTPrimitiveTypeTriangleStrip;
-    break;
-  case D3D_PRIMITIVE_TOPOLOGY_LINELIST_ADJ:
-  case D3D_PRIMITIVE_TOPOLOGY_LINESTRIP_ADJ:
-  case D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST_ADJ:
-  case D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP_ADJ:
-    // geometry
-    primitive = WMTPrimitiveTypePoint;
-    break;
-  case D3D_PRIMITIVE_TOPOLOGY_1_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_2_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_3_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_4_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_5_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_6_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_7_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_8_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_9_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_10_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_11_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_12_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_13_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_14_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_15_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_16_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_17_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_18_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_19_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_20_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_21_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_22_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_23_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_24_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_25_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_26_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_27_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_28_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_29_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_30_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_31_CONTROL_POINT_PATCHLIST:
-  case D3D_PRIMITIVE_TOPOLOGY_32_CONTROL_POINT_PATCHLIST:
-    primitive = WMTPrimitiveTypePoint;
-    control_point_num = topo - 32;
-    break;
-  default:
-    return false;
-  }
-  return true;
-}
 
 // `Graphics`CommandList is a really confusing name
 class MTLD3D12GraphicsCommandListImpl : public MTLD3D12DeviceChild<MTLD3D12GraphicsCommandList> {
@@ -509,36 +443,6 @@ class MTLD3D12GraphicsCommandListImpl : public MTLD3D12DeviceChild<MTLD3D12Graph
   std::vector<PredicatedStatistics> predicated_statistics_;
   std::vector<uint64_t> draw_statistics_;
 
-  // the primitives `vertices` vertices of the current topology make
-  uint64_t
-  Primitives(uint64_t vertices) {
-    auto at_least = [&](uint64_t first) { return vertices >= first ? vertices - first + 1 : 0; };
-    switch (topology_) {
-    case D3D_PRIMITIVE_TOPOLOGY_POINTLIST:
-      return vertices;
-    case D3D_PRIMITIVE_TOPOLOGY_LINELIST:
-      return vertices / 2;
-    case D3D_PRIMITIVE_TOPOLOGY_LINESTRIP:
-      return at_least(2);
-    case D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST:
-      return vertices / 3;
-    case D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP:
-      return at_least(3);
-    case D3D_PRIMITIVE_TOPOLOGY_LINELIST_ADJ:
-      return vertices / 4;
-    case D3D_PRIMITIVE_TOPOLOGY_LINESTRIP_ADJ:
-      return at_least(4);
-    case D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST_ADJ:
-      return vertices / 6;
-    case D3D_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP_ADJ:
-      return vertices >= 6 ? (vertices - 4) / 2 : 0;
-    default:
-      if (topology_ < D3D_PRIMITIVE_TOPOLOGY_1_CONTROL_POINT_PATCHLIST)
-        return 0;
-      return vertices / (topology_ - D3D_PRIMITIVE_TOPOLOGY_1_CONTROL_POINT_PATCHLIST + 1);
-    }
-  }
-
   // the GPU captures pixel executions and strip cuts before later work can change the draw's inputs
   void CountDraw(uint64_t vertices, uint64_t instances, bool indexed = false, uint32_t start = 0) {
     if (active_statistics_.empty())
@@ -546,7 +450,7 @@ class MTLD3D12GraphicsCommandListImpl : public MTLD3D12DeviceChild<MTLD3D12Graph
     PipelineStatisticsDraw draw{};
     draw.vertices = vertices;
     draw.instances = instances;
-    draw.primitives = Primitives(vertices);
+    draw.primitives = topology_primitives(topology_, vertices);
     if (indexed && pso_graphics_->strip_cut != D3D12_INDEX_BUFFER_STRIP_CUT_VALUE_DISABLED) {
       draw.indices = index_view_.BufferLocation;
       draw.index_bytes = index_view_.SizeInBytes;
@@ -597,7 +501,7 @@ class MTLD3D12GraphicsCommandListImpl : public MTLD3D12DeviceChild<MTLD3D12Graph
       // it binds a fragment buffer of its own
       ForgetBuffers();
     }
-    uint64_t primitives = Primitives(vertices) * instances;
+    uint64_t primitives = topology_primitives(topology_, vertices) * instances;
     vertices *= instances;
     if (predication_region_) {
       auto skips = allocator_->gpu_heap_buffer_address_ +
