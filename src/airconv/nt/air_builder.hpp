@@ -139,9 +139,9 @@ struct TextureOperationInfo {
 
 class AIRBuilder {
 public:
-  AIRBuilder(IRBuilderBase &ir_builder, raw_ostream &debug) : builder(ir_builder), debug(debug) {}
+  AIRBuilder(IRBuilderBase &ir_builder, raw_ostream &debug) noexcept : builder(ir_builder), debug(debug) {}
 
-  AIRBuilder(SM50_SHADER_FLAG flags, IRBuilderBase &ir_builder, raw_ostream &debug) :
+  AIRBuilder(SM50_SHADER_FLAG flags, IRBuilderBase &ir_builder, raw_ostream &debug) noexcept :
       builder(ir_builder),
       debug(debug),
       flags(flags) {}

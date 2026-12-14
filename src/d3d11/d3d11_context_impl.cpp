@@ -6356,7 +6356,7 @@ public:
   void *
   allocate_cpu_heap(size_t size, size_t alignment) {
     auto [block, offset] = cpu_command_allocator.allocate(1, 0, size, alignment);
-    return ptr_add(block.ptr, offset);
+    return ptr_add(block.ptr.get(), offset);
   }
 
   template <typename T>

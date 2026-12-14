@@ -11,7 +11,7 @@
 namespace llvm::air {
 class HoistLoadsPass : public PassInfoMixin<HoistLoadsPass> {
 public:
-  explicit HoistLoadsPass(unsigned Window) : Window(Window) {}
+  explicit HoistLoadsPass(unsigned Window) noexcept : Window(Window) {}
   PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM);
 
 private:

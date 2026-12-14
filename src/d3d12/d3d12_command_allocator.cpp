@@ -181,7 +181,6 @@ MTLD3D12CommandAllocatorImpl::~MTLD3D12CommandAllocatorImpl() {
       device_->indirect_command_buffers.Give(std::move(used));
   }
   ReleaseRuns(0);
-  delete records_;
 }
 
 // ends the passes of a list, which hold what they draw with
@@ -273,7 +272,7 @@ MTLD3D12CommandAllocatorImpl::Retire() {
     cursor->offset = cursor->end = cursor->taken = 0;
   }
   retired->spill = std::exchange(spill_, {});
-  retired->records.reset(std::exchange(records_, records_ ? new GPURecording : nullptr));
+  retired->records = std::exchange(records_, records_ ? std::make_unique<GPURecording>() : nullptr);
   // the indirect command buffers the lists run go to the device's pool after them, not to the next lists
   for (auto &used : icb_)
     retired->icbs.push_back(std::move(used));
@@ -374,7 +373,7 @@ MTLD3D12CommandAllocatorImpl::ReleaseRuns(uint64_t Idle) {
 MTLD3D12CommandAllocatorImpl::MTLD3D12CommandAllocatorImpl(MTLD3D12Device *pDevice, D3D12_COMMAND_LIST_TYPE Type) :
     MTLD3D12Pageable<MTLD3D12CommandAllocator>(pDevice),
     type_(Type),
-    records_(diag::errors ? new GPURecording : nullptr),
+    records_(diag::errors ? std::make_unique<GPURecording>() : nullptr),
     clear_uav_(device_->GetMTLDevice(), *this),
     transcode_feedback_(*this),
     clear_rtv_(device_->GetLib(), *this) {}

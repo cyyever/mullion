@@ -18,9 +18,9 @@ namespace mullion {
 
 template <class T> class RcObject {
 public:
-  force_inline void incRef() { ++m_refCount; }
+  force_inline void incRef() noexcept { ++m_refCount; }
 
-  force_inline void decRef() {
+  force_inline void decRef() noexcept {
     if (!--m_refCount)
       delete static_cast<T *>(this);
   }

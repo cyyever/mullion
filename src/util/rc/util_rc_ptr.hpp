@@ -91,11 +91,11 @@ public:
     this->decRef();
   }
 
-  T &operator*() const { return *m_object; }
-  constexpr T *operator->() const { return m_object; }
-  constexpr T *ptr() const { return m_object; }
+  T &operator*() const noexcept { return *m_object; }
+  constexpr T *operator->() const noexcept { return m_object; }
+  constexpr T *ptr() const noexcept { return m_object; }
 
-  operator bool() const { return this->m_object != nullptr; }
+  constexpr operator bool() const noexcept { return this->m_object != nullptr; }
 
   bool operator==(const Rc &other) const noexcept = default;
   bool operator==(std::nullptr_t) const noexcept { return m_object == nullptr; }

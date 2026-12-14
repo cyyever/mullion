@@ -18,7 +18,7 @@ namespace mullion {
 // to the first draw of each, with no compile threads (d3d12_deferred_pipelines)
 class DeferredPipeline {
 public:
-  explicit DeferredPipeline(std::function<void()> make) : make_(std::move(make)) {}
+  explicit DeferredPipeline(std::function<void()> make) noexcept : make_(std::move(make)) {}
 
   enum class Use { Immediate, Recording };
 

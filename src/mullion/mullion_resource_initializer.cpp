@@ -37,13 +37,11 @@ ResourceInitializer::ResourceInitializer(WMT::Device device) :
   upload_queue_event_ = device.newSharedEvent();
 
   cpu_command_heap_size = kResourceInitializerCpuCommandHeapSize;
-  cpu_command_heap = malloc(cpu_command_heap_size);
+  cpu_command_heap = std::make_unique_for_overwrite<std::byte[]>(cpu_command_heap_size);
   reset();
 }
 
-ResourceInitializer::~ResourceInitializer() {
-  free(cpu_command_heap);
-}
+ResourceInitializer::~ResourceInitializer() = default;
 
 uint64_t
 ResourceInitializer::initWithZero(BufferAllocation &buffer, uint64_t offset, uint64_t length) {

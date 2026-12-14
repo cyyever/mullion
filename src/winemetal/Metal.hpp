@@ -20,12 +20,12 @@ public:
   constexpr Object(obj_handle_t h) noexcept : handle(h) {}
 
   void
-  retain() {
+  retain() noexcept {
     NSObject_retain(handle);
   }
 
   void
-  release() {
+  release() noexcept {
     NSObject_release(handle);
   }
 
@@ -38,11 +38,11 @@ public:
   constexpr bool
   operator==(const Object &) const noexcept = default;
 
-  operator bool() const {
+  constexpr operator bool() const noexcept {
     return handle != 0;
   }
 
-  operator obj_handle_t() const {
+  constexpr operator obj_handle_t() const noexcept {
     return handle;
   }
 };

@@ -68,27 +68,27 @@ public:
   std::tuple<void *, WMT::Buffer, uint64_t>
   AllocateArgumentBuffer(uint64_t seq, uint64_t coherent, size_t size) {
     auto [block, offset] = argbuf_.allocate(seq, coherent, size, 64);
-    return {ptr_add(block.mapped_address, offset), block.buffer, offset};
+    return {ptr_add(block.mapped_address.get(), offset), block.buffer, offset};
   }
 
   // an argument buffer the GPU reaches by address too: its mapping, buffer, offset and GPU address
   std::tuple<void *, WMT::Buffer, uint64_t, uint64_t>
   AllocateAddressedArgumentBuffer(uint64_t seq, uint64_t coherent, size_t size) {
     auto [block, offset] = argbuf_.allocate(seq, coherent, size, 64);
-    return {ptr_add(block.mapped_address, offset), block.buffer, offset, block.gpu_address + offset};
+    return {ptr_add(block.mapped_address.get(), offset), block.buffer, offset, block.gpu_address + offset};
   }
 
   void *
   AllocateCommandData(uint64_t seq, uint64_t coherent, size_t size, size_t alignment) {
     auto [block, offset] = cpu_command_.allocate(seq, coherent, size, alignment);
-    return ptr_add(block.ptr, offset);
+    return ptr_add(block.ptr.get(), offset);
   }
 
   std::pair<void *, size_t>
   AllocateRefTrackerStorage(uint64_t seq, uint64_t coherent) {
     constexpr size_t block_size = decltype(reftracker_storage_)::block_size;
     auto [block, _] = reftracker_storage_.allocate(seq, coherent, block_size, 1);
-    return {block.ptr, block_size};
+    return {block.ptr.get(), block_size};
   }
 
   void

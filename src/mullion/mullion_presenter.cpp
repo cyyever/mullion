@@ -254,7 +254,7 @@ Presenter::encodeCommands(
     WMTBufferInfo buffer_info{
         .length = align(frame.width * frame.height * 4ull, MULLION_PAGE_SIZE), .options = WMTResourceStorageModeShared
     };
-    frame.pixels.reset(wsi::aligned_malloc(buffer_info.length, MULLION_PAGE_SIZE));
+    frame.pixels = wsi::make_aligned(buffer_info.length, MULLION_PAGE_SIZE);
     buffer_info.memory.set(frame.pixels.get());
     frame.buffer = device_.newBuffer(buffer_info);
     wmtcmd_blit_copy_from_texture_to_buffer copy{.type = WMTBlitCommandCopyFromTextureToBuffer};

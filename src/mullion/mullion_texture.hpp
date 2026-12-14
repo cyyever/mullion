@@ -65,10 +65,9 @@ struct TextureViewKey {
     uint64_t impl_;
   };
 
-  TextureViewKey() {
-    impl_ = 0;
-  }
-  TextureViewKey(const TextureViewDescriptor &descriptor, unsigned index, unsigned total_mip_count) {
+  constexpr TextureViewKey() noexcept : impl_(0) {}
+  constexpr TextureViewKey(const TextureViewDescriptor &descriptor, unsigned index, unsigned total_mip_count) noexcept
+      : impl_(0) {
     mip_start = descriptor.firstMiplevel;
     array_start = descriptor.firstArraySlice;
     mip_end = descriptor.firstMiplevel + descriptor.miplevelCount;
@@ -76,10 +75,8 @@ struct TextureViewKey {
     mip_count = total_mip_count;
     this->index = index;
   }
-  TextureViewKey(uint64_t impl) {
-    impl_ = impl;
-  }
-  operator uint64_t() const {
+  constexpr TextureViewKey(uint64_t impl) noexcept : impl_(impl) {}
+  constexpr operator uint64_t() const noexcept {
     return impl_;
   }
 };

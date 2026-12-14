@@ -38,7 +38,7 @@ struct AccelerationStructureInputs : std::enable_shared_from_this<AccelerationSt
   AccelerationStructureInputs(
       MTLD3D12Device *device, D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE type,
       D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAGS flags
-  ) : device(device), type(type), flags(flags) {}
+  ) noexcept : device(device), type(type), flags(flags) {}
   bool
   top() const {
     return type == D3D12_RAYTRACING_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL;
@@ -73,7 +73,8 @@ SerializedInputsOffset(uint64_t pointers) {
 struct AccelerationStructureLayout {
   uint64_t described, data, size;
 
-  AccelerationStructureLayout(bool top, uint64_t count, uint64_t data_size, uint64_t described) : described(described) {
+  AccelerationStructureLayout(bool top, uint64_t count, uint64_t data_size, uint64_t described) noexcept
+      : described(described) {
     data = top ? described + count * sizeof(D3D12_RAYTRACING_INSTANCE_DESC)
                : align(described + count * sizeof(D3D12_RAYTRACING_GEOMETRY_DESC), kAccelerationStructureInputAlignment);
     size = data + (top ? 0 : data_size);

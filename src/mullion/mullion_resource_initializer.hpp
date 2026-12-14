@@ -145,7 +145,7 @@ private:
     if (aligned + size > kResourceInitializerCpuCommandHeapSize)
       return nullptr;
     cpu_command_heap_offset = aligned + size;
-    return reinterpret_cast<T *>(ptr_add(cpu_command_heap, aligned));
+    return reinterpret_cast<T *>(ptr_add(cpu_command_heap.get(), aligned));
   }
 
   template <typename T>
@@ -190,7 +190,7 @@ private:
   size_t zero_buffer_size_ = 0;
   mullion::mutex mutex_;
 
-  void *cpu_command_heap;
+  std::unique_ptr<std::byte[]> cpu_command_heap;
   size_t cpu_command_heap_size;
   size_t cpu_command_heap_offset;
 

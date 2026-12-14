@@ -17,7 +17,7 @@ wait_while(const std::atomic<T> &value, U old, std::memory_order order = std::me
 
 class CpuFence {
 public:
-  void wait(uint64_t value) {
+  void wait(uint64_t value) noexcept {
     auto current = value_.load(std::memory_order_acquire);
     while (current < value) {
       value_.wait(current);
@@ -25,7 +25,7 @@ public:
     }
   }
 
-  void signal(uint64_t value) {
+  void signal(uint64_t value) noexcept {
     auto current = value_.load(std::memory_order_relaxed);
     do {
       if (value <= current)
@@ -34,7 +34,7 @@ public:
     value_.notify_all();
   }
 
-  uint64_t signaledValue() {
+  uint64_t signaledValue() const noexcept {
     return value_.load(std::memory_order_acquire);
   }
 

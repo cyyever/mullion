@@ -969,7 +969,7 @@ public:
         }
         auto &chunk = cpu_buffer_chunks_[current_buffer_chunk_];
         chunk.underused_times = 0;
-        cpu_buffer_ = chunk.ptr;
+        cpu_buffer_ = chunk.ptr.get();
         cpu_buffer_offset_ = 0;
         continue;
       }
@@ -1126,12 +1126,12 @@ private:
   uint64_t so_scratch_budget_;
   WMT::Reference<WMT::Buffer> so_scratch_overflow_;
   uint64_t so_scratch_overflow_va_;
-  uint64_t *so_scratch_overflow_host_;
+  wsi::AlignedPtr<uint64_t> so_scratch_overflow_host_;
 
   WMT::Reference<WMT::SamplerState> dummy_sampler_;
   WMTSamplerInfo dummy_sampler_info_;
   WMT::Reference<WMT::Buffer> dummy_cbuffer_;
-  void *dummy_cbuffer_host_;
+  wsi::AlignedPtr<> dummy_cbuffer_host_;
   WMTBufferInfo dummy_cbuffer_info_;
 
   EncoderData encoder_head = {EncoderType::Null, nullptr, ~0ull};
@@ -1149,25 +1149,13 @@ private:
   uint64_t frame_id_ = 0;
 
   struct chunk {
-    void *ptr;
-    size_t underused_times;
+    std::unique_ptr<std::byte[]> ptr = std::make_unique_for_overwrite<std::byte[]>(kEncodingContextCPUHeapSize);
+    size_t underused_times = 0;
 
-    chunk() {
-      ptr = malloc(kEncodingContextCPUHeapSize);
-      if (!ptr)
-        abort();
-      underused_times = 0;
-    }
-    chunk(const chunk &copy) = delete;
-    chunk(chunk &&move) noexcept {
-      ptr = move.ptr;
-      underused_times = move.underused_times;
-      move.ptr = nullptr;
-    };
-    ~chunk() {
-      free(ptr);
-      ptr = nullptr;
-    }
+    chunk() = default;
+    chunk(const chunk &) = delete;
+    chunk(chunk &&) noexcept = default;
+    chunk &operator=(chunk &&) noexcept = default;
   };
   std::vector<chunk> cpu_buffer_chunks_;
   uint32_t current_buffer_chunk_ = 0;

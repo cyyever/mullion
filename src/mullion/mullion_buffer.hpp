@@ -53,17 +53,11 @@ struct BufferViewKey {
     uint64_t impl_;
   };
 
-  BufferViewKey() {
-    impl_ = 0;
-  }
-  BufferViewKey(uint64_t impl) {
-    impl_ = impl;
-  }
-  BufferViewKey(uint32_t index, std::nullopt_t ensure_correct_constructor) {
-    this->index = index;
-    valid_bits = ~0u;
-  }
-  operator uint64_t() const {
+  constexpr BufferViewKey() noexcept : impl_(0) {}
+  constexpr BufferViewKey(uint64_t impl) noexcept : impl_(impl) {}
+  constexpr BufferViewKey(uint32_t index, std::nullopt_t ensure_correct_constructor) noexcept
+      : index(index), valid_bits(~0u) {}
+  constexpr operator uint64_t() const noexcept {
     return impl_;
   }
 };
@@ -89,7 +83,7 @@ struct BufferView {
   // the windows after this one, of an allocation wider than kTextureBufferWidth texels
   std::vector<std::unique_ptr<BufferView>> windows;
 
-  BufferView(WMT::Reference<WMT::Texture> &&texture, uint64_t gpu_resource_id, uint64_t suballocation_texel) :
+  BufferView(WMT::Reference<WMT::Texture> &&texture, uint64_t gpu_resource_id, uint64_t suballocation_texel) noexcept :
       texture(std::move(texture)),
       gpu_resource_id(gpu_resource_id),
       suballocation_texel(suballocation_texel) {}
@@ -225,7 +219,7 @@ public:
 
   Rc<BufferAllocation> rename(Rc<BufferAllocation> &&newAllocation);
 
-  Buffer(uint64_t length, WMT::Device device) : length_(length), device_(device) {}
+  Buffer(uint64_t length, WMT::Device device) noexcept : length_(length), device_(device) {}
 
   WMT::Texture view(BufferViewKey key);
   WMT::Texture view(BufferViewKey key, BufferAllocation &allocation);

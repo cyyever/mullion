@@ -25,40 +25,40 @@ public:
 
   template <typename... Tx> constexpr Flags(T f, Tx... fx) noexcept { this->set(f, fx...); }
 
-  template <typename... Tx> constexpr void set(Tx... fx) { m_bits |= bits(fx...); }
+  template <typename... Tx> constexpr void set(Tx... fx) noexcept { m_bits |= bits(fx...); }
 
-  constexpr void set(Flags flags) { m_bits |= flags.m_bits; }
+  constexpr void set(Flags flags) noexcept { m_bits |= flags.m_bits; }
 
-  template <typename... Tx> constexpr void clr(Tx... fx) { m_bits &= ~bits(fx...); }
+  template <typename... Tx> constexpr void clr(Tx... fx) noexcept { m_bits &= ~bits(fx...); }
 
-  constexpr void clr(Flags flags) { m_bits &= ~flags.m_bits; }
+  constexpr void clr(Flags flags) noexcept { m_bits &= ~flags.m_bits; }
 
-  template <typename... Tx> constexpr bool any(Tx... fx) const { return (m_bits & bits(fx...)) != 0; }
+  template <typename... Tx> constexpr bool any(Tx... fx) const noexcept { return (m_bits & bits(fx...)) != 0; }
 
-  template <typename... Tx> constexpr bool all(Tx... fx) const {
+  template <typename... Tx> constexpr bool all(Tx... fx) const noexcept {
     const IntType mask = bits(fx...);
     return (m_bits & mask) == mask;
   }
 
-  constexpr bool test(T f) const { return this->any(f); }
+  constexpr bool test(T f) const noexcept { return this->any(f); }
 
-  constexpr void clrAll() { m_bits = 0; }
+  constexpr void clrAll() noexcept { m_bits = 0; }
 
-  constexpr IntType raw() const { return m_bits; }
+  constexpr IntType raw() const noexcept { return m_bits; }
 
-  constexpr Flags operator&(const Flags &other) const { return Flags(m_bits & other.m_bits); }
+  constexpr Flags operator&(const Flags &other) const noexcept { return Flags(m_bits & other.m_bits); }
 
-  constexpr Flags operator|(const Flags &other) const { return Flags(m_bits | other.m_bits); }
+  constexpr Flags operator|(const Flags &other) const noexcept { return Flags(m_bits | other.m_bits); }
 
-  constexpr Flags operator^(const Flags &other) const { return Flags(m_bits ^ other.m_bits); }
+  constexpr Flags operator^(const Flags &other) const noexcept { return Flags(m_bits ^ other.m_bits); }
 
-  constexpr bool operator==(const Flags &) const = default;
+  constexpr bool operator==(const Flags &) const noexcept = default;
 
 private:
   IntType m_bits = 0;
 
-  static constexpr IntType bit(T f) { return IntType(1) << std::to_underlying(f); }
+  static constexpr IntType bit(T f) noexcept { return IntType(1) << std::to_underlying(f); }
 
-  template <typename... Tx> static constexpr IntType bits(Tx... fx) { return (bit(fx) | ... | IntType(0)); }
+  template <typename... Tx> static constexpr IntType bits(Tx... fx) noexcept { return (bit(fx) | ... | IntType(0)); }
 };
 } // namespace mullion

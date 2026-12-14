@@ -616,6 +616,7 @@ class MTLD3D12SamplerDescriptorHeapImpl final : public MTLD3D12Pageable<MTLD3D12
   std::vector<Rc<Sampler>> samplers_;
 
   Rc<Buffer> buffer_;
+  std::vector<SamplerGPUStorage> cpu_argument_buffer_;
   SamplerGPUStorage *mapped_argument_buffer_ = nullptr;
   uint64_t argument_buffer_gpu_address_ = 0;
   // the descriptors' borders follow them in the same memory
@@ -663,10 +664,8 @@ public:
       // FIXME: is residency required for descriptor heap? Should be the case for Metal 4
       device_->RegisterResidencyAndVA(*buffer_->current());
     } else {
-      mapped_argument_buffer_ =
-          reinterpret_cast<SamplerGPUStorage *>(calloc(samplers_.size(), 2 * sizeof(SamplerGPUStorage)));
-      if (!mapped_argument_buffer_)
-        return FAIL(E_OUTOFMEMORY);
+      cpu_argument_buffer_.assign(samplers_.size() * 2, {});
+      mapped_argument_buffer_ = cpu_argument_buffer_.data();
     }
     borders_ = reinterpret_cast<SM50_SAMPLER_BORDER *>(mapped_argument_buffer_ + samplers_.size());
 
@@ -704,8 +703,6 @@ public:
         if (!buffer->current()->flags().test(BufferAllocationFlag::AllocatedOnHeap))
           device->UnregisterResidency(buffer->current()->buffer());
       });
-    } else {
-      free(mapped_argument_buffer_);
     }
   }
 

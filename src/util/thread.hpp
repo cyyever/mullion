@@ -179,13 +179,13 @@ public:
   mutex(const mutex &) = delete;
   mutex &operator=(const mutex &) = delete;
 
-  void lock() { AcquireSRWLockExclusive(&m_lock); }
+  void lock() noexcept { AcquireSRWLockExclusive(&m_lock); }
 
-  void unlock() { ReleaseSRWLockExclusive(&m_lock); }
+  void unlock() noexcept { ReleaseSRWLockExclusive(&m_lock); }
 
-  bool try_lock() { return TryAcquireSRWLockExclusive(&m_lock); }
+  bool try_lock() noexcept { return TryAcquireSRWLockExclusive(&m_lock); }
 
-  native_handle_type native_handle() { return &m_lock; }
+  native_handle_type native_handle() noexcept { return &m_lock; }
 
 private:
   SRWLOCK m_lock = SRWLOCK_INIT;
@@ -204,15 +204,15 @@ public:
   shared_mutex(const shared_mutex &) = delete;
   shared_mutex &operator=(const shared_mutex &) = delete;
 
-  void lock() { AcquireSRWLockExclusive(&m_lock); }
+  void lock() noexcept { AcquireSRWLockExclusive(&m_lock); }
 
-  void lock_shared() { AcquireSRWLockShared(&m_lock); }
+  void lock_shared() noexcept { AcquireSRWLockShared(&m_lock); }
 
-  void unlock() { ReleaseSRWLockExclusive(&m_lock); }
+  void unlock() noexcept { ReleaseSRWLockExclusive(&m_lock); }
 
-  void unlock_shared() { ReleaseSRWLockShared(&m_lock); }
+  void unlock_shared() noexcept { ReleaseSRWLockShared(&m_lock); }
 
-  bool try_lock() { return TryAcquireSRWLockExclusive(&m_lock); }
+  bool try_lock() noexcept { return TryAcquireSRWLockExclusive(&m_lock); }
 
 private:
   SRWLOCK m_lock = SRWLOCK_INIT;
@@ -235,9 +235,9 @@ public:
 
   condition_variable &operator=(const condition_variable &) = delete;
 
-  void notify_one() { WakeConditionVariable(&m_cond); }
+  void notify_one() noexcept { WakeConditionVariable(&m_cond); }
 
-  void notify_all() { WakeAllConditionVariable(&m_cond); }
+  void notify_all() noexcept { WakeAllConditionVariable(&m_cond); }
 
   void wait(std::unique_lock<mullion::mutex> &lock) {
     auto srw = lock.mutex()->native_handle();

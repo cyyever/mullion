@@ -149,7 +149,7 @@ private:
   WMT::Reference<WMT::Texture> window_target_;
   struct WindowFrame {
     // placed here: a 32-bit process reads no memory Metal allocates
-    std::unique_ptr<void, void (*)(void *)> pixels{nullptr, wsi::aligned_free};
+    wsi::AlignedPtr<> pixels;
     WMT::Reference<WMT::Buffer> buffer;
     uint32_t width, height;
     uint64_t number;

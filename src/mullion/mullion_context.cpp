@@ -64,11 +64,11 @@ ArgumentEncodingContext::ArgumentEncodingContext(CommandQueue &queue, WMT::Devic
   dummy_sampler_info_.lod_average = false;
   dummy_sampler_info_.reduction_mode = WMTSamplerReductionModeWeightedAverage;
   dummy_sampler_ = device.newSamplerState(dummy_sampler_info_);
-  dummy_cbuffer_host_ = wsi::aligned_malloc(65536, MULLION_PAGE_SIZE);
+  dummy_cbuffer_host_ = wsi::make_aligned(65536, MULLION_PAGE_SIZE);
   if (!dummy_cbuffer_host_)
     abort();
   dummy_cbuffer_info_.length = 65536;
-  dummy_cbuffer_info_.memory.set(dummy_cbuffer_host_);
+  dummy_cbuffer_info_.memory.set(dummy_cbuffer_host_.get());
   dummy_cbuffer_info_.options = WMTResourceOptionCPUCacheModeWriteCombined | WMTResourceStorageModeShared |
                                 WMTResourceHazardTrackingModeUntracked;
   dummy_cbuffer_ = device.newBuffer(dummy_cbuffer_info_);
@@ -77,13 +77,13 @@ ArgumentEncodingContext::ArgumentEncodingContext(CommandQueue &queue, WMT::Devic
   so_statistics_->rename(so_statistics_->allocate({}));
   // the scratch area is made at the first indirect draw with stream output, this size until a draw needs more
   so_scratch_budget_ = kStagingBlockSize;
-  so_scratch_overflow_host_ = (uint64_t *)wsi::aligned_malloc(MULLION_PAGE_SIZE, MULLION_PAGE_SIZE);
+  so_scratch_overflow_host_ = wsi::make_aligned<uint64_t>(MULLION_PAGE_SIZE, MULLION_PAGE_SIZE);
   if (!so_scratch_overflow_host_)
     abort();
   *so_scratch_overflow_host_ = 0;
   WMTBufferInfo overflow_info{};
   overflow_info.length = MULLION_PAGE_SIZE;
-  overflow_info.memory.set(so_scratch_overflow_host_);
+  overflow_info.memory.set(so_scratch_overflow_host_.get());
   overflow_info.options = WMTResourceStorageModeShared | WMTResourceHazardTrackingModeUntracked;
   so_scratch_overflow_ = device.newBuffer(overflow_info);
   so_scratch_overflow_va_ = overflow_info.gpu_address;
@@ -94,10 +94,7 @@ ArgumentEncodingContext::ArgumentEncodingContext(CommandQueue &queue, WMT::Devic
   }
 };
 
-ArgumentEncodingContext::~ArgumentEncodingContext() {
-  wsi::aligned_free(dummy_cbuffer_host_);
-  wsi::aligned_free(so_scratch_overflow_host_);
-};
+ArgumentEncodingContext::~ArgumentEncodingContext() = default;
 
 template void ArgumentEncodingContext::encodeVertexBuffers<PipelineKind::Ordinary>(uint32_t slot_mask, uint64_t argument_buffer_offset);
 template void ArgumentEncodingContext::encodeVertexBuffers<PipelineKind::Tessellation>(uint32_t slot_mask, uint64_t argument_buffer_offset);
@@ -1121,7 +1118,7 @@ ArgumentEncodingContext::resolveRenderPassBarrier() {
 void
 ArgumentEncodingContext::$$setEncodingContext(uint64_t seq_id, uint64_t frame_id) {
   current_buffer_chunk_ = 0;
-  cpu_buffer_ = cpu_buffer_chunks_[current_buffer_chunk_].ptr;
+  cpu_buffer_ = cpu_buffer_chunks_[current_buffer_chunk_].ptr.get();
   cpu_buffer_offset_ = 0;
   seq_id_ = seq_id;
   frame_id_ = frame_id;

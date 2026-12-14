@@ -94,7 +94,7 @@ public:
     return *this;
   }
 
-  Com &operator=(std::nullptr_t) {
+  Com &operator=(std::nullptr_t) noexcept {
     this->decRef();
     m_ptr = nullptr;
     return *this;
@@ -102,7 +102,7 @@ public:
 
   ~Com() { this->decRef(); }
 
-  T *operator->() const {
+  T *operator->() const noexcept {
 #ifdef MULLION_DEBUG
     if (!m_ptr) {
       __builtin_trap();
@@ -112,31 +112,31 @@ public:
     return m_ptr;
   }
 
-  T **operator&() { return &m_ptr; }
-  T *const *operator&() const { return &m_ptr; }
+  T **operator&() noexcept { return &m_ptr; }
+  T *const *operator&() const noexcept { return &m_ptr; }
 
   /*
    * mullion: move to pointer semantic
    * the ownersihp is completely taken away
    */
-  operator T *() && {
+  operator T *() && noexcept {
     auto ret = this->m_ptr;
     this->m_ptr = nullptr;
     return ret;
   }
 
-  [[nodiscard]] T *takeOwnership() {
+  [[nodiscard]] T *takeOwnership() noexcept {
     auto ret = this->m_ptr;
     this->m_ptr = nullptr;
     return ret;
   };
 
-  operator bool() const { return this->m_ptr != nullptr; }
+  operator bool() const noexcept { return this->m_ptr != nullptr; }
 
-  template <bool Public_> bool operator==(const Com<T, Public_> &other) const {
+  template <bool Public_> bool operator==(const Com<T, Public_> &other) const noexcept {
     return m_ptr == other.m_ptr;
   }
-  template <bool Public_> bool operator!=(const Com<T, Public_> &other) const {
+  template <bool Public_> bool operator!=(const Com<T, Public_> &other) const noexcept {
     return m_ptr != other.m_ptr;
   }
 
@@ -145,7 +145,7 @@ public:
 
   T *ref() const { return mullion::ref(m_ptr); }
 
-  T *ptr() const { return m_ptr; }
+  T *ptr() const noexcept { return m_ptr; }
 
   Com<T, false> prvRef() const { return m_ptr; }
 

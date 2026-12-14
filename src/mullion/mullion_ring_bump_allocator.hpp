@@ -5,6 +5,8 @@
 #include "thread.hpp"
 #include "util_math.hpp"
 #include <queue>
+#include <cstddef>
+#include <memory>
 #include <mutex>
 
 namespace mullion {
@@ -89,37 +91,22 @@ public:
   public:
     WMT::Reference<WMT::Buffer> buffer;
     uint64_t gpu_address = 0;
-    void *mapped_address = nullptr;
-
-    ~Block() {
-      if (mapped_address) {
-        free(mapped_address);
-        mapped_address = nullptr;
-      }
-    };
+    std::unique_ptr<std::byte[]> mapped_address;
 
     Block() noexcept = default;
-
     Block(const Block &) = delete;
-    Block(Block &&move) noexcept {
-      buffer = std::move(move.buffer);
-      gpu_address = move.gpu_address;
-      mapped_address = move.mapped_address;
-      move.mapped_address = nullptr;
-    };
+    Block(Block &&) noexcept = default;
+    Block &operator=(Block &&) noexcept = default;
   };
 
   Block
   allocate(size_t block_size) {
     Block block{};
-    if (placed_buffer_) {
-      block.mapped_address = malloc(block_size);
-      if (!block.mapped_address)
-        abort();
-    }
+    if (placed_buffer_)
+      block.mapped_address = std::make_unique_for_overwrite<std::byte[]>(block_size);
     WMTBufferInfo info{};
     info.options = buffer_info_;
-    info.memory.set(block.mapped_address);
+    info.memory.set(block.mapped_address.get());
     info.length = block_size;
     block.buffer = device_.newBuffer(info);
     block.gpu_address = info.gpu_address;
@@ -136,30 +123,18 @@ class HostBufferBlockAllocator {
 public:
   class Block {
   public:
-    void *ptr = nullptr;
+    std::unique_ptr<std::byte[]> ptr;
 
     Block() noexcept = default;
-
     Block(const Block &) = delete;
-    Block(Block &&move) noexcept {
-      ptr = move.ptr;
-      move.ptr = nullptr;
-    };
-
-    ~Block() {
-      if (ptr) {
-        free(ptr);
-        ptr = nullptr;
-      }
-    };
+    Block(Block &&) noexcept = default;
+    Block &operator=(Block &&) noexcept = default;
   };
 
   Block
   allocate(size_t block_size) {
     Block block{};
-    block.ptr = malloc(block_size);
-    if (!block.ptr)
-      abort();
+    block.ptr = std::make_unique_for_overwrite<std::byte[]>(block_size);
     return block;
   };
 };

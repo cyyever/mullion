@@ -54,17 +54,17 @@ public:
   }
 
   constexpr void
-  set(EncoderId id) {
+  set(EncoderId id) noexcept {
     storage_[PARITY(id)] |= (1ull << LANE(id));
   }
 
   constexpr void
-  unset(EncoderId id) {
+  unset(EncoderId id) noexcept {
     storage_[PARITY(id)] &= (kAllLaneMask & ~(1ull << LANE(id)));
   }
 
   constexpr void
-  fillGenerationBefore(int parity, int lane) {
+  fillGenerationBefore(int parity, int lane) noexcept {
     const uint64_t idx = uint64_t(parity + kParity + (kParity - 1)) * kLane + uint64_t(lane);
     for (uint64_t offset = 0; offset < kLane; ++offset) {
       set(idx - offset);
@@ -72,12 +72,12 @@ public:
   }
 
   constexpr bool
-  test(EncoderId id) const {
+  test(EncoderId id) const noexcept {
     return storage_[PARITY(id)] & (1ull << LANE(id));
   }
 
   constexpr bool
-  testAndSet(EncoderId id) {
+  testAndSet(EncoderId id) noexcept {
     auto P = PARITY(id);
     auto LM = 1ull << LANE(id);
     if (storage_[P] & LM)
@@ -87,7 +87,7 @@ public:
   }
 
   constexpr bool
-  intersectedWith(const FenceSet &set) const {
+  intersectedWith(const FenceSet &set) const noexcept {
     for (int i = 0; i < kParity; i++) {
       if (storage_[i] & set.storage_[i])
         return true;
@@ -96,7 +96,7 @@ public:
   }
 
   constexpr bool
-  contains(const FenceSet &set) const {
+  contains(const FenceSet &set) const noexcept {
     for (int i = 0; i < kParity; i++) {
       if ((storage_[i] & set.storage_[i]) != set.storage_[i])
         return false;
@@ -105,7 +105,7 @@ public:
   }
 
   FenceSet &
-  merge(const FenceSet &set) {
+  merge(const FenceSet &set) noexcept {
     for (int i = 0; i < kParity; i++) {
       storage_[i] |= set.storage_[i];
     }
@@ -113,7 +113,7 @@ public:
   }
 
   FenceSet
-  unionOf(const FenceSet &set) const {
+  unionOf(const FenceSet &set) const noexcept {
     FenceSet ret{};
     for (int i = 0; i < kParity; i++) {
       ret.storage_[i] = storage_[i] | set.storage_[i];
@@ -122,7 +122,7 @@ public:
   }
 
   FenceSet &
-  subtract(const FenceSet &set) {
+  subtract(const FenceSet &set) noexcept {
     for (int i = 0; i < kParity; i++) {
       storage_[i] &= (kAllLaneMask & ~set.storage_[i]);
     }
@@ -130,7 +130,7 @@ public:
   }
 
   FenceSet &
-  mergeWithLaneMaskOff(const FenceSet &set, const LaneStorage &mask) {
+  mergeWithLaneMaskOff(const FenceSet &set, const LaneStorage &mask) noexcept {
     for (int i = 0; i < kParity; i++) {
       storage_[i] |= (set.storage_[i] & (kAllLaneMask & ~mask));
     }
@@ -138,7 +138,7 @@ public:
   }
 
   LaneStorage
-  laneMask() const {
+  laneMask() const noexcept {
     LaneStorage ret = 0;
     for (int i = 0; i < kParity; i++) {
       ret |= storage_[i];
@@ -147,7 +147,7 @@ public:
   }
 
   bool
-  empty() const {
+  empty() const noexcept {
     return laneMask() == 0;
   }
 

@@ -317,7 +317,7 @@ private:
 
 class TimestampQueryState {
 public:
-  TimestampQueryState(WMT::Device device) : device_(device) {}
+  TimestampQueryState(WMT::Device device) noexcept : device_(device) {}
 
   uint64_t
   addQuery(TimestampQuery *query) {

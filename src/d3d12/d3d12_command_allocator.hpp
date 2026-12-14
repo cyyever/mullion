@@ -168,7 +168,7 @@ class MTLD3D12CommandAllocatorImpl : public MTLD3D12Pageable<MTLD3D12CommandAllo
   friend struct SimpleCommandContext<MTLD3D12CommandAllocatorImpl>;
 
   D3D12_COMMAND_LIST_TYPE type_;
-  GPURecording *records_ = nullptr;
+  std::unique_ptr<GPURecording> records_;
 
   // where in an arena the lists record next, in the runs the allocator holds of it: the first `taken` are those the
   // lists recorded into since the last Reset, the last of them the one they record in, and the rest are kept from
