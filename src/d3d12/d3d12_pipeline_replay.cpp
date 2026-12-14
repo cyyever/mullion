@@ -226,16 +226,11 @@ Serialize(
   return std::move(w.bytes);
 }
 
-// a recorded pipeline, made again: false when the record is not whole or not of a supported format.
-// Legacy format 1 records (inline shader blobs) are read seamlessly and migrated in place to format 2.
+// a recorded pipeline, made again: false when the record is not whole or not of this build's format
 bool
-Make(
-    MTLD3D12Device *device, WMT::CacheReader &reader, ReplayCache &replay_cache, const Sha1Digest &key,
-    const std::string &bytes
-) {
+Make(MTLD3D12Device *device, WMT::CacheReader &reader, ReplayCache &replay_cache, const std::string &bytes) {
   Reader r{.at = bytes.data(), .end = bytes.data() + bytes.size()};
-  const auto format = r.get<uint32_t>();
-  if ((format != 1 && format != kFormat) || !r.ok)
+  if (r.get<uint32_t>() != kFormat || !r.ok)
     return false;
   bool compute = r.get<uint8_t>();
   size_t signature_size = 0;
@@ -248,12 +243,6 @@ Make(
   PipelineStateStream stream{};
   std::vector<std::shared_ptr<const std::string>> kept_shaders;
   auto code = [&](D3D12_SHADER_BYTECODE &into) {
-    if (format == 1) {
-      size_t size = 0;
-      into.pShaderBytecode = r.blob(&size);
-      into.BytecodeLength = size;
-      return;
-    }
     if (!r.get<uint8_t>()) {
       into = {};
       return;
@@ -269,15 +258,6 @@ Make(
     into.pShaderBytecode = shader_bytes->data();
     into.BytecodeLength = shader_bytes->size();
     kept_shaders.push_back(std::move(shader_bytes));
-  };
-  auto migrate_if_legacy = [&] {
-    if (format != 1 || !device->recorder || !device->recorder->writer)
-      return;
-    auto writer = device->recorder->writer;
-    auto upgraded = Serialize(stream, static_cast<MTLD3D12RootSignature *>(signature.ptr()), *device->recorder, writer);
-    auto digest = Sha1HashState::compute(upgraded.data(), upgraded.size());
-    upgraded.append(reinterpret_cast<const char *>(digest.data), sizeof(digest));
-    writer.set(RecordKey(key), WMT::MakeDispatchData(upgraded.data(), upgraded.size()));
   };
   if (compute) {
     stream.desc_cs = r.get<D3D12_COMPUTE_PIPELINE_STATE_DESC>();
@@ -316,7 +296,6 @@ Make(
     g.pRootSignature = signature.ptr();
     if (!r.ok || r.at != r.end)
       return false;
-    migrate_if_legacy();
     Com<ID3D12PipelineState> made;
     if (FAILED(stream.Create(device, __uuidof(ID3D12PipelineState), (void **)&made)) || !made)
       return false;
@@ -325,7 +304,6 @@ Make(
   }
   if (!r.ok || r.at != r.end)
     return false;
-  migrate_if_legacy();
   Com<ID3D12PipelineState> made;
   if (FAILED(stream.Create(device, __uuidof(ID3D12PipelineState), (void **)&made)) || !made)
     return false;
@@ -437,7 +415,7 @@ Prebuild(MTLD3D12Device *device) {
             size_t body = bytes.size() - sizeof(Sha1Digest);
             if (!memcmp(Sha1HashState::compute(bytes.data(), body).data, bytes.data() + body, sizeof(Sha1Digest))) {
               bytes.resize(body);
-              ok = Make(held.ptr(), reader, *replay_cache, key, bytes);
+              ok = Make(held.ptr(), reader, *replay_cache, bytes);
             }
           }
         }
