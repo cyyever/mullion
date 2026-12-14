@@ -44,7 +44,7 @@ private:
                const tag_shader_resource_view<>::DESC1 *pDesc,
                DynamicTexture *pResource, MTLD3D11Device *pDevice)
         : SRVBase(pDesc, pResource, pDevice) {
-      this->ViewTexture(pResource->viewTexture(pDesc->Format), descriptor);
+      this->ViewTexture(*pResource->viewTexture(pDesc->Format), descriptor);
     }
 
   };
@@ -128,7 +128,7 @@ HRESULT CreateDynamicTexture(MTLD3D11Device *pDevice,
     Subresource subresource;
     subresource.buffer = new Buffer(buf_len, pDevice->GetMTLDevice());
     subresource.buffer->rename(subresource.buffer->allocate(buffer_flags));
-    subresource.dynamic = new DynamicBuffer(subresource.buffer.ptr(), buffer_flags);
+    subresource.dynamic = new DynamicBuffer(*subresource.buffer, buffer_flags);
     subresource.bytes_per_row = bpr;
     subresource.bytes_per_depth = bpi;
 

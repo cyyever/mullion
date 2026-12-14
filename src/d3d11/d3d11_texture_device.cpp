@@ -177,7 +177,7 @@ private:
                const tag_shader_resource_view<>::DESC1 *pDesc,
                DeviceTexture *pResource, MTLD3D11Device *pDevice)
         : SRVBase(pDesc, pResource, pDevice) {
-      this->ViewTexture(pResource->viewTexture(pDesc->Format), descriptor);
+      this->ViewTexture(*pResource->viewTexture(pDesc->Format), descriptor);
     }
 
   };
@@ -190,7 +190,7 @@ private:
                const tag_unordered_access_view<>::DESC1 *pDesc,
                DeviceTexture *pResource, MTLD3D11Device *pDevice)
         : UAVBase(pDesc, pResource, pDevice) {
-      this->ViewTexture(pResource->viewTexture(pDesc->Format), descriptor);
+      this->ViewTexture(*pResource->viewTexture(pDesc->Format), descriptor);
       if constexpr (std::is_same_v<typename tag_texture::DESC1, D3D11_TEXTURE3D_DESC1>)
         this->w_range_ =
             (uint64_t(pDesc->Texture3D.FirstWSlice) << std::numeric_limits<decltype(pDesc->Texture3D.WSize)>::digits) |
@@ -207,7 +207,7 @@ private:
         DeviceTexture *pResource, MTLD3D11Device *pDevice, const MTL_RENDER_PASS_ATTACHMENT_DESC &mtl_rtv_desc
     ) :
         RTVBase(pDesc, pResource, pDevice) {
-      this->ViewTexture(pResource->viewTexture(pDesc->Format), descriptor);
+      this->ViewTexture(*pResource->viewTexture(pDesc->Format), descriptor);
       this->format_ = view_format;
       this->pass_desc_ = mtl_rtv_desc;
     }
@@ -223,7 +223,7 @@ private:
     ) :
         DSVBase(pDesc, pResource, pDevice) {
       this->readonly_flags_ = this->desc.Flags & 0b11;
-      this->ViewTexture(pResource->texture_.ptr(), descriptor, this->readonly_flags_);
+      this->ViewTexture(*pResource->texture_, descriptor, this->readonly_flags_);
       this->format_ = view_format;
       this->pass_desc_ = attachment_desc;
       this->renamable_ = pResource->renamable_.ptr();
@@ -324,7 +324,7 @@ public:
       // a swizzled view is read only: an attachment stores the channels as they are (RenderTargetChannels)
       auto format = descriptor.format;
       descriptor.format = WMTPixelFormat(ORIGINAL_FORMAT(format));
-      if (!this->m_parent->PrepareFormatView(texture, descriptor.format))
+      if (!this->m_parent->PrepareFormatView(*texture, descriptor.format))
         return E_OUTOFMEMORY;
       *ppView = ref(new TextureRTV(descriptor, format, &desc, this, this->m_parent, attachment));
       return S_OK;
@@ -343,7 +343,7 @@ public:
   HRESULT STDMETHODCALLTYPE
   CreateShaderResourceView(const D3D11_SHADER_RESOURCE_VIEW_DESC1 *pDesc, ID3D11ShaderResourceView1 **ppView) override {
     return CreateTextureView(pDesc, ppView, [&](Texture *texture, auto &desc, auto &descriptor, auto &) {
-      if (!this->m_parent->PrepareFormatView(texture, descriptor.format))
+      if (!this->m_parent->PrepareFormatView(*texture, descriptor.format))
         return E_OUTOFMEMORY;
       *ppView = ref(new TextureSRV(descriptor, &desc, this, this->m_parent));
       return S_OK;
@@ -355,7 +355,7 @@ public:
       const D3D11_UNORDERED_ACCESS_VIEW_DESC1 *pDesc, ID3D11UnorderedAccessView1 **ppView
   ) override {
     return CreateTextureView(pDesc, ppView, [&](Texture *texture, auto &desc, auto &descriptor, auto &) {
-      if (!this->m_parent->PrepareFormatView(texture, descriptor.format))
+      if (!this->m_parent->PrepareFormatView(*texture, descriptor.format))
         return E_OUTOFMEMORY;
       *ppView = ref(new TextureUAV(descriptor, &desc, this, this->m_parent));
       return S_OK;

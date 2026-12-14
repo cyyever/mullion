@@ -124,7 +124,7 @@ public:
   // a view of `texture` in `format` that casts it without Metal's format view (Texture::deferFormatView) makes the
   // allocation with it the immediate context moves the texture to at its next operation, before the view's first use
   // (TakeFormatViewMoves). false where the allocation cannot be made
-  bool PrepareFormatView(Texture *texture, WMTPixelFormat format);
+  bool PrepareFormatView(Texture &texture, WMTPixelFormat format);
   bool FormatViewMovesPending() const { return format_view_pending_.load(std::memory_order_acquire); }
   std::vector<std::pair<Rc<Texture>, Rc<TextureAllocation>>> TakeFormatViewMoves();
 

@@ -277,7 +277,7 @@ private:
   uint64_t temp_offset_ = 0, temp_used_ = 0;
 
 public:
-  void RefreshSignedBC(Texture *texture, UINT level, UINT slice);
+  void RefreshSignedBC(Texture &texture, UINT level, UINT slice);
 
   bool
   NormalizeBC7(WMT::Buffer src, uint64_t src_offset, WMT::Buffer dst, uint64_t dst_offset,
@@ -293,7 +293,7 @@ public:
   template <typename T>
   void
   ClearSparseTexelBuffer(
-      const std::array<T, 4> &color, Buffer *buffer, BufferViewKey view, const BufferSlice &slice,
+      const std::array<T, 4> &color, Buffer &buffer, BufferViewKey view, const BufferSlice &slice,
       UINT RectCount, const D3D12_RECT *pRects
   ) {
     auto texel = Rc(new Buffer(sizeof(color), device_->GetMTLDevice()));
@@ -305,16 +305,16 @@ public:
       exhausted_ = true;
       return;
     }
-    auto format = buffer->pixelFormat(view);
-    auto texel_view = texel->createView({format, true});
+    auto format = buffer.pixelFormat(view);
+    auto texel_view = texel->createView({.format = format, .write = true});
     clear_uav_.begin(color, *texel, texel_view);
     clear_uav_.clear(0, 0, 1, 1);
     clear_uav_.end();
     sparse_clear_texels_.push_back(texel);
 
     ctx.startComputePass();
-    ctx.setComputePSO(sparse_clear_pso_, {sparse_clear_pso_.threadExecutionWidth(), 1, 1});
-    ctx.setComputeBuffer(0, Rc<Buffer>(buffer), 0, buffer->length(), ResourceAccess::Write);
+    ctx.setComputePSO(sparse_clear_pso_, {.width = sparse_clear_pso_.threadExecutionWidth(), .height = 1, .depth = 1});
+    ctx.setComputeBuffer(0, Rc<Buffer>(&buffer), 0, buffer.length(), ResourceAccess::Write);
     ctx.setComputeBuffer(2, texel, 0, MTLGetTexelSize(format), ResourceAccess::Read);
     for (UINT i = 0; i < (RectCount ? RectCount : 1); i++) {
       uint64_t left = 0, right = slice.elementCount;

@@ -31,7 +31,7 @@ public:
     return name_->mappedMemory(name_suballocation_);
   }
 
-  DynamicBuffer(Buffer *buffer, Flags<BufferAllocationFlag> flags);
+  DynamicBuffer(Buffer &buffer, Flags<BufferAllocationFlag> flags);
 
   struct QueueEntry {
     Rc<BufferAllocation> allocation;
@@ -72,7 +72,7 @@ public:
     return name_->mappedMemory;
   }
 
-  DynamicLinearTexture(Texture *buffer, Flags<TextureAllocationFlag> flags);
+  DynamicLinearTexture(Texture &texture, Flags<TextureAllocationFlag> flags);
 
   struct QueueEntry {
     Rc<TextureAllocation> allocation;

@@ -3159,7 +3159,7 @@ public:
             dst_format, dst_level, dst_slice, {.x=DstX, .y=DstY, .z=DstZ}, dst_extent
         );
       }
-      allocator_->RefreshSignedBC(dst, dst_level, dst_slice);
+      allocator_->RefreshSignedBC(*dst, dst_level, dst_slice);
     } else if (pDst->Type == D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT) {
       auto &dst = static_cast<MTLD3D12Resource *>(pDst->pResource)->buffer;
       if (!dst)
@@ -3393,7 +3393,7 @@ public:
       }
     }
     for (auto [level, slice] : decoded_mips)
-      allocator_->RefreshSignedBC(res->texture.ptr(), level, slice);
+      allocator_->RefreshSignedBC(*res->texture, level, slice);
   };
 
   void STDMETHODCALLTYPE ResolveSubresource(
@@ -3730,7 +3730,7 @@ public:
                                   D3D12_RESOURCE_STATE_DEPTH_WRITE | D3D12_RESOURCE_STATE_STREAM_OUT |
                                   D3D12_RESOURCE_STATE_COPY_DEST | D3D12_RESOURCE_STATE_RESOLVE_DEST |
                                   D3D12_RESOURCE_STATE_RAYTRACING_ACCELERATION_STRUCTURE;
-    enum class Scope { None, Pixels, All, Aliasing };
+    enum class Scope : uint8_t { None, Pixels, All, Aliasing };
     auto scope = Scope::None;
     for (auto &barrier : std::span(barriers, Count)) {
       if (barrier.Type != D3D12_RESOURCE_BARRIER_TYPE_TRANSITION) {
@@ -4530,7 +4530,7 @@ public:
     }
     if (Descriptor.type == ShaderVisibleDescriptorType::UAVTexelBuffer &&
         Descriptor.UAVTexelBuffer.buffer->current()->sparse_tile_bytes) {
-      allocator_->ClearSparseTexelBuffer(color, Descriptor.UAVTexelBuffer.buffer, Descriptor.UAVTexelBuffer.view,
+      allocator_->ClearSparseTexelBuffer(color, *Descriptor.UAVTexelBuffer.buffer, Descriptor.UAVTexelBuffer.view,
           Descriptor.UAVTexelBuffer.slice, RectCount, pRects);
       return;
     }
@@ -4571,7 +4571,7 @@ public:
     auto color = std::array<float, 4>({Values[0], Values[1], Values[2], Values[3]});
     if (Descriptor.type == ShaderVisibleDescriptorType::UAVTexelBuffer &&
         Descriptor.UAVTexelBuffer.buffer->current()->sparse_tile_bytes) {
-      allocator_->ClearSparseTexelBuffer(color, Descriptor.UAVTexelBuffer.buffer, Descriptor.UAVTexelBuffer.view,
+      allocator_->ClearSparseTexelBuffer(color, *Descriptor.UAVTexelBuffer.buffer, Descriptor.UAVTexelBuffer.view,
           Descriptor.UAVTexelBuffer.slice, RectCount, pRects);
       return;
     }

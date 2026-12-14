@@ -82,7 +82,7 @@ FindElement(const CSignatureParser &parser, Matcher matcher) {
   for (unsigned i = 0; i < parser.GetNumParameters(); i++)
     if (auto sig = Signature(parameters[i]); matcher(sig))
       return sig;
-  return Signature();
+  return {};
 }
 
 void handle_signature_vs(
@@ -117,7 +117,7 @@ void handle_signature_vs(
     switch (sgv) {
     case D3D10_SB_NAME_VERTEX_ID: {
       signature_handlers.emplace_back([=](SignatureContext &ctx) {
-        ctx.prologue.push_back([=](struct context ctx) {
+        ctx.prologue.emplace_back([=](struct context ctx) {
           store_at_vec4_array_masked(
             ctx, ctx.resource.input.type_int4, ctx.resource.input.ptr_int4, ctx.builder.getInt32(reg),
             ctx.resource.vertex_id, mask
@@ -128,7 +128,7 @@ void handle_signature_vs(
     }
     case D3D10_SB_NAME_INSTANCE_ID: {
       signature_handlers.emplace_back([=](SignatureContext &ctx) {
-        ctx.prologue.push_back([=](struct context ctx) {
+        ctx.prologue.emplace_back([=](struct context ctx) {
           store_at_vec4_array_masked(
             ctx, ctx.resource.input.type_int4, ctx.resource.input.ptr_int4, ctx.builder.getInt32(reg),
             ctx.resource.instance_id, mask
@@ -284,7 +284,7 @@ void handle_signature_vs(
 };
 
 void define_barycentrics(
-  SM50ShaderInternal *sm50_shader, uint32_t element, D3D10_SB_INTERPOLATION_MODE mode, bool evaluated
+  SM50ShaderInternal &shader, uint32_t element, D3D10_SB_INTERPOLATION_MODE mode, bool evaluated
 ) {
   auto interpolation = to_air_interpolation(mode);
   bool perspective = interpolation == Interpolation::center_perspective ||
@@ -293,9 +293,9 @@ void define_barycentrics(
   bool sample = interpolation == Interpolation::sample_perspective || interpolation == Interpolation::sample_no_perspective;
   bool centroid =
       interpolation == Interpolation::centroid_perspective || interpolation == Interpolation::centroid_no_perspective;
-  sm50_shader->shader_info.use_barycentrics = true;
-  sm50_shader->ps_fine_shading |= sample || evaluated;
-  sm50_shader->signature_handlers.emplace_back([=](SignatureContext &ctx) {
+  shader.shader_info.use_barycentrics = true;
+  shader.ps_fine_shading |= sample || evaluated;
+  shader.signature_handlers.emplace_back([=](SignatureContext &ctx) {
     bool rows = ctx.barycentric_rows, stepped = sample || centroid || evaluated;
     std::array<uint32_t, 3> coords{rows ? ~0u : ctx.func_signature.DefineInput(InputBarycentricCoord{.perspective = perspective})};
     for (uint32_t k = 0; rows && k < 3; k++)
@@ -308,7 +308,7 @@ void define_barycentrics(
     auto position = stepped && perspective && !rows ? ctx.func_signature.DefineInput(InputPosition{Interpolation::center_no_perspective}) : ~0u;
     auto sample_index = sample ? ctx.func_signature.DefineInput(InputSampleIndex{}) : ~0u;
     auto coverage = centroid || evaluated ? ctx.func_signature.DefineInput(InputInputCoverage{}) : ~0u;
-    ctx.prologue.push_back([=](struct context ctx) {
+    ctx.prologue.emplace_back([=](struct context ctx) {
       auto &ir = ctx.builder;
       auto &b = ctx.resource.barycentrics[element];
       b.perspective = perspective;
@@ -430,7 +430,7 @@ void handle_signature_ps(
       auto assigned_index = func_signature.DefineInput(InputInputCoverage{});
       sm50_shader->ps_has_coverage_input = 1;
       signature_handlers.emplace_back([=](SignatureContext &ctx) {
-        ctx.prologue.push_back([=](struct context ctx) {
+        ctx.prologue.emplace_back([=](struct context ctx) {
           auto attr = ctx.function->getArg(assigned_index);
           ctx.resource.coverage_mask_arg = attr;
         });
@@ -516,7 +516,7 @@ void handle_signature_ps(
       sm50_shader->ps_fine_shading = true;
       // D3D's number of the sample (AIRBuilder PairedSamples)
       signature_handlers.emplace_back([=](SignatureContext &ctx) {
-        ctx.prologue.push_back([=](struct context ctx) {
+        ctx.prologue.emplace_back([=](struct context ctx) {
           auto index = ctx.air.D3DSampleIndex(ctx.function->getArg(assigned_index));
           store_at_vec4_array_masked(
               ctx, ctx.resource.input.type_int4, ctx.resource.input.ptr_int4, ctx.builder.getInt32(reg), index, mask
@@ -536,7 +536,7 @@ void handle_signature_ps(
     // the coarse pixel's rate, which the coarse shading variant finds (io_binding_map's shading_rate), 1x1 elsewhere
     case D3D12_SB_NAME_SHADING_RATE:
       signature_handlers.emplace_back([=](SignatureContext &ctx) {
-        ctx.prologue.push_back([=](struct context ctx) {
+        ctx.prologue.emplace_back([=](struct context ctx) {
           auto rate = ctx.resource.shading_rate ? ctx.resource.shading_rate : ctx.builder.getInt32(0);
           store_at_vec4_array_masked(
               ctx, ctx.resource.input.type_int4, ctx.resource.input.ptr_int4, ctx.builder.getInt32(reg), rate, mask
@@ -598,7 +598,7 @@ void handle_signature_ps(
       sm50_shader->ps_fine_shading = true;
       sm50_shader->ps_depth_output = true;
       signature_handlers.emplace_back([=](SignatureContext &ctx) {
-        ctx.prologue.push_back([](struct context ctx) {
+        ctx.prologue.emplace_back([](struct context ctx) {
           assert(
             ctx.resource.depth_output_reg == nullptr &&
             "otherwise oDepth is defined twice"
@@ -630,7 +630,7 @@ void handle_signature_ps(
         });
         auto viewport = ctx.func_signature.DefineInput(InputViewportArrayIndex{});
         bool unorm24 = ctx.unorm24_depth;
-        ctx.epilogue.push_back([=](struct context ctx, pvalue v) {
+        ctx.epilogue.emplace_back([=](struct context ctx, pvalue v) {
           auto &ir = ctx.builder;
           // an index past the last viewport selects the first ("Values outside [0..n-1] are treated as 0 for
           // indexing viewports", 15.8.1); the shader's own SV_ViewportArrayIndex input stays as written
@@ -668,14 +668,14 @@ void handle_signature_ps(
     case D3D11_SB_OPERAND_TYPE_OUTPUT_STENCIL_REF: {
       sm50_shader->ps_fine_shading = true;
       signature_handlers.emplace_back([=](SignatureContext &ctx) {
-        ctx.prologue.push_back([](struct context ctx) {
+        ctx.prologue.emplace_back([](struct context ctx) {
           assert(ctx.resource.stencil_ref_reg == nullptr && "otherwise oStencil is defined twice");
           ctx.resource.stencil_ref_reg = ctx.builder.CreateAlloca(ctx.types._int);
         });
       });
       auto assigned_index = func_signature.DefineOutput(OutputStencilRef{});
       signature_handlers.emplace_back([=](SignatureContext &ctx) {
-        ctx.epilogue.push_back([=](struct context ctx, pvalue v) {
+        ctx.epilogue.emplace_back([=](struct context ctx, pvalue v) {
           auto ostencil = ctx.builder.CreateLoad(
               ctx.types._int, ctx.builder.CreateConstInBoundsGEP1_32(ctx.types._int, ctx.resource.stencil_ref_reg, 0)
           );
@@ -686,7 +686,7 @@ void handle_signature_ps(
     }
     case D3D10_SB_OPERAND_TYPE_OUTPUT_COVERAGE_MASK: {
       signature_handlers.emplace_back([=](SignatureContext &ctx) {
-        ctx.prologue.push_back([](struct context ctx) {
+        ctx.prologue.emplace_back([](struct context ctx) {
           assert(
             ctx.resource.coverage_mask_reg == nullptr &&
             "otherwise oMask is defined twice"
@@ -697,7 +697,7 @@ void handle_signature_ps(
       });
       auto assigned_index = func_signature.DefineOutput(OutputCoverageMask{});
       signature_handlers.emplace_back([=](SignatureContext &ctx) {
-        ctx.epilogue.push_back([=](struct context ctx, pvalue v) {
+        ctx.epilogue.emplace_back([=](struct context ctx, pvalue v) {
           llvm::Value *odepth = ctx.builder.CreateLoad(
             ctx.types._int,
             ctx.builder.CreateConstInBoundsGEP1_32(
@@ -1120,7 +1120,7 @@ void handle_signature_cs(
       auto assigned_index =
         func_signature.DefineInput(InputThreadPositionInGrid{});
       signature_handlers.emplace_back([=](SignatureContext &ctx) {
-        ctx.prologue.push_back([=](struct context ctx) {
+        ctx.prologue.emplace_back([=](struct context ctx) {
           auto attr = ctx.function->getArg(assigned_index);
           ctx.resource.thread_id_arg = attr;
         });
@@ -1132,7 +1132,7 @@ void handle_signature_cs(
       auto assigned_index =
         func_signature.DefineInput(InputThreadgroupPositionInGrid{});
       signature_handlers.emplace_back([=](SignatureContext &ctx) {
-        ctx.prologue.push_back([=](struct context ctx) {
+        ctx.prologue.emplace_back([=](struct context ctx) {
           auto attr = ctx.function->getArg(assigned_index);
           ctx.resource.thread_group_id_arg = attr;
         });
@@ -1143,7 +1143,7 @@ void handle_signature_cs(
       auto assigned_index =
         func_signature.DefineInput(InputThreadPositionInThreadgroup{});
       signature_handlers.emplace_back([=](SignatureContext &ctx) {
-        ctx.prologue.push_back([=](struct context ctx) {
+        ctx.prologue.emplace_back([=](struct context ctx) {
           auto attr = ctx.function->getArg(assigned_index);
           ctx.resource.thread_id_in_group_arg = attr;
         });
@@ -1154,7 +1154,7 @@ void handle_signature_cs(
       auto assigned_index =
         func_signature.DefineInput(InputThreadIndexInThreadgroup{});
       signature_handlers.emplace_back([=](SignatureContext &ctx) {
-        ctx.prologue.push_back([=](struct context ctx) {
+        ctx.prologue.emplace_back([=](struct context ctx) {
           auto attr = ctx.function->getArg(assigned_index);
           ctx.resource.thread_id_in_group_flat_arg = attr;
         });
@@ -1324,13 +1324,16 @@ handle_signature_gs(
 // a compute shader whose dispatch may come in parts (groups_work_together, device_atomics64) and that reads where its
 // thread or group is in the dispatch: each part's groups are numbered from the stage-in grid's origin, which is in
 // groups
-void declare_dispatch_origin(SM50ShaderInternal *sm50_shader) {
-  if (sm50_shader->shader_type != microsoft::D3D11_SB_COMPUTE_SHADER ||
-      !(sm50_shader->groups_work_together || sm50_shader->device_atomics64) || !sm50_shader->reads_dispatch_position)
+void declare_dispatch_origin(SM50ShaderInternal &shader) {
+  if (shader.shader_type != microsoft::D3D11_SB_COMPUTE_SHADER ||
+      !(shader.groups_work_together || shader.device_atomics64) || !shader.reads_dispatch_position)
     return;
-  auto index = sm50_shader->func_signature.DefineInput(InputStageInGridOrigin{});
-  sm50_shader->signature_handlers.emplace_back([=](SignatureContext &ctx) {
-    ctx.prologue.push_back([=](struct context ctx) {
+  auto index = shader.func_signature.DefineInput(InputStageInGridOrigin{});
+  std::array<uint32_t, 3> threadgroup_size{
+      shader.threadgroup_size[0], shader.threadgroup_size[1], shader.threadgroup_size[2]
+  };
+  shader.signature_handlers.emplace_back([index, threadgroup_size](SignatureContext &ctx) {
+    ctx.prologue.emplace_back([index, threadgroup_size](struct context ctx) {
       auto origin = ctx.function->getArg(index);
       auto &res = ctx.resource;
       if (res.thread_group_id_arg)
@@ -1339,7 +1342,7 @@ void declare_dispatch_origin(SM50ShaderInternal *sm50_shader) {
         res.thread_id_arg = ctx.builder.CreateAdd(
             res.thread_id_arg,
             ctx.builder.CreateMul(
-                origin, llvm::ConstantDataVector::get(ctx.llvm, llvm::ArrayRef<uint32_t>(sm50_shader->threadgroup_size))
+                origin, llvm::ConstantDataVector::get(ctx.llvm, llvm::ArrayRef<uint32_t>(threadgroup_size))
             )
         );
     });
@@ -1349,22 +1352,22 @@ void declare_dispatch_origin(SM50ShaderInternal *sm50_shader) {
 void handle_signature(
   microsoft::CSignatureParser &inputParser,
   microsoft::CSignatureParser5 &outputParser,
-  microsoft::D3D10ShaderBinary::CInstruction &Inst, SM50ShaderInternal *shader,
+  microsoft::D3D10ShaderBinary::CInstruction &Inst, SM50ShaderInternal &shader,
   uint32_t phase
 ) {
-  switch (shader->shader_type) {
+  switch (shader.shader_type) {
   case D3D10_SB_PIXEL_SHADER:
-    return handle_signature_ps(inputParser, *outputParser.Signature(0), Inst, shader, phase);
+    return handle_signature_ps(inputParser, *outputParser.Signature(0), Inst, &shader, phase);
   case D3D10_SB_VERTEX_SHADER:
-    return handle_signature_vs(inputParser, *outputParser.Signature(0), Inst, shader, phase);
+    return handle_signature_vs(inputParser, *outputParser.Signature(0), Inst, &shader, phase);
   case D3D11_SB_HULL_SHADER:
-    return handle_signature_hs(inputParser, *outputParser.Signature(0), Inst, shader, phase);
+    return handle_signature_hs(inputParser, *outputParser.Signature(0), Inst, &shader, phase);
   case D3D11_SB_DOMAIN_SHADER:
-    return handle_signature_ds(inputParser, *outputParser.Signature(0), Inst, shader, phase);
+    return handle_signature_ds(inputParser, *outputParser.Signature(0), Inst, &shader, phase);
   case D3D11_SB_COMPUTE_SHADER:
-    return handle_signature_cs(inputParser, *outputParser.Signature(0), Inst, shader, phase);
+    return handle_signature_cs(inputParser, *outputParser.Signature(0), Inst, &shader, phase);
   case D3D10_SB_GEOMETRY_SHADER:
-    return handle_signature_gs(inputParser, *outputParser.Signature(0), Inst, shader, phase);
+    return handle_signature_gs(inputParser, *outputParser.Signature(0), Inst, &shader, phase);
   default:
     // an unexpected signature declaration: the declaration is ignored
     break;

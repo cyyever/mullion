@@ -389,7 +389,7 @@ pull_vertex_input(
       builder.getInt32(element_info.aligned_byte_offset)
     );
     auto vec4 = air::pull_vec4_from_addr(
-      {ctx.llvm, ctx.module, ctx.builder, ctx.types, ctx.air}, (air::MTLAttributeFormat)element_info.format, base_addr, byte_offset,
+      {.llvm=ctx.llvm, .module=ctx.module, .builder=ctx.builder, .types=ctx.types, .air=ctx.air}, (air::MTLAttributeFormat)element_info.format, base_addr, byte_offset,
       builder.CreateExtractValue(vertex_buffer_entry, {2})
     );
     if (vec4->getType() == types._float4) {
@@ -569,7 +569,7 @@ llvm::Expected<llvm::BasicBlock *> convert_basicblocks(
             },
             [&](const BasicBlockDXIL &dxil) -> llvm::Error {
               auto from = builder.GetInsertBlock();
-              auto body = convert_dxil(dxil.shader, ctx, dxil.function, visited[dxil.next]);
+              auto body = convert_dxil(*dxil.shader, ctx, dxil.function, visited[dxil.next]);
               if (!body)
                 return body.takeError();
               builder.SetInsertPoint(from);

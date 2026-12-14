@@ -1563,7 +1563,7 @@ public:
       ResourceMinLODClamp = view_descriptor.miplevelCount;
 
     return Heap->AddShaderResourceView(
-        Index, texture, View, ResourceMinLODClamp, BorderColorRange(metal_format),
+        Index, *texture, View, ResourceMinLODClamp, BorderColorRange(metal_format),
         ViewDesc.ViewDimension == D3D12_SRV_DIMENSION_TEXTURE2DMS ||
             ViewDesc.ViewDimension == D3D12_SRV_DIMENSION_TEXTURE2DMSARRAY
     );
@@ -1709,7 +1709,7 @@ public:
       return FAIL(E_INVALIDARG);
     }
 
-    return Heap->AddUnorderedAccessView(Index, texture, View, FirstWSlice, WSize);
+    return Heap->AddUnorderedAccessView(Index, *texture, View, FirstWSlice, WSize);
   };
 
   HRESULT STDMETHODCALLTYPE

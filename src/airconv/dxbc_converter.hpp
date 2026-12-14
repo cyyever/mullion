@@ -170,7 +170,7 @@ struct indexable_register_file {
 
 struct phase_temp {
   register_file temp{};
-  std::unordered_map<uint32_t, indexable_register_file> indexable_temp_map{};
+  std::unordered_map<uint32_t, indexable_register_file> indexable_temp_map;
 };
 
 // a register the pixel shader interpolates itself: the function's argument for each component it takes of it
@@ -200,16 +200,16 @@ struct io_binding_map {
   llvm::GlobalVariable *icb = nullptr;
   llvm::Value *icb_float = nullptr;
   std::unordered_map<uint32_t, std::pair<uint32_t, llvm::GlobalVariable *>>
-    tgsm_map{};
-  std::unordered_map<uint32_t, interpolant_descriptor> interpolant_map{};
-  std::unordered_map<uint32_t, vertex_value_descriptor> vertex_value_map{};
+    tgsm_map;
+  std::unordered_map<uint32_t, interpolant_descriptor> interpolant_map;
+  std::unordered_map<uint32_t, vertex_value_descriptor> vertex_value_map;
   // by input element
-  std::unordered_map<uint32_t, barycentrics_descriptor> barycentrics{};
+  std::unordered_map<uint32_t, barycentrics_descriptor> barycentrics;
 
   register_file input{};
   register_file output{};
   register_file temp{};
-  std::unordered_map<uint32_t, indexable_register_file> indexable_temp_map{};
+  std::unordered_map<uint32_t, indexable_register_file> indexable_temp_map;
   std::vector<phase_temp> phases;
   register_file patch_constant_output{};
   uint32_t input_element_count = 0;
@@ -442,20 +442,20 @@ struct SignatureContext {
   std::vector<IRStep> &epilogue;
   air::FunctionSignatureBuilder &func_signature;
   io_binding_map &resource;
-  SM50_SHADER_IA_INPUT_LAYOUT_DATA *ia_layout;
-  bool dual_source_blending;
+  SM50_SHADER_IA_INPUT_LAYOUT_DATA *ia_layout{nullptr};
+  bool dual_source_blending{false};
   // the shader blends target 0 itself, so its second source o1 leaves through no output
-  bool shader_blends_dual_source;
-  bool disable_depth_output;
+  bool shader_blends_dual_source{false};
+  bool disable_depth_output{false};
   // a written depth is rounded to D24's 24 bits (SM50_SHADER_PSO_PIXEL_SHADER_DATA's unorm24_depth)
   bool unorm24_depth = false;
-  bool skip_vertex_output;
-  uint32_t pull_mode_reg_mask;
+  bool skip_vertex_output{false};
+  uint32_t pull_mode_reg_mask{0};
   // centroid inputs are interpolated in the shader (llvm::air::AIRBuilder::CentroidCoverage)
-  bool pull_centroids;
+  bool pull_centroids{false};
   // barycentrics come in SM50_BARYCENTRIC_ROWS
   bool barycentric_rows = false;
-  uint32_t unorm_output_reg_mask;
+  uint32_t unorm_output_reg_mask{0};
   // it is considered optional (as a hint)
   air::MTLPixelFormat pixel_formats[8];
 
@@ -465,15 +465,8 @@ struct SignatureContext {
       prologue(prologue),
       epilogue(epilogue),
       func_signature(func_signature),
-      resource(resource),
-      ia_layout(nullptr),
-      dual_source_blending(false),
-      shader_blends_dual_source(false),
-      disable_depth_output(false),
-      skip_vertex_output(false),
-      pull_mode_reg_mask(0),
-      pull_centroids(false),
-      unorm_output_reg_mask(0) {
+      resource(resource)
+      {
     memset(pixel_formats, 0, sizeof(pixel_formats));
   };
 };
@@ -513,23 +506,23 @@ public:
       : stream_(0), mask_(0), register_(0), system_value_(microsoft::D3D10_SB_NAME_UNDEFINED),
         component_type_(RegisterComponentType::Unknown) {}
 
-  std::string consistentAttributeName() const {
+  [[nodiscard]] std::string consistentAttributeName() const {
     return "reg" + std::to_string(register_) + "_" + std::to_string(std::countr_zero(mask_ & 0xFu));
   }
 
-  uint32_t stream() const { return stream_; }
+  [[nodiscard]] uint32_t stream() const { return stream_; }
 
-  uint32_t mask() const { return mask_; }
+  [[nodiscard]] uint32_t mask() const { return mask_; }
 
-  uint32_t reg() const { return register_; }
+  [[nodiscard]] uint32_t reg() const { return register_; }
 
-  bool isSystemValue() const {
+  [[nodiscard]] bool isSystemValue() const {
     return system_value_ != microsoft::D3D10_SB_NAME_UNDEFINED;
   }
 
-  microsoft::D3D10_SB_NAME systemValue() const { return system_value_; }
+  [[nodiscard]] microsoft::D3D10_SB_NAME systemValue() const { return system_value_; }
 
-  RegisterComponentType componentType() const {
+  [[nodiscard]] RegisterComponentType componentType() const {
     return (RegisterComponentType)component_type_;
   }
 
@@ -583,7 +576,7 @@ public:
   // the output registers already declared as varyings
   uint32_t varying_registers = 0;
   // the type of each component of an output register: its element's there, or `declared` where it has none
-  std::array<RegisterComponentType, 4>
+  [[nodiscard]] std::array<RegisterComponentType, 4>
   register_types(uint32_t reg, RegisterComponentType declared) const {
     std::array<RegisterComponentType, 4> types;
     types.fill(declared);
@@ -594,7 +587,7 @@ public:
     return types;
   }
   // whether the outputs include a render target array index, and a viewport array index
-  std::pair<bool, bool> mesh_view_outputs() const {
+  [[nodiscard]] std::pair<bool, bool> mesh_view_outputs() const {
     bool layer = false, viewport = false;
     for (auto &element : output_signature) {
       layer |= element.systemValue() == microsoft::D3D10_SB_NAME_RENDER_TARGET_ARRAY_INDEX;
@@ -602,7 +595,7 @@ public:
     }
     return {layer, viewport};
   }
-  bool mesh_layer_without_viewport() const {
+  [[nodiscard]] bool mesh_layer_without_viewport() const {
     auto [layer, viewport] = mesh_view_outputs();
     return layer && !viewport;
   }
@@ -617,13 +610,13 @@ public:
     auto [layer, viewport] = mesh_view_outputs();
     if (view && !layer) {
       signature.DefineMeshPrimitiveOutput(air::OutputRenderTargetArrayIndex{});
-      handlers.push_back([](MeshOutputContext &output) -> IREffect {
+      handlers.emplace_back([](MeshOutputContext &output) -> IREffect {
         return pop_mesh_output_default_render_target_array_index(output.primitive_id);
       });
     }
     if ((layer || view) && !viewport) {
       signature.DefineMeshPrimitiveOutput(air::OutputViewportArrayIndex{});
-      handlers.push_back([](MeshOutputContext &output) -> IREffect {
+      handlers.emplace_back([](MeshOutputContext &output) -> IREffect {
         return pop_mesh_output_default_viewport_array_index(output.primitive_id);
       });
     }
@@ -664,12 +657,12 @@ public:
   // whether it writes resources (UAVs), which a group run more than once would write again
   bool writes_resources = false;
 
-  BasicBlock *entry() const {
+  [[nodiscard]] BasicBlock *entry() const {
     return bbs.front().get();
   }
 };
 
-void declare_dispatch_origin(SM50ShaderInternal *sm50_shader);
+void declare_dispatch_origin(SM50ShaderInternal &shader);
 
 // stands, in a pixel shader, for whether Mullion keeps the lane's writes: the leader of a coarse pixel that has not
 // discarded under coarse shading (CoarseShading::Finish), and every lane otherwise (FinishFeedbackLanes). sampler
@@ -720,18 +713,18 @@ constexpr auto D3D12_SB_NAME_SHADING_RATE = microsoft::D3D10_SB_NAME(24);
 void handle_signature(
   microsoft::CSignatureParser &inputParser,
   microsoft::CSignatureParser5 &outputParser,
-  microsoft::D3D10ShaderBinary::CInstruction &Inst, SM50ShaderInternal *sm50_shader,
+  microsoft::D3D10ShaderBinary::CInstruction &Inst, SM50ShaderInternal &shader,
   uint32_t phase
 );
 
 // a pixel shader's SV_Barycentrics input element, of interpolation `mode`; `evaluated` when the shader also evaluates
 // it at other places (EvaluateAttribute*)
 void define_barycentrics(
-  SM50ShaderInternal *sm50_shader, uint32_t element, microsoft::D3D10_SB_INTERPOLATION_MODE mode, bool evaluated
+  SM50ShaderInternal &shader, uint32_t element, microsoft::D3D10_SB_INTERPOLATION_MODE mode, bool evaluated
 );
 
 llvm::Error convert_dxil_mesh_stage(
-  SM50ShaderInternal *pShaderInternal, const char *name, llvm::LLVMContext &context, llvm::Module &module,
+  SM50ShaderInternal &shader, const char *name, llvm::LLVMContext &context, llvm::Module &module,
   SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs
 );
 
@@ -739,19 +732,19 @@ llvm::Error convert_dxil_mesh_stage(
 bool dxil_program_valid(const void *part, size_t size);
 // `part`: one dxil_program_valid takes
 llvm::Error read_dxil(
-  const void *part, SM50ShaderInternal *shader, microsoft::CSignatureParser &inputParser,
+  const void *part, SM50ShaderInternal &shader, microsoft::CSignatureParser &inputParser,
   microsoft::CSignatureParser5 &outputParser, microsoft::CSignatureParser &patchParser
 );
 
 // `linked`: the function's module, already read, with whatever was linked into it, and that module's resources
 llvm::Expected<llvm::BasicBlock *>
 convert_dxil(
-    SM50ShaderInternal *shader, context &ctx, const std::string &function, llvm::BasicBlock *epilogue,
+    SM50ShaderInternal &shader, context &ctx, const std::string &function, llvm::BasicBlock *epilogue,
     std::unique_ptr<llvm::Module> linked = nullptr, ShaderInfo *linked_info = nullptr
 );
 
 std::vector<std::unique_ptr<BasicBlock>> read_control_flow(
-    microsoft::D3D10ShaderBinary::CShaderCodeParser &Parser, SM50ShaderInternal *sm50_shader,
+    microsoft::D3D10ShaderBinary::CShaderCodeParser &Parser, SM50ShaderInternal &shader,
     microsoft::CSignatureParser &inputParser, microsoft::CSignatureParser5 &outputParser
 );
 
@@ -853,7 +846,7 @@ std::unique_ptr<BindingMap> combine_bindings(std::unique_ptr<BindingMap> first, 
 constexpr auto kShaderLibrary = (microsoft::D3D10_SB_TOKENIZED_PROGRAM_TYPE)6;
 
 llvm::Error convert_dxil_ray_shader(
-    SM50ShaderInternal *pShaderInternal, const char *name, llvm::LLVMContext &context, llvm::Module &module,
+    SM50ShaderInternal &shader, const char *name, llvm::LLVMContext &context, llvm::Module &module,
     SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs
 );
 
@@ -917,12 +910,12 @@ llvm::Error convert_dxbc_vertex_for_geometry_shader(
 );
 
 llvm::Error convert_dxbc_vertex_hull_shader(
-    SM50ShaderInternal *pVertexStage, SM50ShaderInternal *pHullStage, const char *name, llvm::LLVMContext &context,
+    SM50ShaderInternal &vertexStage, SM50ShaderInternal &hullStage, const char *name, llvm::LLVMContext &context,
     llvm::Module &module, SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs
 );
 
 llvm::Error convert_dxbc_tesselator_domain_shader(
-    SM50ShaderInternal *pShaderInternal, const char *name, SM50ShaderInternal *pHullStage, llvm::LLVMContext &context,
+    SM50ShaderInternal &shader, const char *name, SM50ShaderInternal &hullStage, llvm::LLVMContext &context,
     llvm::Module &module, SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs
 );
 
@@ -940,7 +933,7 @@ args_get_data(const struct SM50_SHADER_COMPILATION_ARGUMENT_DATA *data, data_t *
     }
     arg = (const SM50_SHADER_COMPILATION_ARGUMENT_DATA *)arg->next;
   }
-  *out = NULL;
+  *out = nullptr;
   return false;
 }
 

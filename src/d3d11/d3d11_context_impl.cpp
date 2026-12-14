@@ -940,7 +940,7 @@ public:
     dst_desc.firstMiplevel = DstSubresource % Dst.Texture2DDesc.MipLevels;
 
     // made before the textures' use, which moves a texture a view casts (Texture::deferFormatView)
-    if (!device->PrepareFormatView(src.ptr(), format) || !device->PrepareFormatView(dst.ptr(), format)) {
+    if (!device->PrepareFormatView(*src, format) || !device->PrepareFormatView(*dst, format)) {
       ERR("ResolveSubresource: out of memory for a view of ", format);
       return;
     }
@@ -6218,7 +6218,7 @@ public:
 
     // made before the textures' use, which moves a texture the view casts (Texture::deferFormatView)
     auto view_format = formatted ? motion_pixel : motion_vector_format;
-    if (!ctx_->device->PrepareFormatView(motion_vector.ptr(), view_format)) {
+    if (!ctx_->device->PrepareFormatView(*motion_vector, view_format)) {
       ERR("TemporalUpscale: out of memory for a motion vector view of ", view_format);
       return;
     }

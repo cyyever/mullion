@@ -1759,12 +1759,12 @@ llvm::Error convertDXBC(
     );
   case microsoft::D3D12_SB_MESH_SHADER:
   case microsoft::D3D12_SB_AMPLIFICATION_SHADER:
-    return convert_dxil_mesh_stage(pShaderInternal, name, context, module, pArgs);
+    return convert_dxil_mesh_stage(*pShaderInternal, name, context, module, pArgs);
   case microsoft::D3D11_SB_RESERVED0:
     break;
   }
   if (pShaderInternal->shader_type == kShaderLibrary)
-    return convert_dxil_ray_shader(pShaderInternal, name, context, module, pArgs);
+    return convert_dxil_ray_shader(*pShaderInternal, name, context, module, pArgs);
   return llvm::make_error<UnsupportedFeature>("Not supported shader type");
 };
 } // namespace mullion::dxbc
@@ -1947,7 +1947,7 @@ static int SM50InitializeUncached(
     // hull and domain shaders carry one; it names each tessellation factor register
     CSignatureParser patchParser;
     DXBCGetPatchConstantSignature(pBytecode, &patchParser);
-    if (auto err = read_dxil(DXBCParser.GetBlob(dxilBlobIdx), sm50_shader, inputParser, outputParser, patchParser)) {
+    if (auto err = read_dxil(DXBCParser.GetBlob(dxilBlobIdx), *sm50_shader, inputParser, outputParser, patchParser)) {
       errorOut << llvm::toString(std::move(err));
       return fail();
     }
@@ -1955,7 +1955,7 @@ static int SM50InitializeUncached(
     // 1. Collect information about the shader.
     D3D10ShaderBinary::CShaderCodeParser CodeParser((CShaderToken *)DXBCParser.GetBlob(codeBlobIdx));
     sm50_shader->shader_type = CodeParser.ShaderType();
-    sm50_shader->bbs = read_control_flow(CodeParser, sm50_shader, inputParser, outputParser);
+    sm50_shader->bbs = read_control_flow(CodeParser, *sm50_shader, inputParser, outputParser);
   }
   // tokens or a signature the converter could not take refuse the shader, now that reading is over (Refuse)
   if (auto reason = Refused()) {
@@ -2154,7 +2154,7 @@ static int SM50InitializeUncached(
     binding_uav_mask |= range_id < 64 ? (1ULL << range_id) : (1ULL << 63);
   }
 
-  declare_dispatch_origin(sm50_shader);
+  declare_dispatch_origin(*sm50_shader);
 
   if (sm50_shader->shader_type == microsoft::D3D11_SB_HULL_SHADER &&
       !sm50_shader->shader_info.no_control_point_phase_passthrough) {
@@ -2609,7 +2609,7 @@ AIRCONV_API int SM50CompileTessellationPipelineHull(
     ((mullion::dxbc::SM50ShaderInternal *)pHullShader)->shader_info;
 
   if (auto err = mullion::dxbc::convert_dxbc_vertex_hull_shader(
-          (dxbc::SM50ShaderInternal *)pVertexShader, (dxbc::SM50ShaderInternal *)pHullShader, FunctionName, c.context,
+          *(dxbc::SM50ShaderInternal *)pVertexShader, *(dxbc::SM50ShaderInternal *)pHullShader, FunctionName, c.context,
           *c.module, pHullShaderArgs
       ))
     return c.Fail(std::move(err));
@@ -2659,8 +2659,8 @@ AIRCONV_API int SM50CompileTessellationPipelineDomain(
                                        c.context, *c.module, pDomainShaderArgs, (dxbc::SM50ShaderInternal *)pHullShader
                                    )
                                  : mullion::dxbc::convert_dxbc_tesselator_domain_shader(
-                                       (dxbc::SM50ShaderInternal *)pDomainShader, FunctionName,
-                                       (dxbc::SM50ShaderInternal *)pHullShader, c.context, *c.module, pDomainShaderArgs
+                                       *(dxbc::SM50ShaderInternal *)pDomainShader, FunctionName,
+                                       *(dxbc::SM50ShaderInternal *)pHullShader, c.context, *c.module, pDomainShaderArgs
                                    ))
     return c.Fail(std::move(err));
 

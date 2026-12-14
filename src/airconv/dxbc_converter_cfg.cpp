@@ -65,7 +65,7 @@ to_shader_scaler_type(microsoft::D3D10_SB_RESOURCE_RETURN_TYPE type) {
 
 std::vector<std::unique_ptr<BasicBlock>>
 read_control_flow(
-    D3D10ShaderBinary::CShaderCodeParser &Parser, SM50ShaderInternal *sm50_shader, CSignatureParser &inputParser,
+    D3D10ShaderBinary::CShaderCodeParser &Parser, SM50ShaderInternal &shader, CSignatureParser &inputParser,
     CSignatureParser5 &outputParser
 ) {
   using namespace air;
@@ -98,8 +98,8 @@ read_control_flow(
   bb_return->target = BasicBlockReturn{};
 
   bool sm_ver_5_1_ = Parser.ShaderMajorVersion() == 5 && Parser.ShaderMinorVersion() >= 1;
-  auto &shader_info = sm50_shader->shader_info;
-  auto &func_signature = sm50_shader->func_signature;
+  auto &shader_info = shader.shader_info;
+  auto &func_signature = shader.func_signature;
 
   while (!Parser.EndOfShader()) {
     D3D10ShaderBinary::CInstruction Inst;
@@ -113,7 +113,7 @@ read_control_flow(
       if (Inst.m_Operands[i].m_Type == D3D11_SB_OPERAND_TYPE_UNORDERED_ACCESS_VIEW)
         if (auto uav = shader_info.uavMap.find(Inst.m_Operands[i].m_Index[0].m_RegIndex);
             uav != shader_info.uavMap.end())
-          sm50_shader->groups_work_together |= uav->second.global_coherent;
+          shader.groups_work_together |= uav->second.global_coherent;
 
     switch (Inst.OpCode()) {
 
@@ -274,7 +274,7 @@ read_control_flow(
           .tgsm_execution_barrier = true,
       });
 
-      auto instance_count = sm50_shader->output_control_point_count;
+      auto instance_count = shader.output_control_point_count;
       bb_current->target = BasicBlockInstanceBarrier{.instance_count=instance_count, .active=control_point_active, .sync=control_point_end};
       instance_ctx.push(&std::get<BasicBlockInstanceBarrier>(bb_current->target));
       bb_current = control_point_active;
@@ -302,8 +302,8 @@ read_control_flow(
     case D3D11_SB_OPCODE_DCL_HS_JOIN_PHASE_INSTANCE_COUNT:
     case D3D11_SB_OPCODE_DCL_HS_FORK_PHASE_INSTANCE_COUNT: {
       instance_ctx.top()->instance_count = Inst.m_HSForkPhaseInstanceCountDecl.InstanceCount;
-      sm50_shader->hull_maximum_threads_per_patch =
-          std::max(sm50_shader->hull_maximum_threads_per_patch, Inst.m_HSForkPhaseInstanceCountDecl.InstanceCount);
+      shader.hull_maximum_threads_per_patch =
+          std::max(shader.hull_maximum_threads_per_patch, Inst.m_HSForkPhaseInstanceCountDecl.InstanceCount);
       break;
     }
     case D3D10_SB_OPCODE_LABEL: {
@@ -524,9 +524,9 @@ read_control_flow(
       break;
     }
     case D3D11_SB_OPCODE_DCL_THREAD_GROUP: {
-      sm50_shader->threadgroup_size[0] = Inst.m_ThreadGroupDecl.x;
-      sm50_shader->threadgroup_size[1] = Inst.m_ThreadGroupDecl.y;
-      sm50_shader->threadgroup_size[2] = Inst.m_ThreadGroupDecl.z;
+      shader.threadgroup_size[0] = Inst.m_ThreadGroupDecl.x;
+      shader.threadgroup_size[1] = Inst.m_ThreadGroupDecl.y;
+      shader.threadgroup_size[2] = Inst.m_ThreadGroupDecl.z;
       func_signature.UseMaxWorkgroupSize(
           Inst.m_ThreadGroupDecl.x * Inst.m_ThreadGroupDecl.y * Inst.m_ThreadGroupDecl.z
       );
@@ -573,7 +573,7 @@ read_control_flow(
     case D3D10_SB_OPCODE_DCL_OUTPUT_SGV:
     case D3D10_SB_OPCODE_DCL_OUTPUT_SIV:
     case D3D10_SB_OPCODE_DCL_OUTPUT: {
-      handle_signature(inputParser, outputParser, Inst, sm50_shader, phase);
+      handle_signature(inputParser, outputParser, Inst, shader, phase);
       break;
     }
     case D3D10_SB_OPCODE_CUSTOMDATA: {
@@ -591,16 +591,16 @@ read_control_flow(
     case D3D10_SB_OPCODE_DCL_INDEX_RANGE:
       break; // ignore, and it turns out backend compiler can handle alloca
     case D3D10_SB_OPCODE_DCL_GS_INPUT_PRIMITIVE:
-      sm50_shader->gs_input_primitive = Inst.m_InputPrimitiveDecl.Primitive;
+      shader.gs_input_primitive = Inst.m_InputPrimitiveDecl.Primitive;
       break;
     case D3D10_SB_OPCODE_DCL_GS_OUTPUT_PRIMITIVE_TOPOLOGY:
-      sm50_shader->gs_output_topology = Inst.m_OutputTopologyDecl.Topology;
+      shader.gs_output_topology = Inst.m_OutputTopologyDecl.Topology;
       break;
     case D3D10_SB_OPCODE_DCL_MAX_OUTPUT_VERTEX_COUNT:
-      sm50_shader->gs_max_vertex_output = Inst.m_GSMaxOutputVertexCountDecl.MaxOutputVertexCount;
+      shader.gs_max_vertex_output = Inst.m_GSMaxOutputVertexCountDecl.MaxOutputVertexCount;
       break;
     case D3D11_SB_OPCODE_DCL_GS_INSTANCE_COUNT:
-      sm50_shader->gs_instance_count = Inst.m_GSInstanceCountDecl.InstanceCount;
+      shader.gs_instance_count = Inst.m_GSInstanceCountDecl.InstanceCount;
       break;
     case D3D11_SB_OPCODE_DCL_STREAM:
     case D3D11_SB_OPCODE_DCL_INTERFACE:
@@ -610,33 +610,33 @@ read_control_flow(
       // ignore atm
       break;
     case D3D11_SB_OPCODE_DCL_TESS_PARTITIONING: {
-      sm50_shader->tessellation_partition = Inst.m_TessellatorPartitioningDecl.TessellatorPartitioning;
+      shader.tessellation_partition = Inst.m_TessellatorPartitioningDecl.TessellatorPartitioning;
       break;
     }
     case D3D11_SB_OPCODE_DCL_TESS_OUTPUT_PRIMITIVE: {
-      sm50_shader->tessellator_output_primitive = Inst.m_TessellatorOutputPrimitiveDecl.TessellatorOutputPrimitive;
+      shader.tessellator_output_primitive = Inst.m_TessellatorOutputPrimitiveDecl.TessellatorOutputPrimitive;
       break;
     }
     case D3D11_SB_OPCODE_DCL_INPUT_CONTROL_POINT_COUNT: {
-      sm50_shader->input_control_point_count = Inst.m_InputControlPointCountDecl.InputControlPointCount;
-      sm50_shader->hull_maximum_threads_per_patch = std::max(
-          sm50_shader->hull_maximum_threads_per_patch, Inst.m_InputControlPointCountDecl.InputControlPointCount
+      shader.input_control_point_count = Inst.m_InputControlPointCountDecl.InputControlPointCount;
+      shader.hull_maximum_threads_per_patch = std::max(
+          shader.hull_maximum_threads_per_patch, Inst.m_InputControlPointCountDecl.InputControlPointCount
       );
       break;
     }
     case D3D11_SB_OPCODE_DCL_OUTPUT_CONTROL_POINT_COUNT: {
-      sm50_shader->output_control_point_count = Inst.m_OutputControlPointCountDecl.OutputControlPointCount;
-      sm50_shader->hull_maximum_threads_per_patch = std::max(
-          sm50_shader->hull_maximum_threads_per_patch, Inst.m_OutputControlPointCountDecl.OutputControlPointCount
+      shader.output_control_point_count = Inst.m_OutputControlPointCountDecl.OutputControlPointCount;
+      shader.hull_maximum_threads_per_patch = std::max(
+          shader.hull_maximum_threads_per_patch, Inst.m_OutputControlPointCountDecl.OutputControlPointCount
       );
       break;
     }
     case D3D11_SB_OPCODE_DCL_TESS_DOMAIN: {
-      sm50_shader->tessellation_domain = Inst.m_TessellatorDomainDecl.TessellatorDomain;
+      shader.tessellation_domain = Inst.m_TessellatorDomainDecl.TessellatorDomain;
       break;
     }
     case D3D11_SB_OPCODE_DCL_HS_MAX_TESSFACTOR: {
-      sm50_shader->max_tesselation_factor = Inst.m_HSMaxTessFactorDecl.MaxTessFactor;
+      shader.max_tesselation_factor = Inst.m_HSMaxTessFactorDecl.MaxTessFactor;
       break;
     }
     case D3D10_SB_OPCODE_EMIT: {
@@ -673,9 +673,9 @@ read_control_flow(
     // if fork/join phase reads control point phase output, or control point phase is absent
     // then we need to perform a memcpy from threadgroup memory to payload memory
     // otherwise output is written to payload memory directly
-    if (sm50_shader->shader_type == microsoft::D3D11_SB_HULL_SHADER &&
+    if (shader.shader_type == microsoft::D3D11_SB_HULL_SHADER &&
         (shader_info.output_control_point_read || !shader_info.no_control_point_phase_passthrough)) {
-      bb_current->target = BasicBlockHullShaderWriteOutput{.instance_count=sm50_shader->output_control_point_count, .epilogue=bb_return};
+      bb_current->target = BasicBlockHullShaderWriteOutput{.instance_count=shader.output_control_point_count, .epilogue=bb_return};
     } else {
       bb_current->target = BasicBlockUnconditionalBranch{bb_return};
     }

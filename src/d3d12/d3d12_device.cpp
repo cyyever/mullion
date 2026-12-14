@@ -348,7 +348,7 @@ class MTLD3D12DeviceImpl : public MTLD3D12Object<ComObject<MTLD3D12Device, ID3DD
     BufferAllocation *allocation;
     BufferAllocation *overlap = nullptr;
 
-    BufferAllocation *
+    [[nodiscard]] BufferAllocation *
     Cover() const {
       return overlap ? overlap : allocation;
     }
@@ -1948,7 +1948,7 @@ public:
       return hr;
     // a buffer occupies its width, even on an imported heap smaller than the placement alignment (#32).
     // CreatePlacedBuffer checks Metal's actual size against the Metal heap.
-    D3D12_RESOURCE_ALLOCATION_INFO placement{pDesc->Width, D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT};
+    D3D12_RESOURCE_ALLOCATION_INFO placement{.SizeInBytes = pDesc->Width, .Alignment = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT};
     if (pDesc->Dimension != D3D12_RESOURCE_DIMENSION_BUFFER)
       AllocationInfo(&placement, 1, pDesc, nullptr, &Castable);
     auto [needed, alignment] = placement;
@@ -2372,7 +2372,7 @@ public:
         .arraySize = map->feedback->DepthOrArraySize,
     };
     return Heap->AddUnorderedAccessView(
-        Index, map->texture.ptr(), map->texture->createView(view), 0, 0,
+        Index, *map->texture, map->texture->createView(view), 0, 0,
         map->feedback->Format == DXGI_FORMAT_SAMPLER_FEEDBACK_MIN_MIP_OPAQUE
     );
   }
@@ -2993,7 +2993,7 @@ public:
   RegisterResidencyAndVA(BufferAllocation &allocation) override {
     {
       std::unique_lock<mullion::shared_mutex> lock(va_lock_);
-      Relink(interval_map_.emplace(allocation.gpuAddress(), BufferRange{&allocation}));
+      Relink(interval_map_.emplace(allocation.gpuAddress(), BufferRange{.allocation = &allocation}));
       if (allocation.sparse_tile_bytes) {
         sparse_buffer_mappings_.emplace(
             allocation.gpuAddress(), std::vector<uint64_t>(allocation.sparse_tile_count)

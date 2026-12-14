@@ -25,7 +25,7 @@ private:
     SRV(const tag_shader_resource_view<>::DESC1 *pDesc, TDynamicLinearTexture *pResource, MTLD3D11Device *pDevice,
         const TextureViewDescriptor &descriptor) :
         SRVBase(pDesc, pResource, pDevice) {
-      this->ViewTexture(pResource->texture_.ptr(), descriptor);
+      this->ViewTexture(*pResource->texture_, descriptor);
     }
 
     ~SRV() override = default;
@@ -61,7 +61,7 @@ TDynamicLinearTexture(
             ptr_add(pInitialData->pSysMem, row * pInitialData->SysMemPitch), row_bytes);
       }
     }
-    dynamic_ = new DynamicLinearTexture(this->texture_.ptr(), flags);
+    dynamic_ = new DynamicLinearTexture(*this->texture_, flags);
   }
   Rc<DynamicLinearTexture> dynamicLinearTexture(UINT &bytesPerRow, UINT &bytesPerImage) final {
     bytesPerRow = bytes_per_row_;

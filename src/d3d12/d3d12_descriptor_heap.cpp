@@ -58,11 +58,11 @@ static_assert(D3D12_REQ_MIP_LEVELS <= (1u << SM50_TEXTURE_VIEW_METADATA_FIRST_MI
 // by texel, as it says itself when first asked (MTLDevice_sparseResidencyInTiles). an M3 Max read it by tile with
 // macOS 26.6 and reads it by texel with 27.2
 static uint64_t
-ResidencyTile(WMT::Device device, Texture *texture) {
+ResidencyTile(WMT::Device device, const Texture &texture) {
   static const bool tiles = device.sparseResidencyInTiles();
   if (!tiles)
     return 0;
-  auto tile = device.sparseTileSize(texture->textureType(), texture->pixelFormat(), texture->sampleCount(), WMTSparsePageSize16);
+  auto tile = device.sparseTileSize(texture.textureType(), texture.pixelFormat(), texture.sampleCount(), WMTSparsePageSize16);
   uint64_t depth = std::countr_zero(tile.depth);
   return uint64_t(std::countr_zero(tile.width)) << SM50_TEXTURE_VIEW_METADATA_RESIDENCY_WIDTH |
          uint64_t(std::countr_zero(tile.height)) << SM50_TEXTURE_VIEW_METADATA_RESIDENCY_HEIGHT |
@@ -114,10 +114,10 @@ static_assert(sizeof(ShaderVisibleDescriptorGPUStorage) == 1 << EMBEDDED_DESCRIP
 
 // a multisample view's sample pattern, and a view of planes' sample count (SM50_TEXTURE_MULTISAMPLE_METADATA)
 static uint64_t
-PlanesMetadata(Texture *texture) {
-  return (texture->centered ? uint64_t(SM50_TEXTURE_MULTISAMPLE_METADATA_CENTERED) : uint64_t{0}) |
-         (texture->paired ? uint64_t(SM50_TEXTURE_MULTISAMPLE_METADATA_PAIRED) : uint64_t{0}) |
-         uint64_t(texture->plane_count) << SM50_TEXTURE_MULTISAMPLE_METADATA_PLANE_COUNT;
+PlanesMetadata(const Texture &texture) {
+  return (texture.centered ? uint64_t(SM50_TEXTURE_MULTISAMPLE_METADATA_CENTERED) : uint64_t{0}) |
+         (texture.paired ? uint64_t(SM50_TEXTURE_MULTISAMPLE_METADATA_PAIRED) : uint64_t{0}) |
+         uint64_t(texture.plane_count) << SM50_TEXTURE_MULTISAMPLE_METADATA_PLANE_COUNT;
 }
 
 inline uint64_t
@@ -252,32 +252,32 @@ public:
 
   HRESULT
   AddShaderResourceView(
-      UINT Index, Texture *Texture, TextureViewKey View, FLOAT ResourceMinLODClamp, std::array<float, 2> BorderRange,
+      UINT Index, Texture &texture, TextureViewKey View, FLOAT ResourceMinLODClamp, std::array<float, 2> BorderRange,
       bool Multisample
   ) override {
     if (Index >= descriptors_.size())
       return FAIL(E_INVALIDARG);
     auto &cpu_storage = descriptors_[Index];
     cpu_storage.type = ShaderVisibleDescriptorType::SRVTexture;
-    cpu_storage.SRVTexture.texture = Texture;
+    cpu_storage.SRVTexture.texture = &texture;
     cpu_storage.SRVTexture.view = View;
     if (mapped_argument_buffer_) {
-      auto &texture_view = Texture->view(View);
+      auto &texture_view = texture.view(View);
       auto &gpu_storage = mapped_argument_buffer_[Index];
       gpu_storage.SRVTexture.resource_id = texture_view.gpuResourceID;
-      gpu_storage.SRVTexture.metadata = TextureMetadata(Texture->arrayLength(View), ResourceMinLODClamp);
+      gpu_storage.SRVTexture.metadata = TextureMetadata(texture.arrayLength(View), ResourceMinLODClamp);
       if (Multisample)
         gpu_storage.SRVTexture.metadata =
-            TextureMetadata(Texture->arrayLength(View), 0) |
-            (Texture->sampleCount() == 1 ? uint64_t(SM50_TEXTURE_MULTISAMPLE_METADATA_SINGLE) : uint64_t{0}) |
-            PlanesMetadata(Texture);
+            TextureMetadata(texture.arrayLength(View), 0) |
+            (texture.sampleCount() == 1 ? uint64_t(SM50_TEXTURE_MULTISAMPLE_METADATA_SINGLE) : uint64_t{0}) |
+            PlanesMetadata(texture);
       gpu_storage.SRVTexture.padding[0] = std::bit_cast<uint64_t>(BorderRange);
       // the view's place in its resource, which sampler feedback is recorded for: the first mip and how many mips the
       // resource has, a byte each, then 16 bits each for the first slice and the resource's width and height
-      gpu_storage.SRVTexture.padding[1] = View.mip_start | Texture->miplevelCount() << 8 | View.array_start << 16 |
-                                          (uint64_t)Texture->width() << 32 | (uint64_t)Texture->height() << 48;
-      if (Texture->isSparse() && (Texture->usage() & WMTTextureUsageShaderWrite))
-        gpu_storage.SRVTexture.padding[1] |= SM50_TEXTURE_VIEW_METADATA_SPARSE_WRITE | ResidencyTile(device_->GetMTLDevice(), Texture);
+      gpu_storage.SRVTexture.padding[1] = View.mip_start | texture.miplevelCount() << 8 | View.array_start << 16 |
+                                          (uint64_t)texture.width() << 32 | (uint64_t)texture.height() << 48;
+      if (texture.isSparse() && (texture.usage() & WMTTextureUsageShaderWrite))
+        gpu_storage.SRVTexture.padding[1] |= SM50_TEXTURE_VIEW_METADATA_SPARSE_WRITE | ResidencyTile(device_->GetMTLDevice(), texture);
     }
     return S_OK;
   }
@@ -299,24 +299,24 @@ public:
 
   HRESULT
   AddUnorderedAccessView(
-      UINT Index, Texture *Texture, TextureViewKey View, UINT FirstWSlice, UINT WSize, bool MinMipFeedback
+      UINT Index, Texture &texture, TextureViewKey View, UINT FirstWSlice, UINT WSize, bool MinMipFeedback
   ) override {
     if (Index >= descriptors_.size())
       return FAIL(E_INVALIDARG);
     auto &cpu_storage = descriptors_[Index];
     cpu_storage.type = ShaderVisibleDescriptorType::UAVTexture;
-    cpu_storage.UAVTexture.texture = Texture; // 
+    cpu_storage.UAVTexture.texture = &texture;
     cpu_storage.UAVTexture.view = View;
     cpu_storage.UAVTexture.first_slice = FirstWSlice;
     cpu_storage.UAVTexture.slice_count = WSize;
     if (mapped_argument_buffer_) {
-      auto &texture_view = Texture->view(View);
+      auto &texture_view = texture.view(View);
       auto &gpu_storage = mapped_argument_buffer_[Index];
       gpu_storage.UAVTexture.resource_id = texture_view.gpuResourceID;
       gpu_storage.UAVTexture.metadata =
           WSize ? (uint64_t)FirstWSlice << 32 | WSize
-                : TextureMetadata(Texture->arrayLength(View), 0) | MinMipFeedback |
-                      (Texture->plane_count ? PlanesMetadata(Texture) : 0);
+                : TextureMetadata(texture.arrayLength(View), 0) | MinMipFeedback |
+                      (texture.plane_count ? PlanesMetadata(texture) : 0);
       // backing allocation, then first slice and mip as DWORDs, for aliased 64-bit atomics
       gpu_storage.UAVTexture.padding[0] = texture_view.allocation->gpuResourceID;
       gpu_storage.UAVTexture.padding[1] = std::bit_cast<uint64_t>(
@@ -327,81 +327,62 @@ public:
   }
 
   HRESULT
-  AddUnorderedAccessView(UINT Index, Buffer *UAVBuffer, BufferViewKey View, BufferSlice Slice) override {
+  AddUnorderedAccessView(UINT Index, Buffer &uavBuffer, BufferViewKey View, BufferSlice Slice) override {
     if (Index >= descriptors_.size())
       return FAIL(E_INVALIDARG);
     auto &cpu_storage = descriptors_[Index];
     cpu_storage.type = ShaderVisibleDescriptorType::UAVTexelBuffer;
-    cpu_storage.UAVTexelBuffer.buffer = UAVBuffer;
+    cpu_storage.UAVTexelBuffer.buffer = &uavBuffer;
     cpu_storage.UAVTexelBuffer.slice = Slice;
     cpu_storage.UAVTexelBuffer.view = View;
     if (mapped_argument_buffer_) { 
       auto &gpu_storage = mapped_argument_buffer_[Index];
-      if (UAVBuffer) {
-        auto [buffer_view, first] = UAVBuffer->view_(View, *UAVBuffer->current(), Slice.firstElement);
-        uint32_t low = buffer_view.gpu_resource_id
-            ? uint32_t(first)
-            : (SM50_TEXEL_BUFFER_METADATA_SPARSE | uint32_t(ORIGINAL_FORMAT(UAVBuffer->pixelFormat(View))));
-        gpu_storage.UAVTexelBuffer.resource_id = buffer_view.gpu_resource_id;
-        gpu_storage.UAVTexelBuffer.metadata = ((uint64_t)Slice.elementCount << 32) | low;
-        gpu_storage.UAVTexelBuffer.padding[0] = UAVBuffer->current()->gpuAddress();
-        gpu_storage.UAVTexelBuffer.padding[1] = UAVBuffer->current()->gpuAddress() + Slice.byteOffset;
-      } else {
-        gpu_storage.UAVTexelBuffer.resource_id = 0;
-        gpu_storage.UAVTexelBuffer.metadata = 0;
-        gpu_storage.UAVTexelBuffer.padding[0] = 0;
-        gpu_storage.UAVTexelBuffer.padding[1] = 0;
-      }
+      auto [buffer_view, first] = uavBuffer.view_(View, *uavBuffer.current(), Slice.firstElement);
+      uint32_t low = buffer_view.gpu_resource_id
+          ? uint32_t(first)
+          : (SM50_TEXEL_BUFFER_METADATA_SPARSE | uint32_t(ORIGINAL_FORMAT(uavBuffer.pixelFormat(View))));
+      gpu_storage.UAVTexelBuffer.resource_id = buffer_view.gpu_resource_id;
+      gpu_storage.UAVTexelBuffer.metadata = ((uint64_t)Slice.elementCount << 32) | low;
+      gpu_storage.UAVTexelBuffer.padding[0] = uavBuffer.current()->gpuAddress();
+      gpu_storage.UAVTexelBuffer.padding[1] = uavBuffer.current()->gpuAddress() + Slice.byteOffset;
     }
     return S_OK;
   }
 
   HRESULT
-  AddUnorderedAccessView(UINT Index, Buffer *UAVBuffer, BufferSlice Slice, Buffer *Counter, UINT CounterOffsetInBytes) override {
+  AddUnorderedAccessView(UINT Index, Buffer &uavBuffer, BufferSlice Slice, Buffer *Counter, UINT CounterOffsetInBytes) override {
     if (Index >= descriptors_.size())
       return FAIL(E_INVALIDARG);
     auto &cpu_storage = descriptors_[Index];
     cpu_storage.type = ShaderVisibleDescriptorType::UAVBuffer;
-    cpu_storage.UAVBuffer.buffer = UAVBuffer;
+    cpu_storage.UAVBuffer.buffer = &uavBuffer;
     cpu_storage.UAVBuffer.slice = Slice;
     if (mapped_argument_buffer_) {
       auto &gpu_storage = mapped_argument_buffer_[Index];
-      if (UAVBuffer) {
-        gpu_storage.UAVBuffer.pointer = UAVBuffer->current()->gpuAddress() + Slice.byteOffset;
-        gpu_storage.UAVBuffer.metadata = Slice.byteLength;
-        gpu_storage.UAVBuffer.counter_pointer = Counter ? Counter->current()->gpuAddress() + CounterOffsetInBytes : 0;
-      } else {
-        gpu_storage.UAVBuffer.pointer = device_->GetNullBuffer();
-        gpu_storage.UAVBuffer.metadata = 0;
-        gpu_storage.UAVBuffer.counter_pointer = 0;
-      }
+      gpu_storage.UAVBuffer.pointer = uavBuffer.current()->gpuAddress() + Slice.byteOffset;
+      gpu_storage.UAVBuffer.metadata = Slice.byteLength;
+      gpu_storage.UAVBuffer.counter_pointer = Counter ? Counter->current()->gpuAddress() + CounterOffsetInBytes : 0;
     }
     return S_OK;
   }
 
-  HRESULT AddShaderResourceView(UINT Index, Buffer *Buffer, BufferViewKey View, BufferSlice Slice) override {
+  HRESULT AddShaderResourceView(UINT Index, Buffer &buffer, BufferViewKey View, BufferSlice Slice) override {
     if (Index >= descriptors_.size())
       return FAIL(E_INVALIDARG);
     auto &cpu_storage = descriptors_[Index];
     cpu_storage.type = ShaderVisibleDescriptorType::SRVTexelBuffer;
-    cpu_storage.SRVTexelBuffer.buffer = Buffer;
+    cpu_storage.SRVTexelBuffer.buffer = &buffer;
     cpu_storage.SRVTexelBuffer.slice = Slice;
     cpu_storage.SRVTexelBuffer.view = View;
     if (mapped_argument_buffer_) { 
       auto &gpu_storage = mapped_argument_buffer_[Index];
-      if (Buffer) {
-        auto [buffer_view, first] = Buffer->view_(View, *Buffer->current(), Slice.firstElement);
-        uint32_t low = buffer_view.gpu_resource_id
-            ? uint32_t(first)
-            : (SM50_TEXEL_BUFFER_METADATA_SPARSE | uint32_t(ORIGINAL_FORMAT(Buffer->pixelFormat(View))));
-        gpu_storage.UAVTexelBuffer.resource_id = buffer_view.gpu_resource_id;
-        gpu_storage.UAVTexelBuffer.metadata = ((uint64_t)Slice.elementCount << 32) | low;
-        gpu_storage.UAVTexelBuffer.padding[1] = Buffer->current()->gpuAddress() + Slice.byteOffset;
-      } else {
-        gpu_storage.UAVTexelBuffer.resource_id = 0;
-        gpu_storage.UAVTexelBuffer.metadata = 0;
-        gpu_storage.UAVTexelBuffer.padding[1] = 0;
-      }
+      auto [buffer_view, first] = buffer.view_(View, *buffer.current(), Slice.firstElement);
+      uint32_t low = buffer_view.gpu_resource_id
+          ? uint32_t(first)
+          : (SM50_TEXEL_BUFFER_METADATA_SPARSE | uint32_t(ORIGINAL_FORMAT(buffer.pixelFormat(View))));
+      gpu_storage.UAVTexelBuffer.resource_id = buffer_view.gpu_resource_id;
+      gpu_storage.UAVTexelBuffer.metadata = ((uint64_t)Slice.elementCount << 32) | low;
+      gpu_storage.UAVTexelBuffer.padding[1] = buffer.current()->gpuAddress() + Slice.byteOffset;
     }
     return S_OK;
   }
@@ -419,22 +400,17 @@ public:
     return S_OK;
   }
 
-  HRESULT AddShaderResourceView(UINT Index, Buffer *Buffer, BufferSlice Slice) override {
+  HRESULT AddShaderResourceView(UINT Index, Buffer &buffer, BufferSlice Slice) override {
     if (Index >= descriptors_.size())
       return FAIL(E_INVALIDARG);
     auto &cpu_storage = descriptors_[Index];
     cpu_storage.type = ShaderVisibleDescriptorType::SRVBuffer;
-    cpu_storage.SRVBuffer.buffer = Buffer;
+    cpu_storage.SRVBuffer.buffer = &buffer;
     cpu_storage.SRVBuffer.slice = Slice;
     if (mapped_argument_buffer_) {
       auto &gpu_storage = mapped_argument_buffer_[Index];
-      if (Buffer) {
-        gpu_storage.SRVBuffer.pointer = Buffer->current()->gpuAddress() + Slice.byteOffset;
-        gpu_storage.SRVBuffer.metadata = Slice.byteLength;
-      } else {
-        gpu_storage.SRVBuffer.pointer = device_->GetNullBuffer();
-        gpu_storage.SRVBuffer.metadata = 0;
-      }
+      gpu_storage.SRVBuffer.pointer = buffer.current()->gpuAddress() + Slice.byteOffset;
+      gpu_storage.SRVBuffer.metadata = Slice.byteLength;
     }
     return S_OK;
   }

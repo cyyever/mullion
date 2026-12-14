@@ -21,7 +21,7 @@ main() {
       declaration.m_Operands[0].m_WriteMask = D3D10_SB_OPERAND_4_COMPONENT_MASK_ALL;
       declaration.m_InputPSDeclSIV.Name = name;
       declaration.m_InputPSDeclSIV.InterpolationMode = D3D10_SB_INTERPOLATION_LINEAR_NOPERSPECTIVE;
-      handle_signature(input, output, declaration, &shader, 0);
+      handle_signature(input, output, declaration, shader, 0);
 
       unsigned expected = name == supported;
       if (shader.signature_handlers.size() != expected || shader.func_signature.InputCount() != expected ||

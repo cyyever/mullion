@@ -141,7 +141,7 @@ struct ShaderVisibleDescriptorCPUStorage {
 class alignas(MULLION_PAGE_SIZE) MTLD3D12DescriptorHeap : public ID3D12DescriptorHeap {
 public:
   virtual HRESULT AddShaderResourceView(
-      UINT Index, Texture *Texture, TextureViewKey View, FLOAT ResourceMinLODClamp, std::array<float, 2> BorderRange,
+      UINT Index, Texture &texture, TextureViewKey View, FLOAT ResourceMinLODClamp, std::array<float, 2> BorderRange,
       bool Multisample
   ) = 0;
 
@@ -153,18 +153,18 @@ public:
   // FirstWSlice and WSize: a 3D view's W range, which the shader applies (a Metal view cannot select it).
   // MinMipFeedback: a sampler feedback map of that kind, which records LODs before their clamps
   virtual HRESULT AddUnorderedAccessView(
-      UINT Index, Texture *Texture, TextureViewKey View, UINT FirstWSlice, UINT WSize, bool MinMipFeedback = false
+      UINT Index, Texture &texture, TextureViewKey View, UINT FirstWSlice, UINT WSize, bool MinMipFeedback = false
   ) = 0;
 
-  virtual HRESULT AddUnorderedAccessView(UINT Index, Buffer *Buffer, BufferViewKey View, BufferSlice Slice) = 0;
+  virtual HRESULT AddUnorderedAccessView(UINT Index, Buffer &buffer, BufferViewKey View, BufferSlice Slice) = 0;
 
   virtual HRESULT AddUnorderedAccessView(
-      UINT Index, Buffer *UAVBuffer, BufferSlice Slice, Buffer *Counter, UINT CounterOffsetInBytes
+      UINT Index, Buffer &uavBuffer, BufferSlice Slice, Buffer *Counter, UINT CounterOffsetInBytes
   ) = 0;
 
-  virtual HRESULT AddShaderResourceView(UINT Index, Buffer *Buffer, BufferViewKey View, BufferSlice Slice) = 0;
+  virtual HRESULT AddShaderResourceView(UINT Index, Buffer &buffer, BufferViewKey View, BufferSlice Slice) = 0;
 
-  virtual HRESULT AddShaderResourceView(UINT Index, Buffer *Buffer, BufferSlice Slice) = 0;
+  virtual HRESULT AddShaderResourceView(UINT Index, Buffer &buffer, BufferSlice Slice) = 0;
 
   virtual HRESULT AddShaderResourceView(UINT Index, D3D12_SHADER_RESOURCE_VIEW_DESC const *pDesc) = 0;
 

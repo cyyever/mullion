@@ -1239,27 +1239,27 @@ dxil_program_valid(const void *part, size_t size) {
 
 llvm::Error
 read_dxil(
-    const void *part, SM50ShaderInternal *shader, CSignatureParser &inputParser, CSignatureParser5 &outputParser,
+    const void *part, SM50ShaderInternal &shader, CSignatureParser &inputParser, CSignatureParser5 &outputParser,
     CSignatureParser &patchParser
 ) {
   // DxilProgramHeader: version, size, then DxilBitcodeHeader: magic, version, offset, size (dxil_program_valid)
   auto header = (const uint32_t *)part;
-  shader->shader_type = (D3D10_SB_TOKENIZED_PROGRAM_TYPE)(header[0] >> 16);
+  shader.shader_type = (D3D10_SB_TOKENIZED_PROGRAM_TYPE)(header[0] >> 16);
   // a mesh or amplification shader has no DXBC counterpart: its stage is built here (convert_dxil_mesh_stage)
   bool mesh_stage =
-      shader->shader_type == D3D12_SB_MESH_SHADER || shader->shader_type == D3D12_SB_AMPLIFICATION_SHADER;
+      shader.shader_type == D3D12_SB_MESH_SHADER || shader.shader_type == D3D12_SB_AMPLIFICATION_SHADER;
   // a library's functions are ray tracing shaders, each compiled on its own (convert_dxil_ray_shader)
-  bool library = shader->shader_type == kShaderLibrary;
-  if (!library && shader->shader_type != D3D10_SB_PIXEL_SHADER && shader->shader_type != D3D10_SB_VERTEX_SHADER &&
-      shader->shader_type != D3D11_SB_HULL_SHADER && shader->shader_type != D3D11_SB_DOMAIN_SHADER &&
-      shader->shader_type != D3D10_SB_GEOMETRY_SHADER && shader->shader_type != D3D11_SB_COMPUTE_SHADER && !mesh_stage)
+  bool library = shader.shader_type == kShaderLibrary;
+  if (!library && shader.shader_type != D3D10_SB_PIXEL_SHADER && shader.shader_type != D3D10_SB_VERTEX_SHADER &&
+      shader.shader_type != D3D11_SB_HULL_SHADER && shader.shader_type != D3D11_SB_DOMAIN_SHADER &&
+      shader.shader_type != D3D10_SB_GEOMETRY_SHADER && shader.shader_type != D3D11_SB_COMPUTE_SHADER && !mesh_stage)
     return make_error<UnsupportedFeature>(std::format("DXIL shader kind {} is not supported yet", header[0] >> 16));
-  shader->dxil.assign((const char *)&header[2] + header[4], header[5]);
+  shader.dxil.assign((const char *)&header[2] + header[4], header[5]);
 
-  auto &info = shader->shader_info;
+  auto &info = shader.shader_info;
   LLVMContext context;
 
-  auto module = parse(shader->dxil, context);
+  auto module = parse(shader.dxil, context);
   if (!module)
     return module.takeError();
   auto &M = **module;
@@ -1324,7 +1324,7 @@ read_dxil(
       if (!f || !kind)
         continue;
       auto size = [&](uint64_t t) { return tag(properties, t) ? (uint32_t)md_uint(*tag(properties, t)) : 0; };
-      shader->ray_shaders.push_back({.name=f->getName().str(), .info={.kind=(uint32_t)md_uint(*kind), .payload_size=size(6), .attribute_size=size(7), .calls=ray_calls(*f)}});
+      shader.ray_shaders.push_back({.name=f->getName().str(), .info={.kind=(uint32_t)md_uint(*kind), .payload_size=size(6), .attribute_size=size(7), .calls=ray_calls(*f)}});
     }
     return Error::success();
   }
@@ -1377,8 +1377,8 @@ read_dxil(
            name == D3D10_SB_NAME_IS_FRONT_FACE || name == D3D10_SB_NAME_SAMPLE_INDEX ||
            name == D3D12_SB_NAME_SHADING_RATE;
   };
-  bool pixel = shader->shader_type == D3D10_SB_PIXEL_SHADER, hull = shader->shader_type == D3D11_SB_HULL_SHADER,
-       domain = shader->shader_type == D3D11_SB_DOMAIN_SHADER, geometry = shader->shader_type == D3D10_SB_GEOMETRY_SHADER;
+  bool pixel = shader.shader_type == D3D10_SB_PIXEL_SHADER, hull = shader.shader_type == D3D11_SB_HULL_SHADER,
+       domain = shader.shader_type == D3D11_SB_DOMAIN_SHADER, geometry = shader.shader_type == D3D10_SB_GEOMETRY_SHADER;
   // one declaration per register and system value, as in DXBC: clip and cull distances packed into one register
   // share it. user values keep one declaration per element, since the handlers name them by register and mask.
   // key: opcode, operand type, register, system value, element id (user values only), interpolation, phase (a hull
@@ -1474,9 +1474,9 @@ read_dxil(
         else if (auto call = dyn_cast<CallInst>(&I); call && is_dx_op(call) && call->getType()->isIntegerTy(64) &&
                  (opcode(call) == AtomicBinOp || opcode(call) == AtomicCompareExchange)) {
           atomics64.push_back(call);
-          shader->device_atomics64_native &= native_extreme(call);
+          shader.device_atomics64_native &= native_extreme(call);
         }
-  shader->device_atomics64 = !atomics64.empty() && !buffer_split(atomics64, info);
+  shader.device_atomics64 = !atomics64.empty() && !buffer_split(atomics64, info);
   // threadgroups work together when one waits for what another does: a loop that reads globally coherent memory
   auto coherent = [&](Value *handle) {
     auto made = dyn_cast<CallInst>(handle);
@@ -1505,7 +1505,7 @@ read_dxil(
             case TextureLoad:
             case AtomicBinOp:
             case AtomicCompareExchange:
-              shader->groups_work_together |= coherent(call->getArgOperand(1));
+              shader.groups_work_together |= coherent(call->getArgOperand(1));
             }
   }
   for (auto [op, type] : attribute_inputs)
@@ -1513,65 +1513,65 @@ read_dxil(
       declare(D3D10_SB_OPCODE_DCL_INPUT, type, 0, 0, D3D10_SB_NAME_UNDEFINED, 0, ~0u);
   info.discards = used_ops.contains(Discard);
   if (used_ops.contains(SampleIndex))
-    shader->func_signature.DefineInput(air::InputSampleIndex{});
+    shader.func_signature.DefineInput(air::InputSampleIndex{});
   for (auto op : {BufferStore, RawBufferStore, TextureStore, AtomicBinOp, AtomicCompareExchange, BufferUpdateCounter,
                   WriteSamplerFeedback, WriteSamplerFeedbackBias, WriteSamplerFeedbackLevel, WriteSamplerFeedbackGrad})
-    shader->writes_resources |= used_ops.contains(op);
+    shader.writes_resources |= used_ops.contains(op);
   // a SIMD group's lane and width are inputs of every Metal stage but vertex, for the operations that read them
   auto used = [&](std::initializer_list<uint32_t> ops) {
     return std::ranges::any_of(ops, [&](auto op) { return used_ops.contains(op); });
   };
-  bool compute = shader->shader_type == D3D11_SB_COMPUTE_SHADER;
-  if (shader->shader_type == D3D10_SB_PIXEL_SHADER && info.discards &&
+  bool compute = shader.shader_type == D3D11_SB_COMPUTE_SHADER;
+  if (shader.shader_type == D3D10_SB_PIXEL_SHADER && info.discards &&
       (used({IsHelperLane, WaveAllBitCount, WavePrefixBitCount, WriteSamplerFeedback, WriteSamplerFeedbackBias,
              WriteSamplerFeedbackLevel, WriteSamplerFeedbackGrad, AtomicBinOp, AtomicCompareExchange}) ||
        std::ranges::any_of(used_ops, [](uint32_t op) {
          return (op >= WaveIsFirstLane && op <= WavePrefixOp) || (op >= WaveMatch && op <= WaveMultiPrefixBitCount);
        })))
-    shader->func_signature.DefineInput(air::InputInputCoverage{});
-  if (shader->shader_type != D3D10_SB_VERTEX_SHADER &&
+    shader.func_signature.DefineInput(air::InputInputCoverage{});
+  if (shader.shader_type != D3D10_SB_VERTEX_SHADER &&
       (used({WaveIsFirstLane, WaveGetLaneIndex, WaveGetLaneCount, WavePrefixOp, WavePrefixBitCount,
              WaveMultiPrefixOp, WaveMultiPrefixBitCount}) ||
        (compute && used({DerivFineX, DerivFineY})) ||
        (!feedback_merge_skipped() &&
         used({WriteSamplerFeedback, WriteSamplerFeedbackBias, WriteSamplerFeedbackLevel, WriteSamplerFeedbackGrad})))) {
-    shader->func_signature.DefineInput(air::InputThreadIndexInSIMDGroup{});
-    shader->func_signature.DefineInput(air::InputThreadsPerSIMDGroup{});
+    shader.func_signature.DefineInput(air::InputThreadIndexInSIMDGroup{});
+    shader.func_signature.DefineInput(air::InputThreadsPerSIMDGroup{});
   }
   info.use_msad = used_ops.contains(Msad);
 
   // kDxilShaderFlagsTag, whose bit 3 is ForceEarlyDepthStencil
   if (auto flags = tag(entry.properties, 0); flags && (md_uint(*flags) & (1u << 3)))
-    shader->func_signature.UseEarlyFragmentTests();
+    shader.func_signature.UseEarlyFragmentTests();
   // kDxilNumThreadsTag
   if (auto threads = tag(entry.properties, 4)) {
     auto xyz = cast<MDNode>(threads->get());
     for (unsigned i = 0; i < 3; i++)
-      shader->threadgroup_size[i] = md_uint(xyz->getOperand(i));
-    shader->func_signature.UseMaxWorkgroupSize(
-        shader->threadgroup_size[0] * shader->threadgroup_size[1] * shader->threadgroup_size[2]
+      shader.threadgroup_size[i] = md_uint(xyz->getOperand(i));
+    shader.func_signature.UseMaxWorkgroupSize(
+        shader.threadgroup_size[0] * shader.threadgroup_size[1] * shader.threadgroup_size[2]
     );
   }
   // kDxilMSStateTag: threads, vertex and primitive limits, topology (1 lines, 2 triangles), payload bytes.
   // kDxilASStateTag: threads, payload bytes
   auto mesh_threads = [&](const MDOperand &xyz) {
     for (unsigned i = 0; i < 3; i++)
-      shader->threadgroup_size[i] = md_uint(cast<MDNode>(xyz.get())->getOperand(i));
+      shader.threadgroup_size[i] = md_uint(cast<MDNode>(xyz.get())->getOperand(i));
   };
   if (auto state = tag(entry.properties, 9)) {
     auto ms = cast<MDNode>(state->get());
     mesh_threads(ms->getOperand(0));
-    shader->mesh_max_vertices = md_uint(ms->getOperand(1));
-    shader->mesh_max_primitives = md_uint(ms->getOperand(2));
-    shader->mesh_lines = md_uint(ms->getOperand(3)) == 1;
-    shader->payload_size = md_uint(ms->getOperand(4));
+    shader.mesh_max_vertices = md_uint(ms->getOperand(1));
+    shader.mesh_max_primitives = md_uint(ms->getOperand(2));
+    shader.mesh_lines = md_uint(ms->getOperand(3)) == 1;
+    shader.payload_size = md_uint(ms->getOperand(4));
   }
   if (auto state = tag(entry.properties, 10)) {
     auto as = cast<MDNode>(state->get());
     mesh_threads(as->getOperand(0));
-    shader->payload_size = md_uint(as->getOperand(1));
+    shader.payload_size = md_uint(as->getOperand(1));
   }
-  if (shader->shader_type == D3D12_SB_MESH_SHADER) {
+  if (shader.shader_type == D3D12_SB_MESH_SHADER) {
     // each element with the semantic the container's signature gives its register
     auto outputs = [&](auto &elements, const CSignatureParser &parser, auto &to) {
       const D3D11_SIGNATURE_PARAMETER *params;
@@ -1588,8 +1588,8 @@ read_dxil(
         to.push_back(output);
       }
     };
-    outputs(entry.output, *outputParser.Signature(0), shader->mesh_outputs[0]);
-    outputs(entry.patch, patchParser, shader->mesh_outputs[1]);
+    outputs(entry.output, *outputParser.Signature(0), shader.mesh_outputs[0]);
+    outputs(entry.patch, patchParser, shader.mesh_outputs[1]);
   }
   // kDxilWaveSizeTag, a number or (DXIL 1.8) a tuple starting with it; kDxilRangedWaveSizeTag (SM 6.8), a tuple of the
   // least, the most (0: the least alone) and the preferred size, which is a hint (DxilMetadataHelper.h)
@@ -1604,7 +1604,7 @@ read_dxil(
   }
   // SM 6.6 quads: in groups with even X and Y, 2x2 blocks of thread IDs. Metal's are four consecutive threads, which
   // other groups' quads already are, so these groups' IDs are derived from the flattened one and the group's
-  auto &n = shader->threadgroup_size;
+  auto &n = shader.threadgroup_size;
   info.quads_2d = compute && n[0] % 2 == 0 && n[1] % 2 == 0 &&
                   used(
                       {DerivCoarseX, DerivCoarseY, DerivFineX, DerivFineY, Sample, SampleBias, SampleCmp, SampleCmpBias,
@@ -1618,42 +1618,42 @@ read_dxil(
   // kDxilGSStateTag: input primitive, max vertices, active streams, output topology, instances. the enums are DXBC's
   if (auto state = tag(entry.properties, 1)) {
     auto gs = cast<MDNode>(state->get());
-    shader->gs_input_primitive = (D3D10_SB_PRIMITIVE)md_uint(gs->getOperand(0));
-    shader->gs_max_vertex_output = md_uint(gs->getOperand(1));
-    shader->gs_output_topology = (D3D10_SB_PRIMITIVE_TOPOLOGY)md_uint(gs->getOperand(3));
-    shader->gs_instance_count = md_uint(gs->getOperand(4));
+    shader.gs_input_primitive = (D3D10_SB_PRIMITIVE)md_uint(gs->getOperand(0));
+    shader.gs_max_vertex_output = md_uint(gs->getOperand(1));
+    shader.gs_output_topology = (D3D10_SB_PRIMITIVE_TOPOLOGY)md_uint(gs->getOperand(3));
+    shader.gs_instance_count = md_uint(gs->getOperand(4));
   }
   // kDxilDSStateTag: domain, input control points. kDxilHSStateTag: patch-constant function, input and output
   // control points, domain, partitioning, output primitive, max factor. the enums are DXBC's
   if (auto state = tag(entry.properties, 2)) {
     auto ds = cast<MDNode>(state->get());
-    shader->tessellation_domain = (D3D11_SB_TESSELLATOR_DOMAIN)md_uint(ds->getOperand(0));
-    shader->input_control_point_count = md_uint(ds->getOperand(1));
+    shader.tessellation_domain = (D3D11_SB_TESSELLATOR_DOMAIN)md_uint(ds->getOperand(0));
+    shader.input_control_point_count = md_uint(ds->getOperand(1));
   }
   Function *patch_constant = nullptr;
   if (auto state = tag(entry.properties, 3)) {
     auto hs = cast<MDNode>(state->get());
     patch_constant = mdconst::extract<Function>(hs->getOperand(0));
-    shader->input_control_point_count = md_uint(hs->getOperand(1));
-    shader->output_control_point_count = md_uint(hs->getOperand(2));
-    shader->tessellation_domain = (D3D11_SB_TESSELLATOR_DOMAIN)md_uint(hs->getOperand(3));
-    shader->tessellation_partition = (D3D11_SB_TESSELLATOR_PARTITIONING)md_uint(hs->getOperand(4));
-    shader->tessellator_output_primitive = (D3D11_SB_TESSELLATOR_OUTPUT_PRIMITIVE)md_uint(hs->getOperand(5));
-    shader->max_tesselation_factor = mdconst::extract<ConstantFP>(hs->getOperand(6))->getValueAPF().convertToFloat();
+    shader.input_control_point_count = md_uint(hs->getOperand(1));
+    shader.output_control_point_count = md_uint(hs->getOperand(2));
+    shader.tessellation_domain = (D3D11_SB_TESSELLATOR_DOMAIN)md_uint(hs->getOperand(3));
+    shader.tessellation_partition = (D3D11_SB_TESSELLATOR_PARTITIONING)md_uint(hs->getOperand(4));
+    shader.tessellator_output_primitive = (D3D11_SB_TESSELLATOR_OUTPUT_PRIMITIVE)md_uint(hs->getOperand(5));
+    shader.max_tesselation_factor = mdconst::extract<ConstantFP>(hs->getOperand(6))->getValueAPF().convertToFloat();
     // the control-point function runs once per output point, the patch-constant function once
-    shader->hull_maximum_threads_per_patch =
-        std::max({shader->input_control_point_count, shader->output_control_point_count, 1u});
+    shader.hull_maximum_threads_per_patch =
+        std::max({shader.input_control_point_count, shader.output_control_point_count, 1u});
     info.no_control_point_phase_passthrough = true;
     info.output_control_point_read = used_ops.contains(LoadOutputControlPoint);
   }
 
   // the stage runs its entry function where the DXBC path runs its instructions. a hull shader runs it as DXBC's
   // control-point phase, then its patch-constant function as one fork phase, each ending in a threadgroup barrier
-  auto block = [&](const char *name) { return shader->bbs.emplace_back(std::make_unique<BasicBlock>(name)).get(); };
+  auto block = [&](const char *name) { return shader.bbs.emplace_back(std::make_unique<BasicBlock>(name)).get(); };
   auto phase = [&](BasicBlock *from, uint32_t instances, Function *function) {
     auto active = block("dxil_phase"), sync = block("dxil_phase_end");
     from->target = BasicBlockInstanceBarrier{.instance_count=instances, .active=active, .sync=sync};
-    active->target = BasicBlockDXIL{.shader=shader, .function=function->getName().str(), .next=sync};
+    active->target = BasicBlockDXIL{.shader=&shader, .function=function->getName().str(), .next=sync};
     sync->instructions.push_back(
         InstSync{
             .uav_boundary = InstSync::UAVBoundary::none,
@@ -1666,13 +1666,13 @@ read_dxil(
   auto start = block("dxil_start"), end = block("dxil_end");
   end->target = BasicBlockReturn{};
   if (!patch_constant) {
-    start->target = BasicBlockDXIL{.shader=shader, .function=entry.function->getName().str(), .next=end};
+    start->target = BasicBlockDXIL{.shader=&shader, .function=entry.function->getName().str(), .next=end};
     return Error::success();
   }
-  auto last = phase(phase(start, shader->output_control_point_count, entry.function), 1, patch_constant);
+  auto last = phase(phase(start, shader.output_control_point_count, entry.function), 1, patch_constant);
   // control points the patch-constant function reads were kept in threadgroup memory; they are copied out last
   if (info.output_control_point_read)
-    last->target = BasicBlockHullShaderWriteOutput{.instance_count=shader->output_control_point_count, .epilogue=end};
+    last->target = BasicBlockHullShaderWriteOutput{.instance_count=shader.output_control_point_count, .epilogue=end};
   else
     last->target = BasicBlockUnconditionalBranch{end};
   return Error::success();
@@ -1680,12 +1680,12 @@ read_dxil(
 
 llvm::Expected<llvm::BasicBlock *>
 convert_dxil(
-    SM50ShaderInternal *shader, context &ctx, const std::string &function, llvm::BasicBlock *epilogue,
+    SM50ShaderInternal &shader, context &ctx, const std::string &function, llvm::BasicBlock *epilogue,
     std::unique_ptr<llvm::Module> linked, ShaderInfo *linked_info
 ) {
   // a required wave size runs only on a GPU whose SIMD groups have it (SM 6.6), a range only on one whose size is in
   // it (SM 6.8: "the shader is compiled for and will only run with a wave size in this range")
-  auto &waves = shader->shader_info;
+  auto &waves = shader.shader_info;
   if (waves.wave_size && ctx.simd_width && (ctx.simd_width < waves.wave_size || ctx.simd_width > waves.wave_size_max))
     return make_error<UnsupportedFeature>(
         waves.wave_size == waves.wave_size_max
@@ -1695,7 +1695,7 @@ convert_dxil(
                   ctx.simd_width
               )
     );
-  auto module = linked ? Expected<std::unique_ptr<Module>>(std::move(linked)) : parse(shader->dxil, ctx.llvm);
+  auto module = linked ? Expected<std::unique_ptr<Module>>(std::move(linked)) : parse(shader.dxil, ctx.llvm);
   if (!module)
     return module.takeError();
   auto entry = read_entry(**module, function); // the signatures, which outlive the module
@@ -1929,7 +1929,7 @@ convert_dxil(
 
   auto &ir = ctx.builder;
   auto &air = ctx.air;
-  auto &info = linked_info ? *linked_info : shader->shader_info;
+  auto &info = linked_info ? *linked_info : shader.shader_info;
   Converter dxbc(air, ctx, ctx.resource);
 
   struct Handle {
@@ -1953,7 +1953,7 @@ convert_dxil(
   // order the payload as they order groupshared memory. Otherwise (a local variable, atomics, another variable)
   // DispatchMesh copies it as before
   bool direct_payload = false;
-  if (ctx.direct_payload && shader->shader_type == D3D12_SB_AMPLIFICATION_SHADER) {
+  if (ctx.direct_payload && shader.shader_type == D3D12_SB_AMPLIFICATION_SHADER) {
     GlobalVariable *sent = nullptr;
     std::vector<CallInst *> dispatches;
     bool one = true;
@@ -1991,7 +1991,7 @@ convert_dxil(
       return true;
     };
     if (sent && !dispatches.empty() && sent->getAddressSpace() == (unsigned)air::AddressSpace::threadgroup &&
-        layout.getTypeAllocSize(sent->getValueType()) <= std::max(shader->payload_size, 4u) && plain(sent)) {
+        layout.getTypeAllocSize(sent->getValueType()) <= std::max(shader.payload_size, 4u) && plain(sent)) {
       for (auto call : dispatches)
         call->setArgOperand(4, UndefValue::get(call->getArgOperand(4)->getType()));
       IRBuilder<> b(&*ctx.function->getEntryBlock().getFirstInsertionPt());
@@ -2177,11 +2177,11 @@ convert_dxil(
   DenseMap<CallInst *, uint32_t> position_of;
   bool staged_positions = false, culls = false;
   uint32_t cull_distances = 0;
-  if (shader->shader_type == D3D12_SB_MESH_SHADER) {
+  if (shader.shader_type == D3D12_SB_MESH_SHADER) {
     std::map<std::pair<llvm::BasicBlock *, Value *>, uint32_t> groups;
     std::vector<uint32_t> stored;
     for (auto call : calls) {
-      if (opcode(call) != StoreVertexOutput || shader->mesh_outputs[0][constant(arg(call, 1))].semantic != SemanticPosition)
+      if (opcode(call) != StoreVertexOutput || shader.mesh_outputs[0][constant(arg(call, 1))].semantic != SemanticPosition)
         continue;
       auto [group, added] = groups.try_emplace({call->getParent(), arg(call, 5)}, positions.size());
       if (added) {
@@ -2193,10 +2193,10 @@ convert_dxil(
       stored[group->second] |= 1u << constant(arg(call, 3));
     }
     staged_positions = std::ranges::any_of(stored, [](uint32_t mask) { return mask != 0xf; });
-    for (auto &e : shader->mesh_outputs[0])
+    for (auto &e : shader.mesh_outputs[0])
       if (e.semantic == SemanticCullDistance)
         cull_distances += e.rows * e.cols;
-    for (auto &e : shader->mesh_outputs[1])
+    for (auto &e : shader.mesh_outputs[1])
       culls |= e.semantic == SemanticCullPrimitive;
   }
   auto threadgroup = [&](Type *type) {
@@ -2211,9 +2211,9 @@ convert_dxil(
     return ir.CreateInBoundsGEP(array->getValueType(), array, indices);
   };
   auto i8 = ir.getInt8Ty();
-  uint32_t corners = shader->mesh_lines ? 2 : 3;
+  uint32_t corners = shader.mesh_lines ? 2 : 3;
   // a line that is culled, by its distances or by the shader, is collapsed to a point instead of being marked culled
-  bool collapsed_lines = ctx.collapse_culled_lines && shader->mesh_lines && (culls || cull_distances);
+  bool collapsed_lines = ctx.collapse_culled_lines && shader.mesh_lines && (culls || cull_distances);
   GlobalVariable *staged_position = nullptr, *staged_distance = nullptr, *staged_index = nullptr, *staged_culled = nullptr;
   // conservative rasterization keeps every output for the group's triangles (io_binding_map::ConservativeMesh): a vertex's
   // varyings, position and clip distances, a primitive's varyings, ID, layer and viewport, as 32-bit words
@@ -2222,10 +2222,10 @@ convert_dxil(
   uint32_t clip_count = 0, vertex_columns = 0, primitive_columns = 0;
   bool primitive_outputs[3] = {}; // ID, layer, viewport
   if (cm) {
-    for (auto &e : shader->mesh_outputs[0])
+    for (auto &e : shader.mesh_outputs[0])
       if (e.semantic == SemanticClipDistance)
         clip_count += e.rows * e.cols;
-    for (auto &e : shader->mesh_outputs[1]) {
+    for (auto &e : shader.mesh_outputs[1]) {
       primitive_outputs[0] |= e.semantic == SemanticPrimitiveID;
       primitive_outputs[1] |= e.semantic == SemanticRenderTargetArrayIndex;
       primitive_outputs[2] |= e.semantic == SemanticViewportArrayIndex;
@@ -2257,30 +2257,30 @@ convert_dxil(
     IRBuilder<>::InsertPointGuard guard(ir);
     ir.SetInsertPoint(&*ctx.function->getEntryBlock().getFirstInsertionPt());
     conservative_vertices =
-        threadgroup(ArrayType::get(ArrayType::get(ir.getInt32Ty(), vertex_columns), std::max(shader->mesh_max_vertices, 1u)));
+        threadgroup(ArrayType::get(ArrayType::get(ir.getInt32Ty(), vertex_columns), std::max(shader.mesh_max_vertices, 1u)));
     conservative_primitives = threadgroup(
-        ArrayType::get(ArrayType::get(ir.getInt32Ty(), primitive_columns), std::max(shader->mesh_max_primitives, 1u))
+        ArrayType::get(ArrayType::get(ir.getInt32Ty(), primitive_columns), std::max(shader.mesh_max_primitives, 1u))
     );
-    staged_index = threadgroup(ArrayType::get(ArrayType::get(i8, corners), std::max(shader->mesh_max_primitives, 1u)));
+    staged_index = threadgroup(ArrayType::get(ArrayType::get(i8, corners), std::max(shader.mesh_max_primitives, 1u)));
     if (cull_distances)
-      staged_distance = threadgroup(ArrayType::get(ArrayType::get(i8, cull_distances), shader->mesh_max_vertices));
+      staged_distance = threadgroup(ArrayType::get(ArrayType::get(i8, cull_distances), shader.mesh_max_vertices));
     if (culls)
-      staged_culled = threadgroup(ArrayType::get(i8, shader->mesh_max_primitives));
+      staged_culled = threadgroup(ArrayType::get(i8, shader.mesh_max_primitives));
   } else if (staged_positions || cull_distances || collapsed_lines) {
     keep_counts();
     IRBuilder<>::InsertPointGuard guard(ir);
     ir.SetInsertPoint(&*ctx.function->getEntryBlock().getFirstInsertionPt());
     if (staged_positions)
-      staged_position = threadgroup(ArrayType::get(ArrayType::get(ir.getFloatTy(), 4), shader->mesh_max_vertices));
+      staged_position = threadgroup(ArrayType::get(ArrayType::get(ir.getFloatTy(), 4), shader.mesh_max_vertices));
     if (cull_distances) {
       // a distance as whether it puts its vertex out: negative or NaN
-      staged_distance = threadgroup(ArrayType::get(ArrayType::get(i8, cull_distances), shader->mesh_max_vertices));
-      staged_index = threadgroup(ArrayType::get(ArrayType::get(i8, corners), shader->mesh_max_primitives));
+      staged_distance = threadgroup(ArrayType::get(ArrayType::get(i8, cull_distances), shader.mesh_max_vertices));
+      staged_index = threadgroup(ArrayType::get(ArrayType::get(i8, corners), shader.mesh_max_primitives));
       if (culls)
-        staged_culled = threadgroup(ArrayType::get(i8, shader->mesh_max_primitives));
+        staged_culled = threadgroup(ArrayType::get(i8, shader.mesh_max_primitives));
     } else if (collapsed_lines) {
-      staged_index = threadgroup(ArrayType::get(ArrayType::get(i8, corners), shader->mesh_max_primitives));
-      staged_culled = threadgroup(ArrayType::get(i8, shader->mesh_max_primitives));
+      staged_index = threadgroup(ArrayType::get(ArrayType::get(i8, corners), shader.mesh_max_primitives));
+      staged_culled = threadgroup(ArrayType::get(i8, shader.mesh_max_primitives));
     }
   }
   // runs `body` for 0 to count - 1, at least once, before `at`
@@ -2507,7 +2507,7 @@ convert_dxil(
   std::array<Value *, 3> quad_thread{};
   auto group_thread = [&](unsigned c) {
     if (!quad_thread[0]) {
-      auto &n = shader->threadgroup_size;
+      auto &n = shader.threadgroup_size;
       IRBuilder<>::InsertPointGuard guard(ir);
       ir.SetInsertPoint(&*ctx.function->getEntryBlock().getFirstInsertionPt());
       auto flat = ctx.resource.thread_id_in_group_flat_arg;
@@ -2524,7 +2524,7 @@ convert_dxil(
   // compute thread IDs (ThreadId to FlattenedThreadIdInGroup), from the quads when they are 2x2 blocks
   auto thread_input = [&](uint32_t op, uint32_t c) -> Value * {
     using shader::common::InputAttribute;
-    auto &n = shader->threadgroup_size;
+    auto &n = shader.threadgroup_size;
     if (!info.quads_2d || op == GroupId) {
       const InputAttribute inputs[] = {
           InputAttribute::ThreadId, InputAttribute::ThreadGroupId, InputAttribute::ThreadIdInGroup,
@@ -2616,7 +2616,7 @@ convert_dxil(
   bool simd_inputs = ctx.shader_type != D3D10_SB_VERTEX_SHADER && ctx.shader_type != kShaderLibrary && ctx.own_signature;
   auto lane_index = [&]() -> Value * {
     if (simd_inputs)
-      return ctx.function->getArg(shader->func_signature.DefineInput(air::InputThreadIndexInSIMDGroup{}));
+      return ctx.function->getArg(shader.func_signature.DefineInput(air::InputThreadIndexInSIMDGroup{}));
     IRBuilder<>::InsertPointGuard guard(ir);
     ir.SetInsertPoint(&*ctx.function->getEntryBlock().getFirstInsertionPt());
     return simd("simd_prefix_exclusive_sum", ir.getInt32Ty(), {ir.getInt32(1)}, ir.getInt32Ty());
@@ -2688,7 +2688,7 @@ convert_dxil(
   };
   auto lane_count = [&]() -> Value * {
     if (simd_inputs || !ctx.simd_width)
-      return ctx.function->getArg(shader->func_signature.DefineInput(air::InputThreadsPerSIMDGroup{}));
+      return ctx.function->getArg(shader.func_signature.DefineInput(air::InputThreadsPerSIMDGroup{}));
     return ir.getInt32(ctx.simd_width);
   };
   // `combine` over the active lanes in turn, of what `count` makes of each lane's `v`, broadcast to all
@@ -3330,7 +3330,7 @@ convert_dxil(
       }
       // every primitive has its indices
       if (air.ViewLayer && !cm) {
-        auto [layer, viewport] = ViewDefaults(shader->mesh_outputs[1]);
+        auto [layer, viewport] = ViewDefaults(shader.mesh_outputs[1]);
         if (layer)
           air.CreateSetMeshRenderTargetArrayIndex(a(1), ir.getInt32(0));
         if (viewport)
@@ -3356,7 +3356,7 @@ convert_dxil(
         auto local = a(4);
         auto type = pointee_type(local);
         if (!type)
-          type = ArrayType::get(ir.getInt8Ty(), std::max(shader->payload_size, 1u));
+          type = ArrayType::get(ir.getInt8Ty(), std::max(shader.payload_size, 1u));
         ir.CreateStore(ir.CreateLoad(type, local), ctx.resource.payload);
       }
       // a conservative mesh shader grows each D3D group's triangles in slices, threadgroups along x
@@ -3374,7 +3374,7 @@ convert_dxil(
     case StorePrimitiveOutput: {
       bool primitive = op == StorePrimitiveOutput;
       auto element = constant(a(1)), column = constant(a(3));
-      auto &e = shader->mesh_outputs[primitive][element];
+      auto &e = shader.mesh_outputs[primitive][element];
       auto data = ctx.resource.mesh_data[primitive][element];
       auto &varyings = ctx.resource.mesh_varyings[primitive][element];
       // the component as 32 bits of the element's type
@@ -3463,7 +3463,7 @@ convert_dxil(
           break;
         case SemanticRenderTargetArrayIndex:
           air.CreateSetMeshRenderTargetArrayIndex(a(5), v);
-          if (LayerWithoutViewport(shader->mesh_outputs[1]))
+          if (LayerWithoutViewport(shader.mesh_outputs[1]))
             air.CreateSetMeshViewportArrayIndex(a(5), ir.getInt32(0));
           break;
         case SemanticViewportArrayIndex:
@@ -4492,7 +4492,7 @@ convert_dxil(
       ret = attribute(shader::common::InputAttribute::InnerCoverage, 0);
       break;
     case SampleIndex:
-      ret = air.D3DSampleIndex(ctx.function->getArg(shader->func_signature.DefineInput(air::InputSampleIndex{})));
+      ret = air.D3DSampleIndex(ctx.function->getArg(shader.func_signature.DefineInput(air::InputSampleIndex{})));
       break;
     case EvalCentroid:
     case EvalSampleIndex:
@@ -5120,10 +5120,10 @@ convert_dxil(
     epilogue->replaceAllUsesWith(exported);
     ir.SetInsertPoint(exported);
     air.CreateBarrier(llvm::air::MemFlags::Threadgroup);
-    auto &n = shader->threadgroup_size;
+    auto &n = shader.threadgroup_size;
     auto triangles = ir.getInt32(cm->triangles);
     auto count = air.CreateIntBinOp(
-        llvm::air::AIRBuilder::min, ir.CreateLoad(ir.getInt32Ty(), mesh_counts[1]), ir.getInt32(shader->mesh_max_primitives)
+        llvm::air::AIRBuilder::min, ir.CreateLoad(ir.getInt32Ty(), mesh_counts[1]), ir.getInt32(shader.mesh_max_primitives)
     );
     auto first = ir.CreateMul(cm->slice, triangles);
     auto from = ir.GetInsertBlock();
@@ -5211,7 +5211,7 @@ convert_dxil(
         else if (primitive_outputs[1])
           air.CreateSetMeshViewportArrayIndex(primitive, ir.getInt32(0));
         if (air.ViewLayer) {
-          auto [layer, viewport] = ViewDefaults(shader->mesh_outputs[1]);
+          auto [layer, viewport] = ViewDefaults(shader.mesh_outputs[1]);
           if (layer)
             air.CreateSetMeshRenderTargetArrayIndex(primitive, ir.getInt32(0));
           if (viewport)
@@ -5238,7 +5238,7 @@ convert_dxil(
     epilogue->replaceAllUsesWith(exported);
     ir.SetInsertPoint(exported);
     air.CreateBarrier(llvm::air::MemFlags::Threadgroup);
-    auto &n = shader->threadgroup_size;
+    auto &n = shader.threadgroup_size;
     // each thread takes the vertices or primitives a group's size apart from its own index, of the counts the
     // shader set and never more than it declares
     auto own = [&](unsigned counted, uint32_t limit, auto &&each) {
@@ -5261,7 +5261,7 @@ convert_dxil(
       ir.SetInsertPoint(done);
     };
     if (staged_position)
-      own(0, shader->mesh_max_vertices, [&](Value *vertex) {
+      own(0, shader.mesh_max_vertices, [&](Value *vertex) {
         Value *value = UndefValue::get(FixedVectorType::get(ir.getFloatTy(), 4));
         for (unsigned c = 0; c < 4; c++)
           value = ir.CreateInsertElement(
@@ -5270,7 +5270,7 @@ convert_dxil(
         air.CreateSetMeshPosition(vertex, value);
       });
     if (staged_distance || staged_culled)
-      own(1, shader->mesh_max_primitives, [&](Value *primitive) {
+      own(1, shader.mesh_max_primitives, [&](Value *primitive) {
         // a primitive is culled when one distance puts all its vertices out, or when the shader culls it itself
         Value *culled = culls ? (Value *)ir.CreateLoad(i8, element_of(staged_culled, {primitive})) : ir.getInt8(0);
         for (uint32_t distance = 0; distance < cull_distances; distance++) {
@@ -5374,12 +5374,12 @@ convert_dxil(
 // names its inputs of the same semantics
 llvm::Error
 convert_dxil_mesh_stage(
-    SM50ShaderInternal *pShaderInternal, const char *name, llvm::LLVMContext &context, llvm::Module &module,
+    SM50ShaderInternal &shader, const char *name, llvm::LLVMContext &context, llvm::Module &module,
     SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs
 ) {
-  auto func_signature = pShaderInternal->func_signature; // copy
-  auto shader_info = &(pShaderInternal->shader_info);
-  bool mesh = pShaderInternal->shader_type == D3D12_SB_MESH_SHADER;
+  auto func_signature = shader.func_signature; // copy
+  auto shader_info = &(shader.shader_info);
+  bool mesh = shader.shader_type == D3D12_SB_MESH_SHADER;
 
   SM50_SHADER_METAL_VERSION metal_version = SM50_SHADER_METAL_400;
   SM50_SHADER_FLAG shader_flags = {};
@@ -5401,7 +5401,7 @@ convert_dxil_mesh_stage(
   air::AirType types(context);
 
   // conservative rasterization: a slice of the group's triangles grown in each Metal mesh threadgroup
-  bool conservative = mesh && link && link->conservative && link->triangles && !pShaderInternal->mesh_lines;
+  bool conservative = mesh && link && link->conservative && link->triangles && !shader.mesh_lines;
   uint32_t slices = link && link->conservative ? std::max(link->slices, 1u) : 1;
   if (conservative) {
     resource_map.conservative_mesh = std::make_shared<io_binding_map::ConservativeMesh>();
@@ -5417,21 +5417,21 @@ convert_dxil_mesh_stage(
   // a Metal payload has a size; a mesh shader without one still takes what its object stage, if any, sent: without an
   // amplification shader, a conservative one's group ID
   uint32_t payload_idx = func_signature.DefineInput(air::InputPayload{
-      .size = std::max(pShaderInternal->payload_size, conservative && !link->amplified ? 16u : 4u)
+      .size = std::max(shader.payload_size, conservative && !link->amplified ? 16u : 4u)
   });
-  auto &threads = pShaderInternal->threadgroup_size;
+  auto &threads = shader.threadgroup_size;
   if (mesh) {
     auto triangles = conservative ? link->triangles : 0;
     func_signature.DefineInput(air::InputMesh{
-        .vertex_count=conservative ? 3 * triangles : pShaderInternal->mesh_max_vertices,
-        .primitive_count=conservative ? triangles : pShaderInternal->mesh_max_primitives,
-        .topology=pShaderInternal->mesh_lines ? air::MeshOutputTopology::Line : air::MeshOutputTopology::Triangle
+        .vertex_count=conservative ? 3 * triangles : shader.mesh_max_vertices,
+        .primitive_count=conservative ? triangles : shader.mesh_max_primitives,
+        .topology=shader.mesh_lines ? air::MeshOutputTopology::Line : air::MeshOutputTopology::Triangle
     });
     uint32_t clip_distances = 0, cull_distances = 0;
     bool culled = false;
     for (bool primitive : {false, true}) {
       uint32_t attributes = 0;
-      for (auto &e : pShaderInternal->mesh_outputs[primitive]) {
+      for (auto &e : shader.mesh_outputs[primitive]) {
         uint32_t data = 0;
         switch (e.semantic) {
         case SemanticPosition:
@@ -5450,7 +5450,7 @@ convert_dxil_mesh_stage(
           break;
         case SemanticRenderTargetArrayIndex:
           func_signature.DefineMeshPrimitiveOutput(air::OutputRenderTargetArrayIndex{});
-          if (LayerWithoutViewport(pShaderInternal->mesh_outputs[1]))
+          if (LayerWithoutViewport(shader.mesh_outputs[1]))
             func_signature.DefineMeshPrimitiveOutput(air::OutputViewportArrayIndex{});
           break;
         case SemanticViewportArrayIndex:
@@ -5493,7 +5493,7 @@ convert_dxil_mesh_stage(
     if (clip_distances)
       func_signature.DefineMeshVertexOutput(air::OutputClipDistance{.count = clip_distances});
     if (shader_flags & SM50_SHADER_FLAG_VIEW_INSTANCING) {
-      auto [layer, viewport] = ViewDefaults(pShaderInternal->mesh_outputs[1]);
+      auto [layer, viewport] = ViewDefaults(shader.mesh_outputs[1]);
       if (layer)
         func_signature.DefineMeshPrimitiveOutput(air::OutputRenderTargetArrayIndex{});
       if (viewport)
@@ -5529,7 +5529,7 @@ convert_dxil_mesh_stage(
     });
 
   auto binding_map = rootsig ? setup_binding_rootsig(
-                                   *shader_info, func_signature, module, pShaderInternal->shader_type, rootsig->bytecode,
+                                   *shader_info, func_signature, module, shader.shader_type, rootsig->bytecode,
                                    rootsig->bytecode_length
                                )
                              : setup_binding_table2(*shader_info, func_signature, module);
@@ -5610,15 +5610,15 @@ convert_dxil_mesh_stage(
       .resource = resource_map,
       .types = types,
       .pso_sample_mask = 0xffffffff,
-      .shader_type = pShaderInternal->shader_type,
+      .shader_type = shader.shader_type,
       .metal_version = metal_version,
       .simd_width = sm50_common ? sm50_common->simd_width : 0,
-      .coherent_group_sync = pShaderInternal->groups_work_together && (shader_flags & SM50_SHADER_FLAG_COHERENT_GROUP_SYNC),
+      .coherent_group_sync = shader.groups_work_together && (shader_flags & SM50_SHADER_FLAG_COHERENT_GROUP_SYNC),
       .direct_payload = !mesh,
       .collapse_culled_lines = bool(shader_flags & SM50_SHADER_FLAG_COLLAPSE_CULLED_LINES),
   };
 
-  auto real_entry = convert_basicblocks(pShaderInternal->entry(), ctx, epilogue_bb);
+  auto real_entry = convert_basicblocks(shader.entry(), ctx, epilogue_bb);
   if (auto err = real_entry.takeError())
     return err;
   builder.CreateBr(real_entry.get());
@@ -5633,10 +5633,10 @@ convert_dxil_mesh_stage(
 // payload (or a callable shader's parameter) and a hit's attributes where its kind has them
 llvm::Error
 convert_dxil_ray_shader(
-    SM50ShaderInternal *pShaderInternal, const char *name, llvm::LLVMContext &context, llvm::Module &module,
+    SM50ShaderInternal &shader, const char *name, llvm::LLVMContext &context, llvm::Module &module,
     SM50_SHADER_COMPILATION_ARGUMENT_DATA *pArgs
 ) {
-  ShaderInfo *shader_info = &(pShaderInternal->shader_info);
+  ShaderInfo *shader_info = &(shader.shader_info);
   SM50_SHADER_METAL_VERSION metal_version = SM50_SHADER_METAL_400;
   SM50_SHADER_FLAG shader_flags = {};
   SM50_SHADER_COMMON_DATA *sm50_common = nullptr;
@@ -5645,7 +5645,7 @@ convert_dxil_ray_shader(
   }
   // the shader's module, with the functions it calls of its state object's other libraries, and then the resources
   // of them all
-  auto linked = parse(pShaderInternal->dxil, context);
+  auto linked = parse(shader.dxil, context);
   if (!linked)
     return linked.takeError();
   SM50_SHADER_RAY_SHADER_DATA *ray = nullptr;
@@ -5658,7 +5658,7 @@ convert_dxil_ray_shader(
     bool any = false;
     std::vector<SM50ShaderInternal *> others;
     for (uint32_t i = 0; i < libraries->count; i++)
-      if (auto other = (SM50ShaderInternal *)libraries->libraries[i]; other != pShaderInternal)
+      if (auto other = (SM50ShaderInternal *)libraries->libraries[i]; other != &shader)
         others.push_back(other);
     if (auto err = link_libraries(**linked, ray->name, others, any))
       return err;
@@ -5676,7 +5676,7 @@ convert_dxil_ray_shader(
   air::FunctionSignatureBuilder unused;
   auto binding = [&](SM50_SHADER_ROOT_SIGNATURE_DATA *rootsig, bool local) {
     return rootsig ? setup_binding_rootsig(
-                         *shader_info, unused, module, pShaderInternal->shader_type, rootsig->bytecode,
+                         *shader_info, unused, module, shader.shader_type, rootsig->bytecode,
                          rootsig->bytecode_length, SM50_BINDING_INDEX_ROOT_ARGUMENTS,
                          SM50_BINDING_INDEX_STATIC_SAMPLERS, local
                      )
@@ -5735,12 +5735,12 @@ convert_dxil_ray_shader(
       .resource = resource_map,
       .types = types,
       .pso_sample_mask = 0xffffffff,
-      .shader_type = pShaderInternal->shader_type,
+      .shader_type = shader.shader_type,
       .metal_version = metal_version,
       .simd_width = sm50_common ? sm50_common->simd_width : 0,
-      .coherent_group_sync = pShaderInternal->groups_work_together && (shader_flags & SM50_SHADER_FLAG_COHERENT_GROUP_SYNC),
+      .coherent_group_sync = shader.groups_work_together && (shader_flags & SM50_SHADER_FLAG_COHERENT_GROUP_SYNC),
   };
-  auto body = convert_dxil(pShaderInternal, ctx, ray->name, epilogue_bb, std::move(*linked), shader_info);
+  auto body = convert_dxil(shader, ctx, ray->name, epilogue_bb, std::move(*linked), shader_info);
   if (auto err = body.takeError())
     return err;
   builder.SetInsertPoint(entry_bb);

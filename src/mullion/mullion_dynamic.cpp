@@ -7,10 +7,10 @@ namespace mullion {
 // frames in flight) so burst MAP_DISCARD spikes don't pin GPU memory forever.
 constexpr size_t kMaxIdleDynamicAllocations = 2;
 
-DynamicBuffer::DynamicBuffer(Buffer *buffer, Flags<BufferAllocationFlag> flags) :
-    buffer(buffer),
+DynamicBuffer::DynamicBuffer(Buffer &buffer, Flags<BufferAllocationFlag> flags) :
+    buffer(&buffer),
     flags_(flags),
-    name_(buffer->current()) {}
+    name_(buffer.current()) {}
 
 void
 DynamicBuffer::incRef() {
@@ -71,10 +71,10 @@ DynamicBuffer::nextSuballocation() {
   return 0;
 }
 
-DynamicLinearTexture::DynamicLinearTexture(Texture *texture, Flags<TextureAllocationFlag> flags) :
-    texture(texture),
+DynamicLinearTexture::DynamicLinearTexture(Texture &texture, Flags<TextureAllocationFlag> flags) :
+    texture(&texture),
     flags_(flags),
-    name_(texture->current()) {}
+    name_(texture.current()) {}
 
 void
 DynamicLinearTexture::incRef() {
