@@ -30,6 +30,7 @@
 #include "com/com_object.hpp"
 #include "dxgi_interfaces.h"
 #include "mullion_format.hpp"
+#include "util_recycling_table.hpp"
 #include "util_env.hpp"
 #include "mullion_info.hpp"
 #include "mullion_shader_cache.hpp"
@@ -276,8 +277,9 @@ class MTLD3D12DeviceImpl : public MTLD3D12Object<ComObject<MTLD3D12Device, ID3DD
   mullion::mutex residency_lock_;
   std::atomic<HRESULT> removed_ = S_OK;
   mullion::mutex pass_names_lock_;
-  std::unordered_map<const EncoderData *, std::string> pass_names_;
-  std::unordered_map<const EncoderData *, std::unordered_map<obj_handle_t, std::string>> pass_pipelines_;
+  RecyclingTable<std::unordered_map<const EncoderData *, std::string>> pass_names_;
+  using PipelineNames = std::unordered_map<obj_handle_t, std::string>;
+  RecyclingTable<std::unordered_map<const EncoderData *, PipelineNames>> pass_pipelines_;
   uint64_t late_pipelines_ = 0;
   double pipeline_ms_ = 0, longest_pipeline_ms_ = 0;
   mullion::mutex acceleration_structure_lock_;
@@ -356,7 +358,7 @@ class MTLD3D12DeviceImpl : public MTLD3D12Object<ComObject<MTLD3D12Device, ID3DD
     }
   };
   using BufferRanges = std::multimap<uint64_t, BufferRange>;
-  BufferRanges interval_map_;
+  RecyclingTable<BufferRanges> interval_map_;
 
   static uint64_t
   EndOf(const BufferAllocation *allocation) {
@@ -1056,10 +1058,10 @@ public:
     if constexpr (Zero)
       out = {};
     if constexpr (std::is_void_v<std::invoke_result_t<Fn, T &>>) {
-      fn(out);
+      std::forward<Fn>(fn)(out);
       return S_OK;
     } else {
-      return fn(out);
+      return std::forward<Fn>(fn)(out);
     }
   }
 
@@ -1611,11 +1613,11 @@ public:
   HRESULT
   TryCreateView(ID3D12Resource *pResource, CreateFn &&create, NullFn &&add_null) {
     if (!pResource) {
-      add_null(false);
+      std::forward<NullFn>(add_null)(false);
       return S_OK;
     }
-    if (FAILED(create(*static_cast<MTLD3D12Resource *>(pResource)))) {
-      add_null(true);
+    if (FAILED(std::forward<CreateFn>(create)(*static_cast<MTLD3D12Resource *>(pResource)))) {
+      std::forward<NullFn>(add_null)(true);
       return E_INVALIDARG;
     }
     return S_OK;
@@ -2907,13 +2909,15 @@ public:
       auto name = pass_name->second.find(metal);
       return name == pass_name->second.end() ? std::string() : name->second;
     }
-    if (!consume) {
-      auto name = pass_names_.find(pass);
+    auto name = pass_names_.find(pass);
+    if (!consume)
       return name == pass_names_.end() ? std::string() : name->second;
-    }
     pass_pipelines_.erase(pass);
-    auto name = pass_names_.extract(pass);
-    return name ? std::move(name.mapped()) : std::string();
+    if (name == pass_names_.end())
+      return {};
+    auto result = std::move(name->second);
+    pass_names_.erase(name);
+    return result;
   }
 
   void

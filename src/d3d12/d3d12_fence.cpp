@@ -20,6 +20,7 @@
 #include "d3d12_device_child.hpp"
 #include "com/com_pointer.hpp"
 #include "log/log.hpp"
+#include "util_recycling_table.hpp"
 #include <set>
 #include <unordered_map>
 
@@ -51,7 +52,7 @@ public:
 
 private:
   mullion::mutex mutex_;
-  std::unordered_map<const Completion *, std::weak_ptr<Completion>> watched_;
+  RecyclingTable<std::unordered_map<const Completion *, std::weak_ptr<Completion>>, 4> watched_;
 
   Watcher() {
     auto wait = CreateThreadpoolWait(
@@ -73,7 +74,7 @@ struct Completion : Reached, std::enable_shared_from_this<Completion> {
   EventListener *listener;
   // the values Metal notifies the watcher of, of those the event did not have when last asked; under Reached's lock,
   // which Waiting runs under
-  std::set<uint64_t> notified;
+  RecyclingTable<std::set<uint64_t>, 8> notified;
   bool watched = false;
 
   ~Completion() override {
@@ -102,7 +103,8 @@ struct Completion : Reached, std::enable_shared_from_this<Completion> {
     if (!event)
       return;
     uint64_t signaled = event.signaledValue();
-    std::erase_if(notified, [&](uint64_t notifying) { return notifying <= signaled; });
+    while (!notified.empty() && *notified.begin() <= signaled)
+      notified.erase(notified.begin());
     if (!notified.insert(expected).second)
       return;
     auto &watcher = Watcher::Get();
@@ -126,7 +128,7 @@ Watcher::Look(PTP_WAIT wait) {
   {
     std::scoped_lock<mullion::mutex> lock(mutex_);
     // a fence that is gone leaves the list
-    std::erase_if(watched_, [&](auto &kv) {
+    watched_.erase_if([&](auto &kv) {
       if (auto completion = kv.second.lock()) {
         live.emplace_back(std::move(completion));
         return false;

@@ -178,7 +178,7 @@ MTLD3D12CommandAllocatorImpl::~MTLD3D12CommandAllocatorImpl() {
     for (auto &[key, unused] : icb_pool_)
       device_->indirect_command_buffers.Give(std::move(unused));
     for (auto &used : icb_)
-      device_->indirect_command_buffers.Give(std::move(used));
+      device_->indirect_command_buffers.Give(std::move(used.mapped()));
   }
   ReleaseRuns(0);
 }
@@ -275,7 +275,7 @@ MTLD3D12CommandAllocatorImpl::Retire() {
   retired->records = std::exchange(records_, records_ ? std::make_unique<GPURecording>() : nullptr);
   // the indirect command buffers the lists run go to the device's pool after them, not to the next lists
   for (auto &used : icb_)
-    retired->icbs.push_back(std::move(used));
+    retired->icbs.push_back(std::move(used.mapped()));
   icb_.clear();
   retired->sparse_clear_texels = std::exchange(sparse_clear_texels_, {});
   retired->buffer_aliases = std::exchange(buffer_aliases_, {});
@@ -427,7 +427,7 @@ MTLD3D12CommandAllocatorImpl::Initialize() {
     device_->indirect_command_buffers.Give(std::move(unused));
   icb_pool_.clear();
   for (auto &used : icb_)
-    icb_pool_.emplace(used.key, std::move(used));
+    icb_pool_.insert(std::move(used));
   icb_.clear();
   sparse_clear_texels_.clear();
   buffer_aliases_.clear();
@@ -516,18 +516,14 @@ MTLD3D12CommandAllocatorImpl::AcquireICB(WMTIndirectCommandBufferInfo &info, uin
   kind.gpu_resource_id = 0;
   uint64_t key = std::hash<std::string_view>{}(std::string_view(reinterpret_cast<const char *>(&kind), sizeof(kind)));
   key ^= (capacity * 0x9e3779b97f4a7c15ull) ^ (uint64_t(options) << 56);
-  PooledICB entry;
-  bool pooled = false;
   for (auto [it, end] = icb_pool_.equal_range(key); it != end; ++it)
     if (it->second.Is(key, kind, capacity, options)) {
-      entry = std::move(it->second);
-      icb_pool_.erase(it);
-      pooled = true;
-      break;
+      icb_.push_back(icb_pool_.extract(it));
+      info.gpu_resource_id = icb_.back().mapped().gpu_resource_id;
+      return icb_.back().mapped().icb;
     }
-  if (!pooled)
-    pooled = device_->indirect_command_buffers.Take(key, kind, capacity, options, entry);
-  if (!pooled) {
+  PooledICB entry;
+  if (!device_->indirect_command_buffers.Take(key, kind, capacity, options, entry)) {
     entry.icb = device_->GetMTLDevice().newIndirectCommandBuffer(info, capacity, options);
     entry.gpu_resource_id = info.gpu_resource_id;
     entry.key = key;
@@ -537,7 +533,7 @@ MTLD3D12CommandAllocatorImpl::AcquireICB(WMTIndirectCommandBufferInfo &info, uin
   }
   info.gpu_resource_id = entry.gpu_resource_id;
   WMT::IndirectCommandBuffer icb = entry.icb;
-  icb_.push_back(std::move(entry));
+  icb_.push_back(icb_pool_.extract(icb_pool_.emplace(key, std::move(entry))));
   return icb;
 }
 

@@ -87,7 +87,7 @@ D3D11On12Device::ShareResourceState(D3D11ResourceCommon *resource, const D3D12_R
     auto found = resources_.find(resource->wrapped_resource.ptr());
     auto state = found == resources_.end() ? nullptr : found->second.lock();
     if (!state) {
-      std::erase_if(resources_, [](const auto &entry) { return entry.second.expired(); });
+      resources_.erase_if([](const auto &entry) { return entry.second.expired(); });
       state = std::make_shared<WrappedResourceState>();
       state->buffer = resource->buffer();
       state->texture = resource->texture();
@@ -106,7 +106,7 @@ D3D11On12Device::ShareResourceState(D3D11ResourceCommon *resource, const D3D12_R
               state->uses[array * mips + mip].subset = ResourceSubsetState(view, mips, arrays);
             }
       }
-      resources_.insert_or_assign(resource->wrapped_resource.ptr(), state);
+      resources_[resource->wrapped_resource.ptr()] = state;
     }
     resource->buffer_ = state->buffer;
     resource->texture_ = state->texture;

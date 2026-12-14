@@ -1,3 +1,4 @@
+#include "../util/util_recycling_table.hpp"
 #include <algorithm>
 #include <ranges>
 #include <string_view>
@@ -2492,8 +2493,9 @@ struct InitializedShader {
   unsigned references;
 };
 std::mutex initialized_mutex;
-std::unordered_map<BytecodeKey, mullion::dxbc::SM50ShaderInternal *, BytecodeKeyHash> initialized_by_bytecode;
-std::unordered_map<mullion::dxbc::SM50ShaderInternal *, std::unique_ptr<InitializedShader>> initialized;
+using Shader = mullion::dxbc::SM50ShaderInternal;
+mullion::RecyclingTable<std::unordered_map<BytecodeKey, Shader *, BytecodeKeyHash>, 64> initialized_by_bytecode;
+mullion::RecyclingTable<std::unordered_map<Shader *, InitializedShader>, 64> initialized;
 } // namespace
 
 AIRCONV_API int SM50Initialize(
@@ -2508,7 +2510,7 @@ AIRCONV_API int SM50Initialize(
   {
     std::scoped_lock lock(initialized_mutex);
     if (auto found = initialized_by_bytecode.find(key); found != initialized_by_bytecode.end()) {
-      auto &entry = *initialized.at(found->second);
+      auto &entry = initialized.at(found->second);
       entry.references++;
       if (pRefl)
         *pRefl = entry.reflection;
@@ -2536,7 +2538,7 @@ AIRCONV_API int SM50Initialize(
     std::scoped_lock lock(initialized_mutex);
     if (auto found = initialized_by_bytecode.find(key); found != initialized_by_bytecode.end()) {
       // Another thread initialized the same bytecode concurrently; destroy our duplicate after unlocking.
-      auto &entry = *initialized.at(found->second);
+      auto &entry = initialized.at(found->second);
       entry.references++;
       if (pRefl)
         *pRefl = entry.reflection;
@@ -2545,8 +2547,7 @@ AIRCONV_API int SM50Initialize(
     }
     auto *raw = shader.release();
     initialized_by_bytecode.emplace(key, raw);
-    auto entry = std::make_unique<InitializedShader>(InitializedShader{.key=key, .reflection=reflection, .references=1});
-    initialized.emplace(raw, std::move(entry));
+    initialized.emplace(raw, InitializedShader{.key=key, .reflection=reflection, .references=1});
   }
   return 0;
 }
@@ -2556,9 +2557,9 @@ AIRCONV_API void SM50Destroy(sm50_shader_t pShader) {
   {
     std::scoped_lock lock(initialized_mutex);
     if (auto found = initialized.find(shader); found != initialized.end()) {
-      if (--found->second->references)
+      if (--found->second.references)
         return;
-      initialized_by_bytecode.erase(found->second->key);
+      initialized_by_bytecode.erase(found->second.key);
       initialized.erase(found);
     }
   }

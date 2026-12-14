@@ -17,6 +17,7 @@
  */
 
 #pragma once
+#include "util_recycling_table.hpp"
 #include "d3d12.h"
 #include "d3d12_command_encoder.hpp"
 #include "d3d12_deferred_pipeline.hpp"
@@ -879,7 +880,7 @@ public:
   TimestampSamples timestamp_samples;
   struct {
     mullion::mutex mutex;
-    std::unordered_set<std::shared_ptr<Reached>> values;
+    RecyclingTable<std::unordered_set<std::shared_ptr<Reached>>, 4> values;
   } fences;
 
   // what the device's samplers have needed of kSamplerEmulations: a border color Metal lacks (PopulateWMTSamplerInfo),
@@ -895,7 +896,7 @@ public:
   // the samplers made so far, by description (GetSampler): the same description again takes the one made for it
   struct {
     mullion::shared_mutex mutex;
-    std::unordered_map<MTLD3D12SamplerKey, MTLD3D12CachedSampler, MTLD3D12SamplerKeyHash> made;
+    RecyclingTable<std::unordered_map<MTLD3D12SamplerKey, MTLD3D12CachedSampler, MTLD3D12SamplerKeyHash>> made;
   } samplers;
   // the bytecode pipelines keep to make variants of their shaders later, once per shader however many pipelines
   // share it (KeepShader)
@@ -920,7 +921,7 @@ public:
   // holds it
   struct {
     mullion::mutex mutex;
-    std::unordered_map<Sha1Digest, std::weak_ptr<void>> made;
+    RecyclingTable<std::unordered_map<Sha1Digest, std::weak_ptr<void>>, 64> made;
   } ray_functions;
   // the program's pipelines kept across launches as their GPU binaries (MTLBinaryArchive): a pipeline is looked up
   // there before Metal compiles it, and one that is not there is handed back once it is compiled and added by the

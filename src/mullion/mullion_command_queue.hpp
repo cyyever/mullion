@@ -47,54 +47,6 @@
 
 namespace mullion {
 
-template <typename T> class moveonly_list {
-public:
-  explicit moveonly_list(std::span<T> storage) noexcept : storage_(storage) {
-    static_assert(std::is_nothrow_default_constructible_v<T>);
-    std::ranges::uninitialized_default_construct(storage_);
-  }
-
-  moveonly_list(const moveonly_list &copy) = delete;
-  moveonly_list(moveonly_list &&move) noexcept : storage_(std::exchange(move.storage_, {})) {}
-
-  ~moveonly_list() {
-    std::ranges::destroy(storage_);
-  }
-
-  T &
-  operator[](size_t index) noexcept {
-    return storage_[index];
-  }
-
-  auto
-  begin() const noexcept {
-    return storage_.begin();
-  }
-
-  auto
-  end() const noexcept {
-    return storage_.end();
-  }
-
-  std::span<T>
-  span() const noexcept {
-    return storage_;
-  }
-
-  T *
-  data() const noexcept {
-    return storage_.data();
-  }
-
-  size_t
-  size() const noexcept {
-    return storage_.size();
-  }
-
-private:
-  std::span<T> storage_;
-};
-
 class CommandQueue;
 
 class CommandChunk {

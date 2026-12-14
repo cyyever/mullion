@@ -1,5 +1,6 @@
 #pragma once
 
+#include "util_recycling_table.hpp"
 #include "thread.hpp"
 #include "util_win32_compat.h"
 #include <atomic>
@@ -31,7 +32,7 @@ private:
   std::queue<Task> task_continuation_queue_;
 
   mullion::mutex deps_mutex_;
-  std::unordered_multimap<Task, Task> task_continuation_;
+  RecyclingTable<std::unordered_multimap<Task, Task>> task_continuation_;
 
   std::vector<mullion::thread> workers_;
 
@@ -97,10 +98,10 @@ task_scheduler<Task>::worker_func() {
         {
           std::unique_lock<mullion::mutex> lock(deps_mutex_);
           auto range = task_continuation_.equal_range(continuation);
-          for (auto itr = range.first; itr != range.second; ++itr) {
+          for (auto itr = range.first; itr != range.second;) {
             continuation_buffer.push_back(itr->second);
+            itr = task_continuation_.erase(itr);
           }
-          task_continuation_.erase(range.first, range.second);
           task_trait.set_done(continuation);
         }
         if (!continuation_buffer.empty()) {
@@ -123,7 +124,7 @@ task_scheduler<Task>::worker_func() {
         if (task_trait.get_done(continuation)) {
           continue;
         }
-        task_continuation_.insert({continuation, task});
+        task_continuation_.emplace(continuation, task);
       }
       break;
     }
