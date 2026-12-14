@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #import <Foundation/Foundation.h>
@@ -105,17 +106,44 @@ SamplesVertexStage(const struct WMTSampleBufferAttachmentInfo *sample) {
          sample->end_of_encoder_sample_index - sample->start_of_encoder_sample_index + 1 == WMTRenderTimestampSamples;
 }
 
+static void
+release_render_descriptor(void *descriptor) {
+  [(MTLRenderPassDescriptor *)descriptor release];
+}
+
+static MTLRenderPassDescriptor *
+thread_render_descriptor(void) {
+  static pthread_key_t key;
+  static bool ready;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    ready = pthread_key_create(&key, release_render_descriptor) == 0;
+  });
+  if (!ready)
+    return nil;
+  MTLRenderPassDescriptor *descriptor = pthread_getspecific(key);
+  if (!descriptor) {
+    descriptor = [[MTLRenderPassDescriptor alloc] init];
+    if (pthread_setspecific(key, descriptor)) {
+      [descriptor release];
+      return nil;
+    }
+  }
+  return descriptor;
+}
+
 obj_handle_t
 renderCommandEncoder(
     obj_handle_t cmdbuf, const struct WMTRenderPassInfo *info, const struct WMTSampleBufferAttachmentInfo *sample
 ) {
-  MTLRenderPassDescriptor *descriptor = [[MTLRenderPassDescriptor alloc] init];
-  fill_render_pass(descriptor, info, (struct WMTRenderAttachments){0});
-  // before macOS 26 a pass stores its counts, and a GPU that starts the pass over loses those before
-  if (info->visibility_accumulate) {
-    if (@available(macOS 26.0, *))
-      descriptor.visibilityResultType = MTLVisibilityResultTypeAccumulate;
-  }
+  // Passes with timestamps, sample positions or a tile size need a fresh descriptor.
+  bool standard = !sample && info->programmed_samples <= 1 && !(info->tile_height && info->tile_width);
+  MTLRenderPassDescriptor *cached = standard ? thread_render_descriptor() : nil;
+  MTLRenderPassDescriptor *descriptor = cached ?: [[MTLRenderPassDescriptor alloc] init];
+  struct WMTRenderAttachments live = fill_render_pass(descriptor, info, (struct WMTRenderAttachments){0});
+  if (@available(macOS 26.0, *))
+    descriptor.visibilityResultType =
+        info->visibility_accumulate ? MTLVisibilityResultTypeAccumulate : MTLVisibilityResultTypeReset;
 
   if (sample) {
     MTLRenderPassSampleBufferAttachmentDescriptor *samples = descriptor.sampleBufferAttachments[0];
@@ -129,7 +157,10 @@ renderCommandEncoder(
   }
   obj_handle_t ret = (obj_handle_t)[(id<MTLCommandBuffer>)cmdbuf renderCommandEncoderWithDescriptor:descriptor];
 
-  [descriptor release];
+  if (cached)
+    wmt_clear_render_pass(descriptor, live);
+  else
+    [descriptor release];
   return ret;
 }
 

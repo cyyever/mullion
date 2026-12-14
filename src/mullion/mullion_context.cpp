@@ -876,7 +876,7 @@ void
 ArgumentEncodingContext::discardTexture(Texture *texture) {
   const TextureAllocation *allocation = texture->current();
   // an earlier reader may yet be merged into a pass after this and read what was not stored (dropOverwrittenStores)
-  if (!encoder_current && std::ranges::all_of(allocation->fenceTrackers, [&](auto &tracker) {
+  if (!encoder_current && allocation->fenceTrackers.allOf([&](auto &tracker) {
         return tracker.lastAlone() == encoder_last->id;
       })) {
     if (encoder_last->type == EncoderType::Resolve) {

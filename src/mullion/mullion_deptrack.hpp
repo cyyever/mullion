@@ -1,5 +1,7 @@
 #pragma once
+#include <algorithm>
 #include <array>
+#include <vector>
 #include <bit>
 #include <cassert>
 #include <cstdint>
@@ -310,6 +312,42 @@ private:
   uint64_t isShared               : 1 = 0;
   uint64_t isSharedPreRaster      : 1 = 0;
   uint64_t lastWriteFromPreRaster : 1 = 0;
+};
+
+// Stores the first tracker inline (zero heap allocation for single-suballocation
+// buffers and single-mip/single-slice textures) and overflows to a vector only
+// when n > 1.
+class InlineFenceTrackers {
+public:
+  InlineFenceTrackers() = default;
+  explicit InlineFenceTrackers(size_t count) { resize(count); }
+
+  bool allOf(auto predicate) const {
+    return predicate(first_) && std::ranges::all_of(overflow_, predicate);
+  }
+
+  void
+  resize(size_t n) {
+    if (n <= 1) {
+      overflow_.clear();
+      return;
+    }
+    overflow_.resize(n - 1);
+  }
+
+  GenericAccessTracker &
+  operator[](size_t i) noexcept {
+    return i == 0 ? first_ : overflow_[i - 1];
+  }
+
+  const GenericAccessTracker &
+  operator[](size_t i) const noexcept {
+    return i == 0 ? first_ : overflow_[i - 1];
+  }
+
+private:
+  GenericAccessTracker first_{};
+  std::vector<GenericAccessTracker> overflow_;
 };
 
 class FenceLocalityCheck {

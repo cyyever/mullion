@@ -77,3 +77,21 @@ wmt_set_attachments(id descriptor, const struct WMTRenderPassInfo *info, struct 
   }
   return live;
 }
+
+// A thread may stop encoding after this pass. Drop its references to GPU resources immediately.
+static inline void
+wmt_clear_render_pass(MTLRenderPassDescriptor *descriptor, struct WMTRenderAttachments live) {
+  MTLRenderPassColorAttachmentDescriptorArray *colors = descriptor.colorAttachments;
+  for (unsigned mask = live.colors; mask; mask &= mask - 1) {
+    unsigned i = (unsigned)__builtin_ctz(mask);
+    MTLRenderPassColorAttachmentDescriptor *attachment = colors[i];
+    attachment.texture = nil;
+    if (live.resolves & (1u << i))
+      attachment.resolveTexture = nil;
+  }
+  if (live.depth)
+    descriptor.depthAttachment.texture = nil;
+  if (live.stencil)
+    descriptor.stencilAttachment.texture = nil;
+  descriptor.visibilityResultBuffer = nil;
+}
