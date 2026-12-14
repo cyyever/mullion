@@ -1208,9 +1208,11 @@ private:
       }
     };
 
-    WMT::Reference<MetalCommandBuffer>
-    End() {
-      auto ended = inflight->cmdbuf;
+    void
+    End(WMT::Reference<MetalCommandBuffer> *out = nullptr) {
+      MetalCommandBuffer ended = inflight->cmdbuf;
+      if (out)
+        *out = inflight->cmdbuf;
       if constexpr (!Metal4)
         if ((++queue->ends_since_signal_ == queue->ends_between_signals_ || inflight->presents)) {
           // last, after all the buffer's work; the slot is the sequence number's until it retires
@@ -1245,7 +1247,6 @@ private:
       queue->inflight_cmdbuf_seq_.fetch_add(1, std::memory_order_release);
       queue->inflight_cmdbuf_seq_.notify_one();
       pool = nullptr;
-      return ended;
     }
 
     // what follows sees memory the work so far reached through aliased addresses (a reserved buffer's tiles and a
@@ -1272,7 +1273,8 @@ private:
     // in memory is then there. false when the queue ended behind that Wait
     bool
     Settle() {
-      auto ended = End();
+      WMT::Reference<MetalCommandBuffer> ended;
+      End(&ended);
       wait_while(queue->gate_->closed, true);
       if (ended.status() < WMTCommandBufferStatusCommitted)
         return false;
@@ -2932,7 +2934,8 @@ public:
         Hold([this, swapchain = Com(swapchain), presenter,
               backbuffer = Com<MTLD3D12Resource, false>(static_cast<MTLD3D12Resource *>(backbuffer)), view,
               hLantecyWaitable, after, id, number, state,
-              previous = Com<MTLD3D12Resource, false>(static_cast<MTLD3D12Resource *>(previous)), copies,
+              previous = Com<MTLD3D12Resource, false>(static_cast<MTLD3D12Resource *>(previous)),
+              copies = std::move(copies),
               scaler = Rc(scaler), upscaled = WMT::Reference<WMT::Texture>(upscaled), occluded] {
           Commit(
               presenter, backbuffer.ptr(), view, state, hLantecyWaitable, after, id, number, previous.ptr(), copies,

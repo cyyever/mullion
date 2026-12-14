@@ -596,10 +596,10 @@ public:
 
   template <PipelineStage stage>
   void
-  bindSampler(unsigned slot, Rc<Sampler> sampler) {
+  bindSampler(unsigned slot, Rc<Sampler> &&sampler) {
     unsigned idx = slot + 16 * unsigned(stage);
     auto &entry = sampler_[idx];
-    entry.sampler = sampler;
+    entry.sampler = std::move(sampler);
   }
 
   template <PipelineStage stage>
@@ -1157,7 +1157,7 @@ private:
       underused_times = 0;
     }
     chunk(const chunk &copy) = delete;
-    chunk(chunk &&move) {
+    chunk(chunk &&move) noexcept {
       ptr = move.ptr;
       underused_times = move.underused_times;
       move.ptr = nullptr;

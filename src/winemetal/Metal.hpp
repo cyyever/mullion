@@ -63,12 +63,13 @@ public:
 
 template <typename Class> class Reference : public Class {
 public:
-  Reference() {
+  Reference() noexcept {
     this->handle = NULL_OBJECT_HANDLE;
   }
   Reference(const Reference &copy) {
     this->handle = copy.handle;
-    this->retain();
+    if (this->handle != NULL_OBJECT_HANDLE)
+      this->retain();
   }
   Reference(Reference &&move) noexcept {
     this->handle = move.handle;
@@ -76,30 +77,39 @@ public:
   }
   Reference(Class non_retained) {
     this->handle = non_retained.handle;
-    this->retain();
+    if (this->handle != NULL_OBJECT_HANDLE)
+      this->retain();
   }
-  Reference(obj_handle_t retained) {
+  Reference(obj_handle_t retained) noexcept {
     this->handle = retained;
   }
 
   Reference &
   operator=(const Reference &copy) {
+    if (this == &copy)
+      return *this;
     if (this->handle != NULL_OBJECT_HANDLE)
       this->release();
     this->handle = copy.handle;
-    this->retain();
+    if (this->handle != NULL_OBJECT_HANDLE)
+      this->retain();
     return *this;
   }
   Reference &
   operator=(Class non_retained) {
+    if (this->handle == non_retained.handle)
+      return *this;
     if (this->handle != NULL_OBJECT_HANDLE)
       this->release();
     this->handle = non_retained.handle;
-    this->retain();
+    if (this->handle != NULL_OBJECT_HANDLE)
+      this->retain();
     return *this;
   }
   Reference &
   operator=(Reference &&move) noexcept {
+    if (this == &move)
+      return *this;
     if (this->handle != NULL_OBJECT_HANDLE)
       this->release();
     this->handle = move.handle;
@@ -107,7 +117,7 @@ public:
     return *this;
   }
   Reference &
-  operator=(std::nullptr_t) {
+  operator=(std::nullptr_t) noexcept {
     if (this->handle != NULL_OBJECT_HANDLE)
       this->release();
     this->handle = NULL_OBJECT_HANDLE;

@@ -71,7 +71,7 @@ public:
   }
 
   CommandList(const CommandList &copy) = delete;
-  CommandList(CommandList &&move) {
+  CommandList(CommandList &&move) noexcept {
     this->reset();
     empty.next = move.empty.next;
     list_end = move.list_end;
@@ -79,12 +79,14 @@ public:
     move.list_end = nullptr;
   }
 
-  CommandList& operator=(CommandList&& move) {
-    this->reset();
-    empty.next = move.empty.next;
-    list_end = move.list_end;
-    move.empty.next = nullptr;
-    move.list_end = nullptr;
+  CommandList &operator=(CommandList &&move) noexcept {
+    if (this != &move) {
+      this->reset();
+      empty.next = move.empty.next;
+      list_end = move.list_end;
+      move.empty.next = nullptr;
+      move.list_end = nullptr;
+    }
     return *this;
   }
 

@@ -10,6 +10,7 @@
 #pragma once
 
 #include <cstddef>
+#include <memory>
 #include <unknwn.h>
 #include <cassert>
 
@@ -84,10 +85,12 @@ public:
     return *this;
   }
 
-  Com &operator=(Com &&other) {
-    this->decRef();
-    this->m_ptr = other.m_ptr;
-    other.m_ptr = nullptr;
+  Com &operator=(Com &&other) noexcept {
+    if (this != std::addressof(other)) {
+      this->decRef();
+      this->m_ptr = other.m_ptr;
+      other.m_ptr = nullptr;
+    }
     return *this;
   }
 

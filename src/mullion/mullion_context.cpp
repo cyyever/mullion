@@ -2113,8 +2113,8 @@ ArgumentEncodingContext::isResolveSignatureMatched(RenderEncoderData &render, co
 }
 
 template <>
-WMT::Reference<WMT::ComputePipelineState>
-SimpleCommandContext<ArgumentEncodingContext>::getComputePipeline(const std::string &name) {
+WMT::ComputePipelineState
+SimpleCommandContext<ArgumentEncodingContext>::getComputePipeline(std::string_view name) {
   return ctx.lib.ComputePipeline(name);
 }
 

@@ -56,7 +56,7 @@ public:
   }
 
   moveonly_list(const moveonly_list &copy) = delete;
-  moveonly_list(moveonly_list &&move) {
+  moveonly_list(moveonly_list &&move) noexcept {
     storage = move.storage;
     move.storage = nullptr;
     size_ = move.size_;

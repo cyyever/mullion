@@ -53,18 +53,6 @@ public:
     set(id);
   }
 
-  FenceSet(const FenceSet &copy) {
-    memcpy(&storage_, &copy.storage_, sizeof(storage_));
-  }
-
-  FenceSet &
-  operator=(const mullion::FenceSet &copy) {
-    memcpy(&storage_, &copy.storage_, sizeof(storage_));
-    return *this;
-  }
-
-  ~FenceSet() = default;
-
   constexpr void
   set(EncoderId id) {
     storage_[PARITY(id)] |= (1ull << LANE(id));

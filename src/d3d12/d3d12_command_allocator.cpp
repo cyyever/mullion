@@ -787,8 +787,8 @@ MTLD3D12CommandAllocatorImpl::EncodeIndirectRenderCommand(
 }
 
 template <>
-WMT::Reference<WMT::ComputePipelineState>
-SimpleCommandContext<MTLD3D12CommandAllocatorImpl>::getComputePipeline(const std::string &name) {
+WMT::ComputePipelineState
+SimpleCommandContext<MTLD3D12CommandAllocatorImpl>::getComputePipeline(std::string_view name) {
   return ctx.device_->GetLib().ComputePipeline(name);
 }
 

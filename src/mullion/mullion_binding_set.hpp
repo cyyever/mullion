@@ -55,14 +55,14 @@ template <typename Element, size_t NumElements> class BindingSet {
 public:
   BindingSet() {};
   BindingSet(const BindingSet &copy) = delete; // doesn't make sense here
-  BindingSet(BindingSet &&move) : storage(std::move(move.storage)) {
+  BindingSet(BindingSet &&move) noexcept : storage(std::move(move.storage)) {
     bound = move.bound;
     dirty = move.bound; // intended behavior
     hazard = move.hazard;
   };
 
   BindingSet &
-  operator=(BindingSet &&move) {
+  operator=(BindingSet &&move) noexcept {
     storage = std::move(move.storage);
     bound = move.bound;
     dirty = move.bound; // intended behavior

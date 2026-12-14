@@ -13,7 +13,11 @@
 #include <bit>
 #include <cfloat>
 #include <cmath>
+#include <flat_map>
+#include <functional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 
 namespace mullion {
@@ -352,7 +356,7 @@ public:
   // (stream_output_snapshot, SM50StreamOutputSinglePass)
   WMT::RenderPipelineState StreamOutputSnapshot();
   // the kernel `name` as a compute pipeline, made once for the device
-  WMT::Reference<WMT::ComputePipelineState> ComputePipeline(const std::string &name);
+  WMT::ComputePipelineState ComputePipeline(std::string_view name);
   // the pipeline that draws a clear's rectangles into a target of `format` and `sample_count`, or with `resolve` a
   // resolve's (vs_clear_rt with fs_clear_rt_* or fs_resolve_*), made once for the device; none when Metal makes none.
   // `dsv_flag` has the planes written of a depth stencil target, depth 1 and stencil 2, and is 0 for a color target
@@ -387,7 +391,7 @@ private:
   WMT::Device device_;
   mullion::mutex pipelines_mutex_;
   WMT::Reference<WMT::RenderPipelineState> pipeline_statistics_draw_[2], zero_words_, stream_output_snapshot_;
-  std::unordered_map<std::string, WMT::Reference<WMT::ComputePipelineState>> compute_pipelines_;
+  std::flat_map<std::string, WMT::Reference<WMT::ComputePipelineState>, std::less<>> compute_pipelines_;
   // every thread that records a clear or a resolve reads these, and one of them makes each
   mullion::mutex clear_mutex_;
   std::unordered_map<uint64_t, WMT::Reference<WMT::RenderPipelineState>> clear_pipelines_;

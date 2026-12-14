@@ -362,6 +362,7 @@ class MTLD3D12GraphicsCommandListImpl : public MTLD3D12DeviceChild<MTLD3D12Graph
     std::vector<const Texture *> prev_overlap_targets;
   };
   std::vector<PendingClear> clears_;
+  std::vector<const Texture *> used_textures_scratch_;
 
   // what the last barrier that named a resource left it in, and when, for
   // copies that need not end the render pass (PreCopy). a split barrier's beginning leaves no state
@@ -390,14 +391,17 @@ class MTLD3D12GraphicsCommandListImpl : public MTLD3D12DeviceChild<MTLD3D12Graph
   // would come after it (a clear pass whose other attachments a render pass took no longer names those)
   void
   UsedTexture(const Texture *texture) {
-    std::vector<const Texture *> fixed{texture};
+    if (clears_.empty())
+      return;
+    used_textures_scratch_.clear();
+    used_textures_scratch_.push_back(texture);
     for (auto pending = clears_.size(); pending--;) {
       auto &textures = clears_[pending].textures;
-      if (std::ranges::none_of(textures, [&](auto t) { return t && std::ranges::find(fixed, t) != fixed.end(); }))
+      if (std::ranges::none_of(textures, [&](auto t) { return t && std::ranges::contains(used_textures_scratch_, t); }))
         continue;
       for (auto t : textures)
         if (t)
-          fixed.push_back(t);
+          used_textures_scratch_.push_back(t);
       clears_.erase(clears_.begin() + pending);
     }
   }
@@ -5642,7 +5646,8 @@ public:
       auto [Heap, Index] = GetRenderTargetHeap(device_, handle);
       return Heap ? Heap->GetRenderTarget(Index).Texture : nullptr;
     };
-    std::vector<Texture *> begin_discards;
+    std::array<Texture *, D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT + 1> begin_discards;
+    size_t begin_discard_count = 0;
     auto discards = [&](const D3D12_RENDER_PASS_BEGINNING_ACCESS &begin, const D3D12_RENDER_PASS_ENDING_ACCESS &end,
                         D3D12_CPU_DESCRIPTOR_HANDLE handle) {
       if (Flags & (D3D12_RENDER_PASS_FLAG_SUSPENDING_PASS | D3D12_RENDER_PASS_FLAG_RESUMING_PASS))
@@ -5661,7 +5666,7 @@ public:
           (texture->depth() > 1 && target.RenderTargetArrayLength != texture->depth()))
         return;
       if (begin.Type == D3D12_RENDER_PASS_BEGINNING_ACCESS_TYPE_DISCARD)
-        begin_discards.push_back(texture);
+        begin_discards[begin_discard_count++] = texture;
       if (end.Type == D3D12_RENDER_PASS_ENDING_ACCESS_TYPE_DISCARD ||
           (end.Type == D3D12_RENDER_PASS_ENDING_ACCESS_TYPE_RESOLVE && !end.Resolve.PreserveResolveSource))
         pass_discards_.push_back(texture);
@@ -5734,7 +5739,7 @@ public:
       resolve(pDepthStencil->DepthEndingAccess);
       resolve(pDepthStencil->StencilEndingAccess);
     }
-    for (auto texture : begin_discards)
+    for (auto texture : std::span(begin_discards.data(), begin_discard_count))
       DiscardTexture(*texture);
   }
 

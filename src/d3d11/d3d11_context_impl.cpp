@@ -1142,7 +1142,7 @@ public:
       resource->Release();
     if (texture && texture->miplevelCount() == 1 && texture->arrayLength() == 1 &&
         texture->textureType() != WMTTextureType3D)
-      DiscardTexture(texture);
+      DiscardTexture(std::move(texture));
   }
 #pragma endregion
 
@@ -3189,8 +3189,12 @@ public:
   template <typename Fn>
   static void
   AddPrelude(Prelude *prelude, Fn &&fn) {
-    auto shared = std::make_shared<std::decay_t<Fn>>(std::forward<Fn>(fn));
-    prelude->push_back([shared](ArgumentEncodingContext &enc) { (*shared)(enc); });
+    if constexpr (std::is_copy_constructible_v<std::decay_t<Fn>>) {
+      prelude->emplace_back(std::forward<Fn>(fn));
+    } else {
+      auto shared = std::make_shared<std::decay_t<Fn>>(std::forward<Fn>(fn));
+      prelude->emplace_back([shared = std::move(shared)](ArgumentEncodingContext &enc) { (*shared)(enc); });
+    }
   }
 
   // the resources a stage's shader uses, each with whether it writes it; with Reads false, only those it writes

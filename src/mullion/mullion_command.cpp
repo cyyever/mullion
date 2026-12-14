@@ -88,20 +88,23 @@ InternalCommandLibrary::VertexPipeline(WMT::Reference<WMT::RenderPipelineState> 
   return pipeline;
 }
 
-WMT::Reference<WMT::ComputePipelineState>
-InternalCommandLibrary::ComputePipeline(const std::string &name) {
+WMT::ComputePipelineState
+InternalCommandLibrary::ComputePipeline(std::string_view name) {
   std::scoped_lock lock(pipelines_mutex_);
-  auto &pipeline = compute_pipelines_[name];
-  if (!pipeline) {
-    auto function = library_.newFunction(name.c_str());
-    if (!function)
-      return {};
-    WMT::Reference<WMT::Error> err;
-    pipeline = device_.newComputePipelineState(function, err);
-    if (err)
-      ERR("Failed to create compute PSO: ", err.description().getUTF8String());
-  }
-  return pipeline;
+  if (auto it = compute_pipelines_.find(name); it != compute_pipelines_.end())
+    return it->second;
+  std::string key(name);
+  auto function = library_.newFunction(key.c_str());
+  if (!function)
+    return {};
+  WMT::Reference<WMT::Error> err;
+  auto pipeline = device_.newComputePipelineState(function, err);
+  if (err)
+    ERR("Failed to create compute PSO: ", err.description().getUTF8String());
+  if (!pipeline)
+    return {};
+  auto [it, _] = compute_pipelines_.emplace(std::move(key), std::move(pipeline));
+  return it->second;
 }
 
 WMT::RenderPipelineState

@@ -21,6 +21,7 @@
 #include "Metal.hpp"
 #include <cstdlib>
 #include <cstring>
+#include <string_view>
 #include "mullion_buffer.hpp"
 #include "mullion_command_constants.hpp"
 #include "mullion_texture.hpp"
@@ -31,7 +32,7 @@ namespace mullion {
 template <typename Context> struct SimpleCommandContext {
   Context &ctx;
 
-  WMT::Reference<WMT::ComputePipelineState> getComputePipeline(const std::string &name);
+  WMT::ComputePipelineState getComputePipeline(std::string_view name);
   void startComputePass();
   void endPass();
   void startBlitPass();
