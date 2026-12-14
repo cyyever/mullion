@@ -31,9 +31,10 @@
 #include <functional>
 #include <thread>
 #include <mutex>
+#include <print>
 #include <condition_variable>
 
-#define CHECK(x) do { HRESULT hr_ = (x); if (FAILED(hr_)) { printf("error: %s:%d: %s = 0x%08lx\n", __FILE__, __LINE__, #x, (unsigned long)hr_); exit(3); } } while (0)
+#define CHECK(x) do { HRESULT hr_ = (x); if (FAILED(hr_)) { std::println("error: {}:{}: {} = 0x{:08x}", __FILE__, __LINE__, #x, static_cast<unsigned long>(hr_)); exit(3); } } while (0)
 
 static const UINT W = 1920, H = 1080, FRAMES_IN_FLIGHT = 3, HEAP_SIZE = 16384;
 static const DXGI_FORMAT BACKBUFFER_FORMAT = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -205,7 +206,7 @@ static std::vector<char> compile_dxil(const std::string &source, const char *ent
         HMODULE m = GetEnvironmentVariableA("DXCOMPILER_PATH", dll, sizeof(dll)) ? LoadLibraryA(dll) : LoadLibraryA("dxcompiler.dll");
         if (!m || !(create = (DxcCreateInstanceProc)(void *)GetProcAddress(m, "DxcCreateInstance")))
         {
-            printf("error: DXIL shader %s %s not in the cache and dxcompiler.dll unavailable (perf_probe.py --prepare-exe fills the cache)\n", entry, target);
+            std::println("error: DXIL shader {} {} not in the cache and dxcompiler.dll unavailable (perf_probe.py --prepare-exe fills the cache)", entry, target);
             exit(3);
         }
     }
@@ -229,7 +230,7 @@ static std::vector<char> compile_dxil(const std::string &source, const char *ent
     result->GetOutput(DXC_OUT_ERRORS, IID_PPV_ARGS(&errors), nullptr);
     if (FAILED(status))
     {
-        printf("error: dxc %s %s: %s\n", entry, target, errors ? errors->GetStringPointer() : "?");
+        std::println("error: dxc {} {}: {}", entry, target, errors ? errors->GetStringPointer() : "?");
         exit(3);
     }
     if (errors)
@@ -260,7 +261,7 @@ static std::vector<char> shader_code(const std::string &source, const char *entr
     ID3DBlob *code = nullptr, *errors = nullptr;
     if (FAILED(D3DCompile(source.data(), source.size(), nullptr, nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)))
     {
-        printf("error: compile %s %s: %s\n", entry, target, errors ? (const char *)errors->GetBufferPointer() : "?");
+        std::println("error: compile {} {}: {}", entry, target, errors ? static_cast<const char *>(errors->GetBufferPointer()) : "?");
         exit(3);
     }
     std::vector<char> out((char *)code->GetBufferPointer(), (char *)code->GetBufferPointer() + code->GetBufferSize());
@@ -287,7 +288,7 @@ static ID3DBlob *compile(const std::string &src, const char *entry, const char *
     HRESULT hr = D3DCompile(src.data(), src.size(), nullptr, nullptr, nullptr, entry, target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors);
     if (FAILED(hr))
     {
-        printf("error: compile %s: %s\n", entry, errors ? (const char *)errors->GetBufferPointer() : "?");
+        std::println("error: compile {}: {}", entry, errors ? static_cast<const char *>(errors->GetBufferPointer()) : "?");
         exit(3);
     }
     if (errors)
@@ -1872,8 +1873,8 @@ static ID3D12RootSignature *srv_uav_root_signature()
 
 static void unsupported(const char *what)
 {
-    printf("extra unsupported=1\n");
-    printf("unsupported: %s\n", what);
+    std::println("extra unsupported=1");
+    std::println("unsupported: {}", what);
 }
 
 // A scene of ray-traced geometry: a BLAS of a 32x32 grid of triangles (2048), TLAS of N instances.
@@ -4480,8 +4481,8 @@ static void report(const char *what, const std::vector<double> &v)
 {
     double sum = 0, mx = 0;
     for (double x : v) { sum += x; mx = std::max(mx, x); }
-    printf("%s frames %zu mean %.3f median %.3f p95 %.3f max %.3f ms\n", what, v.size(), v.empty() ? 0 : sum / v.size(),
-           percentile(v, 0.5), percentile(v, 0.95), mx);
+    std::println("{} frames {} mean {:.3f} median {:.3f} p95 {:.3f} max {:.3f} ms", what, v.size(),
+                 v.empty() ? 0.0 : sum / v.size(), percentile(v, 0.5), percentile(v, 0.95), mx);
 }
 
 int main(int argc, char **argv)
@@ -4490,7 +4491,7 @@ int main(int argc, char **argv)
     if (argc < 2 || !strcmp(argv[1], "list"))
     {
         // Listing needs no device: the scenes' functions only run when selected.
-        for (const Scene &s : scenes()) printf("%-18s %s%s\n", s.name, s.dxil ? "[dxil] " : "", s.desc);
+        for (const Scene &s : scenes()) std::println("{:<18} {}{}", s.name, s.dxil ? "[dxil] " : "", s.desc);
         return argc < 2 ? 1 : 0;
     }
     // prepare SCENE [frames] [warmup] [salt]: setup and scene init only (fills the DXIL cache from the aarch64 probe).
@@ -4507,15 +4508,15 @@ int main(int argc, char **argv)
     std::vector<Scene> all = scenes();
     const Scene *scene = nullptr;
     for (const Scene &s : all) if (!strcmp(s.name, argv[1])) scene = &s;
-    if (!scene) { printf("unknown scene %s\n", argv[1]); return 2; }
+    if (!scene) { std::println("unknown scene {}", argv[1]); return 2; }
 
     setup();
     double t = qpc_ms();
     scene->init();
-    printf("extra init_ms=%.3f\n", qpc_ms() - t);
+    std::println("extra init_ms={:.3f}", qpc_ms() - t);
     if (g_prepare)
     {
-        printf("D3D12_PERF_PROBE_OK %s\n", scene->name);
+        std::println("D3D12_PERF_PROBE_OK {}", scene->name);
         return 0;
     }
 
@@ -4544,7 +4545,8 @@ int main(int argc, char **argv)
             CHECK(p.timestamp_readback->Map(0, &r, (void **)&ts));
             static int dumped;
             if (getenv("PROBE_DEBUG_TS") && dumped++ < 5)
-                printf("ts slot %u: %llu %llu\n", i, (unsigned long long)ts[i * 2], (unsigned long long)ts[i * 2 + 1]);
+                std::println("ts slot {}: {} {}", i, static_cast<unsigned long long>(ts[i * 2]),
+                             static_cast<unsigned long long>(ts[i * 2 + 1]));
             if (ts[i * 2 + 1] > ts[i * 2])
                 gpu_ts.push_back(1000.0 * (double)(ts[i * 2 + 1] - ts[i * 2]) / (double)p.timestamp_frequency);
             p.timestamp_readback->Unmap(0, nullptr);
@@ -4592,9 +4594,9 @@ int main(int argc, char **argv)
     report("work", work);
     report("gpu", gpu);
     if (!gpu_ts.empty()) report("gputs", gpu_ts);
-    printf("first %.3f ms\n", first);
+    std::println("first {:.3f} ms", first);
     // Extras are per frame over the timed frames (accumulation during the serialized frames is dropped).
-    for (auto &e : extras.values) printf("extra %s=%.4f\n", e.first.c_str(), e.second);
-    printf("D3D12_PERF_PROBE_OK %s\n", scene->name);
+    for (auto &e : extras.values) std::println("extra {}={:.4f}", e.first, e.second);
+    std::println("D3D12_PERF_PROBE_OK {}", scene->name);
     return 0;
 }

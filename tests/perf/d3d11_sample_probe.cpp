@@ -5,8 +5,9 @@
 #include "../d3d11/d3d11_test.hpp"
 #include <algorithm>
 #include <chrono>
-#include <fstream>
 #include <cstring>
+#include <fstream>
+#include <print>
 #include <thread>
 
 static const char source[] = R"(
@@ -45,7 +46,7 @@ int main(int argc, char **argv) {
   auto ps_code = mixed ? compile(mixed_source, "ps", "ps") : compile(source, "ps", "ps");
   if (!vs_code || !ps_code)
     return 1;
-  printf("mixed=%d ps_bytes=%zu\n", mixed, size_t(ps_code->GetBufferSize()));
+  std::println("mixed={} ps_bytes={}", int(mixed), size_t(ps_code->GetBufferSize()));
   std::vector<char> original;
   if (argc > 1 && !mixed) {
     std::ifstream f(argv[1], std::ios::binary);
@@ -168,7 +169,8 @@ int main(int argc, char **argv) {
             1099511628211ull;
     if (frame == 0) {
       const auto row = static_cast<const unsigned char *>(mapped.pData) + 540 * mapped.RowPitch;
-      printf("center=%02x%02x%02x%02x left=%02x%02x%02x%02x\n", row[3840],row[3841],row[3842],row[3843],row[0],row[1],row[2],row[3]);
+      std::println("center={:02x}{:02x}{:02x}{:02x} left={:02x}{:02x}{:02x}{:02x}", row[3840], row[3841], row[3842],
+                   row[3843], row[0], row[1], row[2], row[3]);
     }
     ctx->Unmap(staging.Get(), 0);
     if (frame && hash != baseline)
@@ -179,19 +181,17 @@ int main(int argc, char **argv) {
                         std::chrono::steady_clock::now() - submitted)
                         .count();
     if (!a || ms > cpu_ms + 1) {
-      printf("invalid timestamps: begin=%llu end=%llu frequency=%llu gpu_ms=%f "
-             "cpu_ms=%f\n",
-             (unsigned long long)a, (unsigned long long)z,
-             (unsigned long long)clock.Frequency, ms, cpu_ms);
+      std::println("invalid timestamps: begin={} end={} frequency={} gpu_ms={:f} cpu_ms={:f}",
+                   static_cast<unsigned long long>(a), static_cast<unsigned long long>(z),
+                   static_cast<unsigned long long>(clock.Frequency), ms, cpu_ms);
       return 1;
     }
     if (frame >= 5)
       times.push_back(ms);
   }
   std::ranges::sort(times);
-  printf("gpu_median_ms=%.6f gpu_p95_ms=%.6f pixel_hash=%016llx samples=%zu "
-         "draws=64\n",
-         times[times.size() / 2], times[times.size() * 95 / 100],
-         (unsigned long long)baseline, times.size());
+  std::println("gpu_median_ms={:.6f} gpu_p95_ms={:.6f} pixel_hash={:016x} samples={} draws=64",
+               times[times.size() / 2], times[times.size() * 95 / 100],
+               static_cast<unsigned long long>(baseline), times.size());
   return 0;
 }
