@@ -256,6 +256,63 @@ on, and last long enough to measure the effect claimed. Every repetition is kept
 total time reported separately, along with the number of runs, their spread and their slowest cases. Shader compilation
 and steady execution are measured separately. A run excluded from the result stays in the report with its reason.
 
+### Unity Graphics on the Windows Player
+
+`tests/engines/unity.py` runs the pinned [Unity Graphics](https://github.com/Unity-Technologies/Graphics) SRP projects
+on demand. The normal build skips this large checkout. The three D3D11 tests tagged `unity` and the D3D12
+`unity_frame` probe are separate, synthetic workloads. From the Mullion root, use Git LFS and the submodule commit
+recorded by this checkout. The inventory reads Git tree entries, so it works before pulling LFS objects.
+
+```sh
+GIT_LFS_SKIP_SMUDGE=1 git submodule update --init --depth 1 tests/engines/unity-graphics
+python3 tests/engines/unity.py inventory --scenes
+git -C tests/engines/unity-graphics lfs pull
+```
+
+The inventory counts projects with a package manifest and scene files under their Assets directories. Count actual
+Play Mode cases from each Player's NUnit report. A scene can generate several cases or none. Keep counts for different
+APIs separate.
+
+Set `EDITOR` to a licensed matching Unity Editor executable with Windows Build Support, `BUILD` to the Meson build
+and `WINE` to a Wine installation as in section 6. Choose a project from the inventory. Unity imports a temporary
+copy next to the original project to preserve local package links. Its test assemblies supply the tests and
+reference images. The [Test Framework build hook](https://docs.unity3d.com/Packages/com.unity.test-framework@1.4/api/UnityEditor.TestTools.TestPlayerBuildModifierAttribute.html)
+leaves a standalone Player for Wine. Use new output directories for each build and run.
+
+```sh
+python3 tests/engines/unity.py build UniversalGraphicsTest_Foundation --editor "$EDITOR" --out build/urp
+python3 tests/engines/unity.py run --build "$BUILD" --wine "$WINE" --clone --player build/urp --api d3d11 --out build/urp-11
+python3 tests/engines/unity.py run --build "$BUILD" --wine "$WINE" --clone --player build/urp --api d3d12 --out build/urp-12
+```
+
+`build --filter` passes a test filter to Unity. When reference images depend on the target API at build time,
+build separate Players with `build --api d3d11` and `build --api d3d12`. The project supplies its scripting backend
+unless overridden with `--backend Mono2x` or `--backend IL2CPP`. For [Windows IL2CPP](https://docs.unity3d.com/6000.1/Documentation/Manual/scripting-backends-il2cpp.html),
+build on Windows and copy the whole output directory to the Mac. The runner checks the actual scripting backend
+against the requested one.
+
+`run` saves the Player log, NUnit XML and a JSON summary for a successful run. A wrong graphics API, GPU fault,
+missing result, failed or entirely skipped suite fails the run. The test Player is a development build. To isolate
+the effect of Graphics Jobs on D3D12, run the same Player with `--jobs legacy` and `--jobs split` into separate
+directories and inspect both summaries. The runner requires the requested mode to take effect.
+Use `--expect-threading NativeGraphicsJobsSplitThreading` to require Split Jobs on D3D12 or `--fail-on-fallback`
+to reject explicit Graphics Jobs fallback messages. D3D11 supports legacy jobs. The actual mode comes from
+`SystemInfo.renderingThreadingMode`. Check existing Windows logs without building a Player with
+`python3 tests/engines/unity.py check Player.log`. The check fails for a missing API or threading mode, an
+explicit job fallback or a mismatch with the optional `--api`.
+
+For frame timing, set `SCENE` to an inventory path relative to the project such as `Assets/...unity`. Pick a
+self-contained scene with an active camera, verify its graphics tests first, then build with `--scene "$SCENE"`
+in place of `--filter`. This selects only Mullion's timing test on that Unity scene. Run the same Player on both
+builds with the same API. It requests a 1280×720 window with VSync off, warms up for 120 frames and saves 600
+wall-clock frame intervals in `frame-ms.txt`. The summary gives nearest-rank p50, p95 and p99. These include the
+test runner and scheduling overhead. Use GPU instrumentation for GPU time.
+
+`python3 tests/engines/unity.py compare BEFORE AFTER` checks that previously passing cases still pass, or reports
+frame time changes between two timing runs. Add `--max-regression 5` to fail on an increase above 5% in any
+percentile. The comparison rejects changed APIs, threading modes and workloads. Repeat and alternate runs before
+drawing conclusions. `python3 tests/engines/test_unity.py` checks the runner using local fixtures.
+
 ## 11. What a pull request reports
 
 A pull request reports the evidence [CONTRIBUTING.md 3](../CONTRIBUTING.md#3-showing-that-it-works) asks for, as the
