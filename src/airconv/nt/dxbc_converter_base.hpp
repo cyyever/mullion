@@ -326,6 +326,20 @@ public:
   void operator()(const InstSampleCompare &);
   void operator()(const InstGather &);
   void operator()(const InstGatherCompare &);
+
+  template <typename... Idx>
+  llvm::Value *LoadInt4Register(SrcOperandCommon C, mask_t Mask, llvm::Type *TyHandle, llvm::Value *Handle, Idx... indices);
+  llvm::Value *LoadFlatTempRegister(
+      SrcOperandCommon C, mask_t Mask, llvm::Type *TyHandle, llvm::Value *Handle, llvm::Value *BaseOffset,
+      uint32_t VecSize
+  );
+  template <typename... Idx>
+  void StoreInt4Register(mask_t Mask, llvm::Value *Value, llvm::Type *TyHandle, llvm::Value *Handle, Idx... indices);
+  void StoreFlatTempRegister(
+      mask_t Mask, llvm::Value *Value, llvm::Type *TyHandle, llvm::Value *Handle, llvm::Value *BaseOffset
+  );
+  template <typename Inst> void ConvertSample(const Inst &sample);
+  template <typename Inst> void ConvertGather(const Inst &sample);
   void operator()(const InstCalcLOD &);
   void operator()(const InstResourceInfo &);
 

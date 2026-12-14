@@ -134,138 +134,78 @@ Converter::ZeroRow() {
   return Zero;
 }
 
+template <typename... Idx>
+llvm::Value *
+Converter::LoadInt4Register(SrcOperandCommon C, mask_t Mask, llvm::Type *TyHandle, llvm::Value *Handle, Idx... indices) {
+  if (auto Comp = ComponentFromScalarMask(Mask, C.swizzle); Comp >= 0) {
+    auto Ptr = ir.CreateGEP(TyHandle, Handle, {ir.getInt32(0), indices..., ir.getInt32(Comp)});
+    return ApplySrcModifier(C, ir.CreateLoad(air.getIntTy(), Ptr), Mask);
+  }
+  auto Ptr = ir.CreateGEP(TyHandle, Handle, {ir.getInt32(0), indices...});
+  return ApplySrcModifier(C, ir.CreateLoad(air.getIntTy(4), Ptr), Mask);
+}
+
+llvm::Value *
+Converter::LoadFlatTempRegister(
+    SrcOperandCommon C, mask_t Mask, llvm::Type *TyHandle, llvm::Value *Handle, llvm::Value *BaseOffset,
+    uint32_t VecSize
+) {
+  auto TyInt = air.getIntTy();
+  if (auto Comp = ComponentFromScalarMask(Mask, C.swizzle); Comp >= 0) {
+    auto Ptr = ir.CreateGEP(TyHandle, Handle, {ir.getInt32(0), ir.CreateAdd(BaseOffset, ir.getInt32(Comp))});
+    return ApplySrcModifier(C, ir.CreateLoad(TyInt, Ptr), Mask);
+  }
+  llvm::Value *ValueIntVec = llvm::PoisonValue::get(air.getIntTy(VecSize));
+  for (auto [DstComp, _] : EnumerateComponents(MemoryAccessMask(Mask, C.swizzle))) {
+    auto Ptr = ir.CreateGEP(TyHandle, Handle, {ir.getInt32(0), ir.CreateAdd(BaseOffset, ir.getInt32(DstComp))});
+    ValueIntVec = ir.CreateInsertElement(ValueIntVec, ir.CreateLoad(TyInt, Ptr), DstComp);
+  }
+  return ApplySrcModifier(C, ValueIntVec, Mask);
+}
+
 llvm::Value *
 Converter::LoadOperand(const SrcOperandImmediateConstantBuffer &SrcOp, mask_t Mask) {
   auto Handle = res.icb;
   auto TyHandle = llvm::cast<llvm::ArrayType>(Handle->getValueType());
-
-  if (auto Comp = ComponentFromScalarMask(Mask, SrcOp._.swizzle); Comp >= 0) {
-    auto TyInt = air.getIntTy();
-    auto Ptr = ir.CreateGEP(TyHandle, Handle, {ir.getInt32(0), LoadOperandIndex(SrcOp.regindex), ir.getInt32(Comp)});
-    auto ValueInt = ir.CreateLoad(TyInt, Ptr);
-    return ApplySrcModifier(SrcOp._, ValueInt, Mask);
-  }
-
-  auto TyIntVec4 = air.getIntTy(4);
-  auto Ptr = ir.CreateGEP(TyHandle, Handle, {ir.getInt32(0), LoadOperandIndex(SrcOp.regindex)});
-  auto ValueIntVec4 = ir.CreateLoad(TyIntVec4, Ptr);
-  return ApplySrcModifier(SrcOp._, ValueIntVec4, Mask);
+  return LoadInt4Register(SrcOp._, Mask, TyHandle, Handle, LoadOperandIndex(SrcOp.regindex));
 }
 
 llvm::Value *
 Converter::LoadOperand(const SrcOperandImmediate32 &SrcOp, mask_t Mask) {
-  std::array<llvm::Constant *, 4> Constants{};
-  unsigned Count = 0;
+  auto load_imm = [&](auto get_elem) -> llvm::Value * {
+    if (std::has_single_bit(Mask))
+      return get_elem(std::countr_zero(Mask));
+    std::array<llvm::Constant *, 4> Constants{};
+    unsigned Count = 0;
+    for (unsigned i = 0; i < 4; i++)
+      if (Mask & (1u << i))
+        Constants[Count++] = get_elem(i);
+    return llvm::ConstantVector::get(llvm::ArrayRef(Constants.data(), Count));
+  };
   switch (SrcOp._.read_type) {
   case OperandDataType::Float:
-    switch (Mask) {
-    case 0b1:
-      return air.getFloat(SrcOp.fvalue[0]);
-    case 0b10:
-      return air.getFloat(SrcOp.fvalue[1]);
-    case 0b100:
-      return air.getFloat(SrcOp.fvalue[2]);
-    case 0b1000:
-      return air.getFloat(SrcOp.fvalue[3]);
-    default:
-      for (int i = 0; i < 4; i++) {
-        if (Mask & (1 << i)) {
-          Constants[Count++] = air.getFloat(SrcOp.fvalue[i]);
-        }
-      }
-      break;
-    }
-    break;
+    return load_imm([&](unsigned i) { return air.getFloat(SrcOp.fvalue[i]); });
   case OperandDataType::Integer:
-    switch (Mask) {
-    case 0b1:
-      return air.getInt(SrcOp.uvalue[0]);
-    case 0b10:
-      return air.getInt(SrcOp.uvalue[1]);
-    case 0b100:
-      return air.getInt(SrcOp.uvalue[2]);
-    case 0b1000:
-      return air.getInt(SrcOp.uvalue[3]);
-    default:
-      for (int i = 0; i < 4; i++) {
-        if (Mask & (1 << i)) {
-          Constants[Count++] = air.getInt(SrcOp.uvalue[i]);
-        }
-      }
-      break;
-    }
-    break;
+    return load_imm([&](unsigned i) { return air.getInt(SrcOp.uvalue[i]); });
   case OperandDataType::Half16X16:
     // in case f16to32 reads a literal (doesn't make much sense)
-    switch (Mask) {
-    case 0b1:
-      return air.getHalf(SrcOp.uvalue[0]);
-    case 0b10:
-      return air.getHalf(SrcOp.uvalue[1]);
-    case 0b100:
-      return air.getHalf(SrcOp.uvalue[2]);
-    case 0b1000:
-      return air.getHalf(SrcOp.uvalue[3]);
-    default:
-      for (int i = 0; i < 4; i++) {
-        if (Mask & (1 << i)) {
-          Constants[Count++] = air.getHalf(SrcOp.uvalue[i]);
-        }
-      }
-      break;
-    }
-    break;
+    return load_imm([&](unsigned i) { return air.getHalf(SrcOp.uvalue[i]); });
   default:
     llvm_unreachable("unhandled operand data type");
   }
-  return llvm::ConstantVector::get(llvm::ArrayRef(Constants.data(), Count));
 }
 
 llvm::Value *
 Converter::LoadOperand(const SrcOperandInput &SrcOp, mask_t Mask) {
-
-  auto Handle = res.input.ptr_int4;
-  auto TyHandle = res.input.type_int4;
-
-  if (auto Comp = ComponentFromScalarMask(Mask, SrcOp._.swizzle); Comp >= 0) {
-    auto TyInt = air.getIntTy();
-    auto Ptr = ir.CreateGEP(TyHandle, Handle, {ir.getInt32(0), ir.getInt32(SrcOp.regid), ir.getInt32(Comp)});
-    auto ValueInt = ir.CreateLoad(TyInt, Ptr);
-    return ApplySrcModifier(SrcOp._, ValueInt, Mask);
-  }
-
-  auto TyIntVec4 = air.getIntTy(4);
-  auto Ptr = ir.CreateGEP(TyHandle, Handle, {ir.getInt32(0), ir.getInt32(SrcOp.regid)});
-  auto ValueIntVec4 = ir.CreateLoad(TyIntVec4, Ptr);
-  return ApplySrcModifier(SrcOp._, ValueIntVec4, Mask);
+  return LoadInt4Register(SrcOp._, Mask, res.input.type_int4, res.input.ptr_int4, ir.getInt32(SrcOp.regid));
 }
 
 llvm::Value *
 Converter::LoadOperand(const SrcOperandTemp &SrcOp, mask_t Mask) {
-
   auto &Temp = SrcOp.phase != ~0u ? res.phases[SrcOp.phase].temp : res.temp;
-  auto Handle = Temp.ptr_int4;
-  auto TyHandle = Temp.type_int4;
-  auto TyInt = air.getIntTy();
-
-  if (auto Comp = ComponentFromScalarMask(Mask, SrcOp._.swizzle); Comp >= 0) {
-    auto Ptr = ir.CreateGEP(
-        TyHandle, Handle,
-        {ir.getInt32(0), ir.CreateAdd(ir.CreateShl(ir.getInt32(SrcOp.regid), 2), ir.getInt32(Comp))}
-    );
-    auto ValueInt = ir.CreateLoad(TyInt, Ptr);
-    return ApplySrcModifier(SrcOp._, ValueInt, Mask);
-  }
-
-  llvm::Value *ValueIntVec4 = llvm::PoisonValue::get(air.getIntTy(4));
-  for (auto [DstComp, _] : EnumerateComponents(MemoryAccessMask(Mask, SrcOp._.swizzle))) {
-    auto Ptr = ir.CreateGEP(
-        TyHandle, Handle,
-        {ir.getInt32(0), ir.CreateAdd(ir.CreateShl(ir.getInt32(SrcOp.regid), 2), ir.getInt32(DstComp))}
-    );
-    ValueIntVec4 = ir.CreateInsertElement(ValueIntVec4, ir.CreateLoad(TyInt, Ptr), DstComp);
-  }
-  return ApplySrcModifier(SrcOp._, ValueIntVec4, Mask);
+  return LoadFlatTempRegister(
+      SrcOp._, Mask, Temp.type_int4, Temp.ptr_int4, ir.CreateShl(ir.getInt32(SrcOp.regid), 2), 4
+  );
 }
 
 llvm::Value *
@@ -332,121 +272,43 @@ Converter::LoadOperand(const SrcOperandAttribute &SrcOp, mask_t Mask) {
 
 llvm::Value *
 Converter::LoadOperand(const SrcOperandIndexableTemp &SrcOp, mask_t Mask) {
-
-  indexable_register_file regfile;
-
-  if (SrcOp.phase != ~0u) {
-    regfile = res.phases[SrcOp.phase].indexable_temp_map[SrcOp.regfile];
-  } else {
-    regfile = res.indexable_temp_map[SrcOp.regfile];
-  }
-
-  auto Handle = regfile.ptr_int_vec;
-  auto TyHandle = regfile.type_int_vec;
-  auto Index = LoadOperandIndex(SrcOp.regindex);
-  auto TyInt = air.getIntTy();
-
-  if (auto Comp = ComponentFromScalarMask(Mask, SrcOp._.swizzle); Comp >= 0) {
-    auto Ptr = ir.CreateGEP(
-        TyHandle, Handle,
-        {ir.getInt32(0), ir.CreateAdd(ir.CreateMul(Index, ir.getInt32(regfile.vec_size)), ir.getInt32(Comp))}
-    );
-    auto ValueInt = ir.CreateLoad(TyInt, Ptr);
-    return ApplySrcModifier(SrcOp._, ValueInt, Mask);
-  }
-
-  auto TyIntVec = air.getIntTy(regfile.vec_size);
-  llvm::Value *ValueIntVec = llvm::PoisonValue::get(TyIntVec);
-  for (auto [DstComp, _] : EnumerateComponents(MemoryAccessMask(Mask, SrcOp._.swizzle))) {
-    auto Ptr = ir.CreateGEP(
-        TyHandle, Handle,
-        {ir.getInt32(0), ir.CreateAdd(ir.CreateMul(Index, ir.getInt32(regfile.vec_size)), ir.getInt32(DstComp))}
-    );
-    ValueIntVec = ir.CreateInsertElement(ValueIntVec, ir.CreateLoad(TyInt, Ptr), DstComp);
-  }
-  return ApplySrcModifier(SrcOp._, ValueIntVec, Mask);
+  auto regfile = SrcOp.phase != ~0u ? res.phases[SrcOp.phase].indexable_temp_map[SrcOp.regfile]
+                                    : res.indexable_temp_map[SrcOp.regfile];
+  return LoadFlatTempRegister(
+      SrcOp._, Mask, regfile.type_int_vec, regfile.ptr_int_vec,
+      ir.CreateMul(LoadOperandIndex(SrcOp.regindex), ir.getInt32(regfile.vec_size)), regfile.vec_size
+  );
 }
 
 llvm::Value *
 Converter::LoadOperand(const SrcOperandIndexableInput &SrcOp, mask_t Mask) {
-
-  auto Handle = res.input.ptr_int4;
-  auto TyHandle = res.input.type_int4;
-
-  if (auto Comp = ComponentFromScalarMask(Mask, SrcOp._.swizzle); Comp >= 0) {
-    auto TyInt = air.getIntTy();
-    auto Ptr = ir.CreateGEP(TyHandle, Handle, {ir.getInt32(0), LoadOperandIndex(SrcOp.regindex), ir.getInt32(Comp)});
-    auto ValueInt = ir.CreateLoad(TyInt, Ptr);
-    return ApplySrcModifier(SrcOp._, ValueInt, Mask);
-  }
-
-  auto TyIntVec4 = air.getIntTy(4);
-  auto Ptr = ir.CreateGEP(TyHandle, Handle, {ir.getInt32(0), LoadOperandIndex(SrcOp.regindex)});
-  auto ValueIntVec4 = ir.CreateLoad(TyIntVec4, Ptr);
-  return ApplySrcModifier(SrcOp._, ValueIntVec4, Mask);
+  return LoadInt4Register(SrcOp._, Mask, res.input.type_int4, res.input.ptr_int4, LoadOperandIndex(SrcOp.regindex));
 }
 
 llvm::Value *
 Converter::LoadOperand(const SrcOperandInputICP &SrcOp, mask_t Mask) {
   /* applies to both hull and domain shader, in this case input is a "2d" array */
-  auto Handle = res.input.ptr_int4;
-  auto TyHandle = res.input.type_int4;
-
-  auto CPId = LoadOperandIndex(SrcOp.cpid);
-  auto RegId = LoadOperandIndex(SrcOp.regid);
-
-  if (auto Comp = ComponentFromScalarMask(Mask, SrcOp._.swizzle); Comp >= 0) {
-    auto TyInt = air.getIntTy();
-    auto Ptr = ir.CreateGEP(TyHandle, Handle, {ir.getInt32(0), CPId, RegId, ir.getInt32(Comp)});
-    auto ValueInt = ir.CreateLoad(TyInt, Ptr);
-    return ApplySrcModifier(SrcOp._, ValueInt, Mask);
-  }
-
-  auto TyIntVec4 = air.getIntTy(4);
-  auto Ptr = ir.CreateGEP(TyHandle, Handle, {ir.getInt32(0), CPId, RegId});
-  auto ValueIntVec4 = ir.CreateLoad(TyIntVec4, Ptr);
-  return ApplySrcModifier(SrcOp._, ValueIntVec4, Mask);
+  return LoadInt4Register(
+      SrcOp._, Mask, res.input.type_int4, res.input.ptr_int4, LoadOperandIndex(SrcOp.cpid),
+      LoadOperandIndex(SrcOp.regid)
+  );
 }
 
 llvm::Value *
 Converter::LoadOperand(const SrcOperandInputPC &SrcOp, mask_t Mask) {
-
-  auto Handle = res.patch_constant_output.ptr_int4;
-  auto TyHandle = res.patch_constant_output.type_int4;
-
-  if (auto Comp = ComponentFromScalarMask(Mask, SrcOp._.swizzle); Comp >= 0) {
-    auto TyInt = air.getIntTy();
-    auto Ptr = ir.CreateGEP(TyHandle, Handle, {ir.getInt32(0), LoadOperandIndex(SrcOp.regindex), ir.getInt32(Comp)});
-    auto ValueInt = ir.CreateLoad(TyInt, Ptr);
-    return ApplySrcModifier(SrcOp._, ValueInt, Mask);
-  }
-
-  auto TyIntVec4 = air.getIntTy(4);
-  auto Ptr = ir.CreateGEP(TyHandle, Handle, {ir.getInt32(0), LoadOperandIndex(SrcOp.regindex)});
-  auto ValueIntVec4 = ir.CreateLoad(TyIntVec4, Ptr);
-  return ApplySrcModifier(SrcOp._, ValueIntVec4, Mask);
+  return LoadInt4Register(
+      SrcOp._, Mask, res.patch_constant_output.type_int4, res.patch_constant_output.ptr_int4,
+      LoadOperandIndex(SrcOp.regindex)
+  );
 }
 
 llvm::Value *
 Converter::LoadOperand(const SrcOperandInputOCP &SrcOp, mask_t Mask) {
   /* applies to both hull and domain shader, in this case input is a "2d" array */
-  auto Handle = res.output.ptr_int4;
-  auto TyHandle = res.output.type_int4;
-
-  auto CPId = LoadOperandIndex(SrcOp.cpid);
-  auto RegId = LoadOperandIndex(SrcOp.regid);
-
-  if (auto Comp = ComponentFromScalarMask(Mask, SrcOp._.swizzle); Comp >= 0) {
-    auto TyInt = air.getIntTy();
-    auto Ptr = ir.CreateGEP(TyHandle, Handle, {ir.getInt32(0), CPId, RegId, ir.getInt32(Comp)});
-    auto ValueInt = ir.CreateLoad(TyInt, Ptr);
-    return ApplySrcModifier(SrcOp._, ValueInt, Mask);
-  }
-
-  auto TyIntVec4 = air.getIntTy(4);
-  auto Ptr = ir.CreateGEP(TyHandle, Handle, {ir.getInt32(0), CPId, RegId});
-  auto ValueIntVec4 = ir.CreateLoad(TyIntVec4, Ptr);
-  return ApplySrcModifier(SrcOp._, ValueIntVec4, Mask);
+  return LoadInt4Register(
+      SrcOp._, Mask, res.output.type_int4, res.output.ptr_int4, LoadOperandIndex(SrcOp.cpid),
+      LoadOperandIndex(SrcOp.regid)
+  );
 }
 
 llvm::Value *
@@ -605,47 +467,45 @@ Converter::LoadSampler(const SrcOperandSampler &SrcOp) {
   };
 }
 
+template <typename... Idx>
 void
-Converter::StoreOperand(const DstOperandOutput &DstOp, llvm::Value *Value) {
-  if (ctx.shader_type == microsoft::D3D11_SB_HULL_SHADER && DstOp.phase == ~0u)
-    return StoreOperandHull(DstOp, Value);
-
+Converter::StoreInt4Register(mask_t Mask, llvm::Value *Value, llvm::Type *TyHandle, llvm::Value *Handle, Idx... indices) {
   auto ValueInt = ZExtAndBitcastToInt32(Value);
-
-  auto &Out = DstOp.phase != ~0u ? res.patch_constant_output : res.output;
-  auto Handle = Out.ptr_int4;
-  auto TyHandle = Out.type_int4;
-
-  if ((DstOp._.mask & kMaskAll) == kMaskAll) {
-    auto Ptr = ir.CreateInBoundsGEP(TyHandle, Handle, {ir.getInt32(0), ir.getInt32(DstOp.regid)});
+  if ((Mask & kMaskAll) == kMaskAll) {
+    auto Ptr = ir.CreateInBoundsGEP(TyHandle, Handle, {ir.getInt32(0), indices...});
     ir.CreateStore(VectorSplat(4, ValueInt), Ptr);
     return;
   }
-  for (auto [DstComp, SrcComp] : EnumerateComponents(DstOp._.mask)) {
-    auto Ptr = ir.CreateInBoundsGEP(TyHandle, Handle, {ir.getInt32(0), ir.getInt32(DstOp.regid), ir.getInt32(DstComp)});
+  for (auto [DstComp, SrcComp] : EnumerateComponents(Mask)) {
+    auto Ptr = ir.CreateInBoundsGEP(TyHandle, Handle, {ir.getInt32(0), indices..., ir.getInt32(DstComp)});
     ir.CreateStore(ExtractElement(ValueInt, SrcComp), Ptr);
   }
 }
 
 void
-Converter::StoreOperandHull(const DstOperandOutput &DstOp, llvm::Value *Value) {
+Converter::StoreFlatTempRegister(
+    mask_t Mask, llvm::Value *Value, llvm::Type *TyHandle, llvm::Value *Handle, llvm::Value *BaseOffset
+) {
   auto ValueInt = ZExtAndBitcastToInt32(Value);
-
-  auto Handle = res.output.ptr_int4;
-  auto TyHandle = res.output.type_int4;
-
-  auto CPId = res.thread_id_in_patch;
-  auto RegId = ir.getInt32(DstOp.regid);
-
-  if ((DstOp._.mask & kMaskAll) == kMaskAll) {
-    auto Ptr = ir.CreateInBoundsGEP(TyHandle, Handle, {ir.getInt32(0), CPId, RegId});
-    ir.CreateStore(VectorSplat(4, ValueInt), Ptr);
-    return;
-  }
-  for (auto [DstComp, SrcComp] : EnumerateComponents(DstOp._.mask)) {
-    auto Ptr = ir.CreateInBoundsGEP(TyHandle, Handle, {ir.getInt32(0), CPId, RegId, ir.getInt32(DstComp)});
+  for (auto [DstComp, SrcComp] : EnumerateComponents(Mask)) {
+    auto Ptr = ir.CreateInBoundsGEP(TyHandle, Handle, {ir.getInt32(0), ir.CreateAdd(BaseOffset, ir.getInt32(DstComp))});
     ir.CreateStore(ExtractElement(ValueInt, SrcComp), Ptr);
   }
+}
+
+void
+Converter::StoreOperand(const DstOperandOutput &DstOp, llvm::Value *Value) {
+  if (ctx.shader_type == microsoft::D3D11_SB_HULL_SHADER && DstOp.phase == ~0u)
+    return StoreOperandHull(DstOp, Value);
+  auto &Out = DstOp.phase != ~0u ? res.patch_constant_output : res.output;
+  StoreInt4Register(DstOp._.mask, Value, Out.type_int4, Out.ptr_int4, ir.getInt32(DstOp.regid));
+}
+
+void
+Converter::StoreOperandHull(const DstOperandOutput &DstOp, llvm::Value *Value) {
+  StoreInt4Register(
+      DstOp._.mask, Value, res.output.type_int4, res.output.ptr_int4, res.thread_id_in_patch, ir.getInt32(DstOp.regid)
+  );
 }
 
 void
@@ -673,85 +533,32 @@ void
 Converter::StoreOperand(const DstOperandIndexableOutput &DstOp, llvm::Value *Value) {
   if (ctx.shader_type == microsoft::D3D11_SB_HULL_SHADER && DstOp.phase == ~0u)
     return StoreOperandHull(DstOp, Value);
-
-  auto ValueInt = ZExtAndBitcastToInt32(Value);
-
   auto &Out = DstOp.phase != ~0u ? res.patch_constant_output : res.output;
-  auto Handle = Out.ptr_int4;
-  auto TyHandle = Out.type_int4;
-  auto Index = LoadOperandIndex(DstOp.regindex);
-
-  if ((DstOp._.mask & kMaskAll) == kMaskAll) {
-    auto Ptr = ir.CreateInBoundsGEP(TyHandle, Handle, {ir.getInt32(0), Index});
-    ir.CreateStore(VectorSplat(4, ValueInt), Ptr);
-    return;
-  }
-  for (auto [DstComp, SrcComp] : EnumerateComponents(DstOp._.mask)) {
-    auto Ptr = ir.CreateInBoundsGEP(TyHandle, Handle, {ir.getInt32(0), Index, ir.getInt32(DstComp)});
-    ir.CreateStore(ExtractElement(ValueInt, SrcComp), Ptr);
-  }
+  StoreInt4Register(DstOp._.mask, Value, Out.type_int4, Out.ptr_int4, LoadOperandIndex(DstOp.regindex));
 }
 
 void
 Converter::StoreOperandHull(const DstOperandIndexableOutput &DstOp, llvm::Value *Value) {
-  auto ValueInt = ZExtAndBitcastToInt32(Value);
-
-  auto Handle = res.output.ptr_int4;
-  auto TyHandle = res.output.type_int4;
   auto Index = ir.CreateAdd(
       ir.CreateMul(res.thread_id_in_patch, ir.getInt32(res.output_element_count)), LoadOperandIndex(DstOp.regindex)
   );
-
-  if ((DstOp._.mask & kMaskAll) == kMaskAll) {
-    auto Ptr = ir.CreateInBoundsGEP(TyHandle, Handle, {ir.getInt32(0), Index});
-    ir.CreateStore(VectorSplat(4, ValueInt), Ptr);
-    return;
-  }
-  for (auto [DstComp, SrcComp] : EnumerateComponents(DstOp._.mask)) {
-    auto Ptr = ir.CreateInBoundsGEP(TyHandle, Handle, {ir.getInt32(0), Index, ir.getInt32(DstComp)});
-    ir.CreateStore(ExtractElement(ValueInt, SrcComp), Ptr);
-  }
+  StoreInt4Register(DstOp._.mask, Value, res.output.type_int4, res.output.ptr_int4, Index);
 }
 
 void
 Converter::StoreOperand(const DstOperandTemp &DstOp, llvm::Value *Value) {
-  auto ValueInt = ZExtAndBitcastToInt32(Value);
-
   auto &Temp = DstOp.phase != ~0u ? res.phases[DstOp.phase].temp : res.temp;
-  auto Handle = Temp.ptr_int4;
-  auto TyHandle = Temp.type_int4;
-
-  for (auto [DstComp, SrcComp] : EnumerateComponents(DstOp._.mask)) {
-    auto Ptr = ir.CreateInBoundsGEP(
-        TyHandle, Handle,
-        {ir.getInt32(0), ir.CreateAdd(ir.CreateShl(ir.getInt32(DstOp.regid), 2), ir.getInt32(DstComp))}
-    );
-    ir.CreateStore(ExtractElement(ValueInt, SrcComp), Ptr);
-  }
+  StoreFlatTempRegister(DstOp._.mask, Value, Temp.type_int4, Temp.ptr_int4, ir.CreateShl(ir.getInt32(DstOp.regid), 2));
 }
 
 void
 Converter::StoreOperand(const DstOperandIndexableTemp &DstOp, llvm::Value *Value) {
-  auto ValueInt = ZExtAndBitcastToInt32(Value);
-
-  indexable_register_file regfile;
-  if (DstOp.phase != ~0u) {
-    regfile = res.phases[DstOp.phase].indexable_temp_map[DstOp.regfile];
-  } else {
-    regfile = res.indexable_temp_map[DstOp.regfile];
-  }
-
-  auto Handle = regfile.ptr_int_vec;
-  auto TyHandle = regfile.type_int_vec;
-  auto Index = LoadOperandIndex(DstOp.regindex);
-
-  for (auto [DstComp, SrcComp] : EnumerateComponents(DstOp._.mask)) {
-    auto Ptr = ir.CreateInBoundsGEP(
-        TyHandle, Handle,
-        {ir.getInt32(0), ir.CreateAdd(ir.CreateMul(Index, ir.getInt32(regfile.vec_size)), ir.getInt32(DstComp))}
-    );
-    ir.CreateStore(ExtractElement(ValueInt, SrcComp), Ptr);
-  }
+  auto regfile = DstOp.phase != ~0u ? res.phases[DstOp.phase].indexable_temp_map[DstOp.regfile]
+                                    : res.indexable_temp_map[DstOp.regfile];
+  StoreFlatTempRegister(
+      DstOp._.mask, Value, regfile.type_int_vec, regfile.ptr_int_vec,
+      ir.CreateMul(LoadOperandIndex(DstOp.regindex), ir.getInt32(regfile.vec_size))
+  );
 }
 
 llvm::Value *
@@ -2288,8 +2095,9 @@ Converter::IsCubeSample(const TextureResourceHandle &Tex) {
   }
 }
 
+template <typename Inst>
 void
-Converter::operator()(const InstSample &sample) {
+Converter::ConvertSample(const Inst &sample) {
   using namespace llvm::air;
 
   auto Tex = LoadTexture(sample.src_resource);
@@ -2301,11 +2109,28 @@ Converter::operator()(const InstSample &sample) {
     return;
 
   auto SamplerHandle = Sampler->Handle;
+  llvm::Value *MinLODClamp = nullptr;
+  if constexpr (requires { sample.min_lod_clamp; }) {
+    MinLODClamp = DecodeTextureMinLODClamp(Tex->Metadata);
+    if (sample.min_lod_clamp) {
+      auto ShaderClamp = LoadOperand(sample.min_lod_clamp.value(), kMaskComponentX);
+      MinLODClamp = air.CreateFPBinOp(AIRBuilder::fmax, MinLODClamp, ShaderClamp);
+    }
+  }
 
-  auto MinLODClamp = DecodeTextureMinLODClamp(Tex->Metadata);
-  if (sample.min_lod_clamp) {
-    auto ShaderClamp = LoadOperand(sample.min_lod_clamp.value(), kMaskComponentX);
-    MinLODClamp = air.CreateFPBinOp(AIRBuilder::fmax, MinLODClamp, ShaderClamp);
+  if constexpr (std::is_same_v<Inst, InstSampleCompare>) {
+    switch (Tex->Logical) {
+    case Texture::texture1d:
+    case Texture::texture1d_array:
+    case Texture::depth2d:
+    case Texture::depth2d_array:
+    case Texture::texture3d:
+    case Texture::depthcube:
+    case Texture::depthcube_array:
+      break;
+    default:
+      return;
+    }
   }
 
   auto Coord = LoadSampleForm(*Tex, sample.src_address);
@@ -2315,120 +2140,135 @@ Converter::operator()(const InstSample &sample) {
   if (IsCubeSample(*Tex))
     SamplerHandle = Sampler->HandleCube;
 
-  auto Read = [&](llvm::Value *S) {
-    return SampleImplicit(
-        *Tex, S, Sampler->Metadata, Coord, ArrayIndex, sample.offsets, nullptr, Sampler->Bias, MinLODClamp
+  auto has_feedback = sample.feedback && !std::holds_alternative<DstOperandNull>(*sample.feedback);
+
+  if constexpr (std::is_same_v<Inst, InstSampleCompare>) {
+    auto Reference = CompareReference(Sampler->Metadata, LoadOperand(sample.src_reference, kMaskComponentX));
+    auto Read = [&](llvm::Value *S) {
+      return sample.level_zero ? air.CreateSampleCmp(
+                                     Tex->Texture, Tex->Handle, S, Coord, ArrayIndex, Reference, sample.offsets,
+                                     sample_level{ClampMinLOD(Tex->Metadata, Sampler->Bias)}
+                                 )
+                               : SampleImplicit(
+                                     *Tex, S, Sampler->Metadata, Coord, ArrayIndex, sample.offsets, Reference,
+                                     Sampler->Bias, MinLODClamp
+                                 );
+    };
+    auto [Value, Residency] = Read(SamplerHandle);
+    if (has_feedback)
+      std::tie(Value, Residency) = SamplingResidency(
+          *Tex, SamplerHandle, Sampler->Metadata, Coord, ArrayIndex, sample.offsets, {Value, Residency}, Read,
+          sample.level_zero ? ClampMinLOD(Tex->Metadata, Sampler->Bias) : nullptr, Sampler->Bias, MinLODClamp
+      );
+    if (sample.level_zero)
+      Value = ComparePointAtZero(*Tex, Sampler->Metadata, Reference, Value, [&] {
+        return air
+            .CreateSample(
+                Tex->Texture, Tex->Handle, SamplerHandle, Coord, ArrayIndex, sample.offsets,
+                sample_level{ClampMinLOD(Tex->Metadata, Sampler->Bias)}
+            )
+            .first;
+      });
+    Value = CustomBorder(
+        *Tex, SamplerHandle, Sampler->Border, Sampler->Metadata, Value,
+        [&](llvm::Value *S) {
+          return (sample.level_zero ? air.CreateSample(
+                                          Tex->Texture, Tex->Handle, S, Coord, ArrayIndex, sample.offsets,
+                                          sample_level{ClampMinLOD(Tex->Metadata, Sampler->Bias)}
+                                      )
+                                    : SampleImplicit(
+                                          *Tex, S, Sampler->Metadata, Coord, ArrayIndex, sample.offsets, nullptr,
+                                          Sampler->Bias, MinLODClamp
+                                      ))
+              .first;
+        },
+        Reference
     );
-  };
-  auto [Value, Residency] = Read(SamplerHandle);
-  if (sample.feedback && !std::holds_alternative<DstOperandNull>(*sample.feedback))
-    std::tie(Value, Residency) =
-        SamplingResidency(*Tex, SamplerHandle, Sampler->Metadata, Coord, ArrayIndex, sample.offsets,
-                          {Value, Residency}, Read, nullptr, Sampler->Bias, MinLODClamp);
-  Value = CustomBorder(*Tex, SamplerHandle, Sampler->Border, Sampler->Metadata, Value, [&](auto S) { return Read(S).first; });
-  std::tie(Value, Residency) = MinMaxFilter(
-      *Tex, SamplerHandle, Sampler->Border, Sampler->Metadata, Coord, ArrayIndex, sample.offsets,
-      {.Bias = Sampler->Bias, .MinLOD = MinLODClamp}, {Value, Residency}
-  );
-  Value = ClampSample(*Tex, Value);
-
-  StoreOperand(sample.dst, MaskSwizzle(Value, GetMask(sample.dst), Tex->Swizzle));
-  StoreFeedback(sample.feedback, Residency);
-}
-
-void
-Converter::operator()(const InstSampleLOD &sample) {
-  using namespace llvm::air;
-
-  auto Tex = LoadTexture(sample.src_resource);
-  if (!Tex)
+    Value = ClampSample(*Tex, Value);
+    StoreOperand(sample.dst, MaskSwizzle(Value, GetMask(sample.dst), Tex->Swizzle));
+    StoreFeedback(sample.feedback, Residency);
     return;
+  } else {
+    llvm::Value *Explicit = nullptr;
+    llvm::Value *LOD = nullptr;
+    llvm::Value *Bias = Sampler->Bias;
+    llvm::Value *DDX = nullptr;
+    llvm::Value *DDY = nullptr;
+    if constexpr (std::is_same_v<Inst, InstSampleLOD>) {
+      Explicit = LoadOperand(sample.src_lod, kMaskComponentX);
+      LOD = ClampMinLOD(Tex->Metadata, ir.CreateFAdd(Explicit, Sampler->Bias));
+    } else if constexpr (std::is_same_v<Inst, InstSampleBias>) {
+      Bias = ir.CreateFAdd(Sampler->Bias, LoadOperand(sample.src_bias, kMaskComponentX));
+    } else if constexpr (std::is_same_v<Inst, InstSampleDerivative>) {
+      DDX = LoadSampleForm(*Tex, sample.src_x_derivative);
+      DDY = LoadSampleForm(*Tex, sample.src_y_derivative);
+    }
 
-  auto Sampler = LoadSampler(sample.src_sampler);
-  if (!Sampler)
-    return;
+    auto Read = [&](llvm::Value *S) {
+      if constexpr (std::is_same_v<Inst, InstSampleLOD>)
+        return air.CreateSample(Tex->Texture, Tex->Handle, S, Coord, ArrayIndex, sample.offsets, sample_level{LOD});
+      else if constexpr (std::is_same_v<Inst, InstSampleDerivative>)
+        return air.CreateSampleGrad(
+            Tex->Texture, Tex->Handle, S, Coord, ArrayIndex, BiasGradient(DDX, Sampler->Bias),
+            BiasGradient(DDY, Sampler->Bias), MinLODClamp, sample.offsets
+        );
+      else
+        return SampleImplicit(*Tex, S, Sampler->Metadata, Coord, ArrayIndex, sample.offsets, nullptr, Bias, MinLODClamp);
+    };
 
-  auto SamplerHandle = Sampler->Handle;
+    auto [Value, Residency] = Read(SamplerHandle);
+    if (has_feedback) {
+      if constexpr (std::is_same_v<Inst, InstSampleLOD>)
+        std::tie(Value, Residency) = SamplingResidency(
+            *Tex, SamplerHandle, Sampler->Metadata, Coord, ArrayIndex, sample.offsets, {Value, Residency}, Read, LOD
+        );
+      else if constexpr (std::is_same_v<Inst, InstSampleDerivative>)
+        std::tie(Value, Residency) = SamplingResidency(
+            *Tex, SamplerHandle, Sampler->Metadata, Coord, ArrayIndex, sample.offsets, {Value, Residency}, Read,
+            nullptr, nullptr, MinLODClamp, BiasGradient(DDX, Sampler->Bias), BiasGradient(DDY, Sampler->Bias)
+        );
+      else
+        std::tie(Value, Residency) = SamplingResidency(
+            *Tex, SamplerHandle, Sampler->Metadata, Coord, ArrayIndex, sample.offsets, {Value, Residency}, Read,
+            nullptr, Bias, MinLODClamp
+        );
+    }
+    Value = CustomBorder(*Tex, SamplerHandle, Sampler->Border, Sampler->Metadata, Value, [&](auto S) {
+      return Read(S).first;
+    });
+    if constexpr (std::is_same_v<Inst, InstSampleLOD>)
+      std::tie(Value, Residency) = MinMaxFilter(
+          *Tex, SamplerHandle, Sampler->Border, Sampler->Metadata, Coord, ArrayIndex, sample.offsets,
+          {.Level = Explicit}, {Value, Residency}
+      );
+    else if constexpr (std::is_same_v<Inst, InstSampleDerivative>)
+      std::tie(Value, Residency) = MinMaxFilter(
+          *Tex, SamplerHandle, Sampler->Border, Sampler->Metadata, Coord, ArrayIndex, sample.offsets,
+          {.DDX = DDX, .DDY = DDY, .Bias = Sampler->Bias, .MinLOD = MinLODClamp}, {Value, Residency}
+      );
+    else
+      std::tie(Value, Residency) = MinMaxFilter(
+          *Tex, SamplerHandle, Sampler->Border, Sampler->Metadata, Coord, ArrayIndex, sample.offsets,
+          {.Bias = Bias, .MinLOD = MinLODClamp}, {Value, Residency}
+      );
+    Value = ClampSample(*Tex, Value);
 
-  auto Coord = LoadSampleForm(*Tex, sample.src_address);
-  if (!Coord)
-    return;
-  auto ArrayIndex = LoadSampleArrayIndex(*Tex, sample.src_address);
-  if (IsCubeSample(*Tex))
-    SamplerHandle = Sampler->HandleCube;
-
-  auto Explicit = LoadOperand(sample.src_lod, kMaskComponentX);
-  llvm::Value *LOD = ClampMinLOD(Tex->Metadata, ir.CreateFAdd(Explicit, Sampler->Bias));
-
-  auto Read = [&](llvm::Value *S) {
-    return air.CreateSample(Tex->Texture, Tex->Handle, S, Coord, ArrayIndex, sample.offsets, sample_level{LOD});
-  };
-  auto [Value, Residency] = Read(SamplerHandle);
-  if (sample.feedback && !std::holds_alternative<DstOperandNull>(*sample.feedback))
-    std::tie(Value, Residency) = SamplingResidency(*Tex, SamplerHandle, Sampler->Metadata, Coord, ArrayIndex,
-                                                   sample.offsets, {Value, Residency}, Read, LOD);
-  Value = CustomBorder(*Tex, SamplerHandle, Sampler->Border, Sampler->Metadata, Value, [&](auto S) { return Read(S).first; });
-  std::tie(Value, Residency) = MinMaxFilter(
-      *Tex, SamplerHandle, Sampler->Border, Sampler->Metadata, Coord, ArrayIndex, sample.offsets,
-      {.Level = Explicit}, {Value, Residency}
-  );
-  Value = ClampSample(*Tex, Value);
-
-  StoreOperand(sample.dst, MaskSwizzle(Value, GetMask(sample.dst), Tex->Swizzle));
-  StoreFeedback(sample.feedback, Residency);
-}
-
-void
-Converter::operator()(const InstSampleBias &sample) {
-  using namespace llvm::air;
-
-  auto Tex = LoadTexture(sample.src_resource);
-  if (!Tex)
-    return;
-
-  auto Sampler = LoadSampler(sample.src_sampler);
-  if (!Sampler)
-    return;
-
-  auto SamplerHandle = Sampler->Handle;
-
-  auto MinLODClamp = DecodeTextureMinLODClamp(Tex->Metadata);
-  if (sample.min_lod_clamp) {
-    auto ShaderClamp = LoadOperand(sample.min_lod_clamp.value(), kMaskComponentX);
-    MinLODClamp = air.CreateFPBinOp(AIRBuilder::fmax, MinLODClamp, ShaderClamp);
+    StoreOperand(sample.dst, MaskSwizzle(Value, GetMask(sample.dst), Tex->Swizzle));
+    StoreFeedback(sample.feedback, Residency);
   }
-
-  auto Coord = LoadSampleForm(*Tex, sample.src_address);
-  if (!Coord)
-    return;
-  auto ArrayIndex = LoadSampleArrayIndex(*Tex, sample.src_address);
-  if (IsCubeSample(*Tex))
-    SamplerHandle = Sampler->HandleCube;
-
-  auto Bias = ir.CreateFAdd(Sampler->Bias, LoadOperand(sample.src_bias, kMaskComponentX));
-
-  auto Read = [&](llvm::Value *S) {
-    return SampleImplicit(*Tex, S, Sampler->Metadata, Coord, ArrayIndex, sample.offsets, nullptr, Bias, MinLODClamp);
-  };
-  auto [Value, Residency] = Read(SamplerHandle);
-  if (sample.feedback && !std::holds_alternative<DstOperandNull>(*sample.feedback))
-    std::tie(Value, Residency) =
-        SamplingResidency(*Tex, SamplerHandle, Sampler->Metadata, Coord, ArrayIndex, sample.offsets,
-                          {Value, Residency}, Read, nullptr, Bias, MinLODClamp);
-  Value = CustomBorder(*Tex, SamplerHandle, Sampler->Border, Sampler->Metadata, Value, [&](auto S) { return Read(S).first; });
-  std::tie(Value, Residency) = MinMaxFilter(
-      *Tex, SamplerHandle, Sampler->Border, Sampler->Metadata, Coord, ArrayIndex, sample.offsets,
-      {.Bias = Bias, .MinLOD = MinLODClamp}, {Value, Residency}
-  );
-  Value = ClampSample(*Tex, Value);
-
-  StoreOperand(sample.dst, MaskSwizzle(Value, GetMask(sample.dst), Tex->Swizzle));
-  StoreFeedback(sample.feedback, Residency);
 }
 
+void Converter::operator()(const InstSample &sample) { ConvertSample(sample); }
+void Converter::operator()(const InstSampleLOD &sample) { ConvertSample(sample); }
+void Converter::operator()(const InstSampleBias &sample) { ConvertSample(sample); }
+void Converter::operator()(const InstSampleDerivative &sample) { ConvertSample(sample); }
+void Converter::operator()(const InstSampleCompare &sample) { ConvertSample(sample); }
+
+template <typename Inst>
 void
-Converter::operator()(const InstSampleDerivative &sample) {
+Converter::ConvertGather(const Inst &sample) {
   using namespace llvm::air;
+  constexpr bool is_cmp = std::is_same_v<Inst, InstGatherCompare>;
 
   auto Tex = LoadTexture(sample.src_resource);
   if (!Tex)
@@ -2439,153 +2279,25 @@ Converter::operator()(const InstSampleDerivative &sample) {
     return;
 
   auto SamplerHandle = Sampler->Handle;
-
-  auto MinLODClamp = DecodeTextureMinLODClamp(Tex->Metadata);
-  if (sample.min_lod_clamp) {
-    auto ShaderClamp = LoadOperand(sample.min_lod_clamp.value(), kMaskComponentX);
-    MinLODClamp = air.CreateFPBinOp(AIRBuilder::fmax, MinLODClamp, ShaderClamp);
-  }
-
-  auto Coord = LoadSampleForm(*Tex, sample.src_address);
-  if (!Coord)
-    return;
-  auto DDX = LoadSampleForm(*Tex, sample.src_x_derivative);
-  auto DDY = LoadSampleForm(*Tex, sample.src_y_derivative);
-  auto ArrayIndex = LoadSampleArrayIndex(*Tex, sample.src_address);
-  if (IsCubeSample(*Tex))
-    SamplerHandle = Sampler->HandleCube;
-
-  auto Read = [&](llvm::Value *S) {
-    return air.CreateSampleGrad(
-        Tex->Texture, Tex->Handle, S, Coord, ArrayIndex, BiasGradient(DDX, Sampler->Bias),
-        BiasGradient(DDY, Sampler->Bias), MinLODClamp, sample.offsets
-    );
-  };
-  auto [Value, Residency] = Read(SamplerHandle);
-  if (sample.feedback && !std::holds_alternative<DstOperandNull>(*sample.feedback))
-    std::tie(Value, Residency) = SamplingResidency(
-        *Tex, SamplerHandle, Sampler->Metadata, Coord, ArrayIndex, sample.offsets, {Value, Residency}, Read, nullptr,
-        nullptr, MinLODClamp, BiasGradient(DDX, Sampler->Bias), BiasGradient(DDY, Sampler->Bias));
-  Value = CustomBorder(*Tex, SamplerHandle, Sampler->Border, Sampler->Metadata, Value, [&](auto S) { return Read(S).first; });
-  std::tie(Value, Residency) = MinMaxFilter(
-      *Tex, SamplerHandle, Sampler->Border, Sampler->Metadata, Coord, ArrayIndex, sample.offsets,
-      {.DDX = DDX, .DDY = DDY, .Bias = Sampler->Bias, .MinLOD = MinLODClamp}, {Value, Residency}
-  );
-  Value = ClampSample(*Tex, Value);
-
-  StoreOperand(sample.dst, MaskSwizzle(Value, GetMask(sample.dst), Tex->Swizzle));
-  StoreFeedback(sample.feedback, Residency);
-}
-
-void
-Converter::operator()(const InstSampleCompare &sample) {
-  using namespace llvm::air;
-
-  auto Tex = LoadTexture(sample.src_resource);
-  if (!Tex)
-    return;
-
-  auto Sampler = LoadSampler(sample.src_sampler);
-  if (!Sampler)
-    return;
-
-  auto SamplerHandle = Sampler->Handle;
-
-  auto MinLODClamp = DecodeTextureMinLODClamp(Tex->Metadata);
-  if (sample.min_lod_clamp) {
-    auto ShaderClamp = LoadOperand(sample.min_lod_clamp.value(), kMaskComponentX);
-    MinLODClamp = air.CreateFPBinOp(AIRBuilder::fmax, MinLODClamp, ShaderClamp);
-  }
-
-  auto Reference = CompareReference(Sampler->Metadata, LoadOperand(sample.src_reference, kMaskComponentX));
+  llvm::Value *Component = nullptr;
+  llvm::Value *Reference = nullptr;
+  if constexpr (is_cmp)
+    Reference = LoadOperand(sample.src_reference, kMaskComponentX);
+  else
+    Component = ir.getInt32(sample.src_sampler.gather_channel);
 
   switch (Tex->Logical) {
-  case Texture::texture1d:
-  case Texture::texture1d_array:
   case Texture::depth2d:
   case Texture::depth2d_array:
-  case Texture::texture3d:
   case Texture::depthcube:
   case Texture::depthcube_array:
     break;
-  default:
-    return;
-  }
-  auto Coord = LoadSampleForm(*Tex, sample.src_address);
-  auto ArrayIndex = LoadSampleArrayIndex(*Tex, sample.src_address);
-  if (IsCubeSample(*Tex))
-    SamplerHandle = Sampler->HandleCube;
-
-  auto Read = [&](llvm::Value *S) {
-    return sample.level_zero ? air.CreateSampleCmp(
-                                   Tex->Texture, Tex->Handle, S, Coord, ArrayIndex, Reference, sample.offsets,
-                                   sample_level{ClampMinLOD(Tex->Metadata, Sampler->Bias)}
-                               )
-                             : SampleImplicit(
-                                   *Tex, S, Sampler->Metadata, Coord, ArrayIndex, sample.offsets, Reference,
-                                   Sampler->Bias, MinLODClamp
-                               );
-  };
-  auto [Value, Residency] = Read(SamplerHandle);
-  if (sample.feedback && !std::holds_alternative<DstOperandNull>(*sample.feedback))
-    std::tie(Value, Residency) = SamplingResidency(
-        *Tex, SamplerHandle, Sampler->Metadata, Coord, ArrayIndex, sample.offsets, {Value, Residency}, Read,
-        sample.level_zero ? ClampMinLOD(Tex->Metadata, Sampler->Bias) : nullptr, Sampler->Bias, MinLODClamp);
-  if (sample.level_zero)
-    Value = ComparePointAtZero(*Tex, Sampler->Metadata, Reference, Value, [&] {
-      return air
-          .CreateSample(
-              Tex->Texture, Tex->Handle, SamplerHandle, Coord, ArrayIndex, sample.offsets,
-              sample_level{ClampMinLOD(Tex->Metadata, Sampler->Bias)}
-          )
-          .first;
-    });
-  Value = CustomBorder(
-      *Tex, SamplerHandle, Sampler->Border, Sampler->Metadata, Value,
-      [&](llvm::Value *S) {
-        return (sample.level_zero ? air.CreateSample(
-                                        Tex->Texture, Tex->Handle, S, Coord, ArrayIndex, sample.offsets,
-                                        sample_level{ClampMinLOD(Tex->Metadata, Sampler->Bias)}
-                                    )
-                                  : SampleImplicit(
-                                        *Tex, S, Sampler->Metadata, Coord, ArrayIndex, sample.offsets, nullptr,
-                                        Sampler->Bias, MinLODClamp
-                                    ))
-            .first;
-      },
-      Reference
-  );
-  Value = ClampSample(*Tex, Value);
-
-  StoreOperand(sample.dst, MaskSwizzle(Value, GetMask(sample.dst), Tex->Swizzle));
-  StoreFeedback(sample.feedback, Residency);
-}
-
-void
-Converter::operator()(const InstGather &sample) {
-  using namespace llvm::air;
-
-  auto Tex = LoadTexture(sample.src_resource);
-  if (!Tex)
-    return;
-
-  auto Sampler = LoadSampler(sample.src_sampler);
-  if (!Sampler)
-    return;
-
-  auto SamplerHandle = Sampler->Handle;
-
-  auto Component = ir.getInt32(sample.src_sampler.gather_channel);
-
-  switch (Tex->Logical) {
-  case Texture::depth2d:
   case Texture::texture2d:
-  case Texture::depth2d_array:
   case Texture::texture2d_array:
   case Texture::texturecube:
-  case Texture::depthcube:
   case Texture::texturecube_array:
-  case Texture::depthcube_array:
+    if constexpr (is_cmp)
+      return;
     break;
   default:
     return;
@@ -2597,49 +2309,14 @@ Converter::operator()(const InstGather &sample) {
   auto Offset = LoadSampleForm(*Tex, sample.offset);
 
   auto [Value, Residency] =
-      Gather(*Tex, SamplerHandle, Sampler->Metadata, Coord, ArrayIndex, Offset, Component, nullptr, Sampler->Border);
+      Gather(*Tex, SamplerHandle, Sampler->Metadata, Coord, ArrayIndex, Offset, Component, Reference, Sampler->Border);
 
   StoreOperand(sample.dst, MaskSwizzle(Value, GetMask(sample.dst), Tex->Swizzle));
   StoreFeedback(sample.feedback, Residency);
 }
 
-void
-Converter::operator()(const InstGatherCompare &sample) {
-  using namespace llvm::air;
-
-  auto Tex = LoadTexture(sample.src_resource);
-  if (!Tex)
-    return;
-
-  auto Sampler = LoadSampler(sample.src_sampler);
-  if (!Sampler)
-    return;
-
-  auto SamplerHandle = Sampler->Handle;
-
-  auto Reference = LoadOperand(sample.src_reference, kMaskComponentX);
-
-  switch (Tex->Logical) {
-  case Texture::depth2d:
-  case Texture::depth2d_array:
-  case Texture::depthcube:
-  case Texture::depthcube_array:
-    break;
-  default:
-    return;
-  }
-  auto Coord = LoadSampleForm(*Tex, sample.src_address);
-  auto ArrayIndex = LoadSampleArrayIndex(*Tex, sample.src_address);
-  if (IsCubeSample(*Tex))
-    SamplerHandle = Sampler->HandleCube;
-  auto Offset = LoadSampleForm(*Tex, sample.offset);
-
-  auto [Value, Residency] =
-      Gather(*Tex, SamplerHandle, Sampler->Metadata, Coord, ArrayIndex, Offset, nullptr, Reference, Sampler->Border);
-
-  StoreOperand(sample.dst, MaskSwizzle(Value, GetMask(sample.dst), Tex->Swizzle));
-  StoreFeedback(sample.feedback, Residency);
-}
+void Converter::operator()(const InstGather &sample) { ConvertGather(sample); }
+void Converter::operator()(const InstGatherCompare &sample) { ConvertGather(sample); }
 
 void
 Converter::operator()(const InstCalcLOD &lod) {
