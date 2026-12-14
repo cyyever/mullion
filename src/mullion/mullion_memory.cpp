@@ -1,3 +1,4 @@
+#include "util_recycling_table.hpp"
 #include "mullion_memory.hpp"
 #include "mullion_budget.hpp"
 #include "log/log.hpp"
@@ -117,7 +118,7 @@ struct Events {
   mullion::mutex mutex;
   mullion::condition_variable changed;
   // each event, and whether it is Mullion's own copy (closed when unregistered) or the application's handle
-  std::map<uint32_t, std::pair<HANDLE, bool>> events;
+  RecyclingTable<std::map<uint32_t, std::pair<HANDLE, bool>>, 2> events;
   uint32_t next = 0;
   bool running = false;
   WMT::Reference<WMT::Device> device;

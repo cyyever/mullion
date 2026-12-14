@@ -29,6 +29,7 @@
 #include "mullion_command.hpp"
 #include <span>
 #include <cmath>
+#include "util_recycling_table.hpp"
 #include "util_env.hpp"
 #include "d3d12_interfaces.hpp"
 #include "mullion_scaler.hpp"
@@ -358,7 +359,7 @@ class MTLD3D12GraphicsCommandListImpl : public MTLD3D12DeviceChild<MTLD3D12Graph
   const EncoderData *plain_pass_ = nullptr;
   std::vector<const Texture *> overlap_targets_;
   // borrowed until the next potential reader or the end of recording
-  std::unordered_map<const TextureAllocation *, RenderEncoderData *> stores_;
+  RecyclingTable<std::unordered_map<const TextureAllocation *, RenderEncoderData *>, 32> stores_;
   // an ordering point since the last pass a draw or dispatch began that the vertex stages of draws after it may
   // depend on (EncoderData::late)
   bool vertex_order_ = false;
@@ -450,7 +451,7 @@ class MTLD3D12GraphicsCommandListImpl : public MTLD3D12DeviceChild<MTLD3D12Graph
     D3D12_RESOURCE_STATES state;
     uint64_t serial;
   };
-  std::unordered_map<ID3D12Resource *, Named> named_;
+  RecyclingTable<std::unordered_map<ID3D12Resource *, Named>> named_;
   // ResourceBarrier calls so far, and how many there had been when the open render pass began
   uint64_t barrier_serial_ = 0, render_serial_ = 0;
   // the blit pass before the render pass hoisted_for_ that copies hoisted out of it run in

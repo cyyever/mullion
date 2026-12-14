@@ -39,6 +39,8 @@ test('host_recording_arena',
      executable('host_recording_arena', 'recording_arena.cpp',
                 include_directories : [mullion_native_include_path, include_directories('../../src/util')],
                 override_options : ['cpp_std=c++20'], native : true), suite : 'host')
+test('host_command_storage', executable('host_command_storage', 'command_storage.cpp', native : true), suite : 'host')
+test('host_recycling_table', executable('host_recycling_table', 'recycling_table.cpp', native : true), suite : 'host')
 test('host_rc_self_move', executable('host_rc_self_move', 'rc.cpp',
                                     override_options : ['cpp_std=c++20'], native : true), suite : 'host')
 test('host_metal_reference', executable('host_metal_reference', 'metal_reference.cpp',

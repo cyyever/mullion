@@ -1,3 +1,4 @@
+#include "util_recycling_table.hpp"
 #include "mullion_heartbeat.hpp"
 #include "mullion_memory.hpp"
 #include "log/log.hpp"
@@ -28,7 +29,7 @@ std::atomic<int64_t> last_submission{0};
 struct State {
   mullion::mutex mutex;
   mullion::condition_variable changed;
-  std::map<uint64_t, std::function<void(bool)>> watched;
+  RecyclingTable<std::map<uint64_t, std::function<void(bool)>>, 2> watched;
   uint64_t next = 0;
   bool running = false;
   mullion::thread thread;

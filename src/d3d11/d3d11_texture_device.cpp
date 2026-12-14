@@ -17,6 +17,7 @@
  * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
  */
 
+#include "util_recycling_table.hpp"
 #include "com/com_pointer.hpp"
 #include "mullion_memory.hpp"
 #include "d3d11_device.hpp"
@@ -56,7 +57,7 @@ MappingAccess(DWORD access) {
 struct TextureShare;
 
 static std::mutex share_registry_mutex;
-static std::unordered_map<uint64_t, TextureShare *> share_registry;
+static RecyclingTable<std::unordered_map<uint64_t, TextureShare *>, 4> share_registry;
 
 // the live shared textures of this process. a legacy handle is a plain identity value and not a kernel handle
 // (CloseHandle and DuplicateHandle must fail with ERROR_INVALID_HANDLE)

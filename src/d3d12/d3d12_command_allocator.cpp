@@ -177,7 +177,7 @@ MTLD3D12CommandAllocatorImpl::~MTLD3D12CommandAllocatorImpl() {
     for (auto &[key, unused] : icb_pool_)
       device_->indirect_command_buffers.Give(std::move(unused));
     for (auto &used : icb_)
-      device_->indirect_command_buffers.Give(std::move(used));
+      device_->indirect_command_buffers.Give(std::move(used.mapped()));
   }
   ReleaseRuns(0);
   delete records_;
@@ -275,7 +275,7 @@ MTLD3D12CommandAllocatorImpl::Retire() {
   retired->records.reset(std::exchange(records_, records_ ? new GPURecording : nullptr));
   // the indirect command buffers the lists run go to the device's pool after them, not to the next lists
   for (auto &used : icb_)
-    retired->icbs.push_back(std::move(used));
+    retired->icbs.push_back(std::move(used.mapped()));
   icb_.clear();
   retired->sparse_clear_texels = std::exchange(sparse_clear_texels_, {});
   retired->buffer_aliases = std::exchange(buffer_aliases_, {});
@@ -427,7 +427,7 @@ MTLD3D12CommandAllocatorImpl::Initialize() {
     device_->indirect_command_buffers.Give(std::move(unused));
   icb_pool_.clear();
   for (auto &used : icb_)
-    icb_pool_.emplace(used.key, std::move(used));
+    icb_pool_.insert(std::move(used));
   icb_.clear();
   sparse_clear_texels_.clear();
   buffer_aliases_.clear();
@@ -519,7 +519,7 @@ MTLD3D12CommandAllocatorImpl::AcquireICB(WMTIndirectCommandBufferInfo &info, uin
     // resolvers for one render pass run together before it. only reuse across passes and order the new resolver
     // after the last draw. a closed list can still run on another queue
     for (auto &used : large_icbs_) {
-      auto &prior = icb_[used.index];
+      auto &prior = icb_[used.index].mapped();
       if (used.pass == encoder_current->id || !prior.Is(key, kind, capacity, options))
         continue;
       encoder_current->overlap = PassOverlap::Ordered;
@@ -529,18 +529,16 @@ MTLD3D12CommandAllocatorImpl::AcquireICB(WMTIndirectCommandBufferInfo &info, uin
       return prior.icb;
     }
   }
-  PooledICB entry;
-  bool pooled = false;
   for (auto [it, end] = icb_pool_.equal_range(key); it != end; ++it)
     if (it->second.Is(key, kind, capacity, options)) {
-      entry = std::move(it->second);
-      icb_pool_.erase(it);
-      pooled = true;
-      break;
+      if (large)
+        large_icbs_.push_back({icb_.size(), encoder_current->id});
+      icb_.push_back(icb_pool_.extract(it));
+      info.gpu_resource_id = icb_.back().mapped().gpu_resource_id;
+      return icb_.back().mapped().icb;
     }
-  if (!pooled)
-    pooled = device_->indirect_command_buffers.Take(key, kind, capacity, options, entry);
-  if (!pooled) {
+  PooledICB entry;
+  if (!device_->indirect_command_buffers.Take(key, kind, capacity, options, entry)) {
     entry.icb = device_->GetMTLDevice().newIndirectCommandBuffer(info, capacity, options);
     if (!entry.icb)
       return {};
@@ -554,7 +552,7 @@ MTLD3D12CommandAllocatorImpl::AcquireICB(WMTIndirectCommandBufferInfo &info, uin
   WMT::IndirectCommandBuffer icb = entry.icb;
   if (large)
     large_icbs_.push_back({icb_.size(), encoder_current->id});
-  icb_.push_back(std::move(entry));
+  icb_.push_back(icb_pool_.extract(icb_pool_.emplace(key, std::move(entry))));
   return icb;
 }
 

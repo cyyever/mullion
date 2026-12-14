@@ -1,5 +1,6 @@
 #pragma once
 
+#include "util_recycling_table.hpp"
 #include "d3d11_device.hpp"
 #include "d3d11_fence.hpp"
 #include "d3d11on12.h"
@@ -78,7 +79,7 @@ private:
   Com<ID3D12Device> d3d12_;
   Com<IMTLD3D11On12Source> source_;
   Com<ID3D12CommandQueue> queue_;
-  std::unordered_map<ID3D12Resource *, std::weak_ptr<WrappedResourceState>> resources_;
+  RecyclingTable<std::unordered_map<ID3D12Resource *, std::weak_ptr<WrappedResourceState>>, 32> resources_;
 };
 
 // the D3D11On12 part of a D3D11 device made on a D3D12 one (d3d11_device.cpp)

@@ -1,3 +1,4 @@
+#include "../util/util_recycling_table.hpp"
 #include <string_view>
 #include <array>
 #include <unordered_map>
@@ -2503,8 +2504,9 @@ struct InitializedShader {
   unsigned references;
 };
 std::mutex initialized_mutex;
-std::unordered_map<BytecodeKey, mullion::dxbc::SM50ShaderInternal *, BytecodeKeyHash> initialized_by_bytecode;
-std::unordered_map<mullion::dxbc::SM50ShaderInternal *, std::unique_ptr<InitializedShader>> initialized;
+using Shader = mullion::dxbc::SM50ShaderInternal;
+mullion::RecyclingTable<std::unordered_map<BytecodeKey, Shader *, BytecodeKeyHash>, 64> initialized_by_bytecode;
+mullion::RecyclingTable<std::unordered_map<Shader *, InitializedShader>, 64> initialized;
 } // namespace
 
 AIRCONV_API int SM50Initialize(
@@ -2522,7 +2524,7 @@ AIRCONV_API int SM50Initialize(
   {
     std::lock_guard lock(initialized_mutex);
     if (auto found = initialized_by_bytecode.find(key); found != initialized_by_bytecode.end()) {
-      auto &entry = *initialized.at(found->second);
+      auto &entry = initialized.at(found->second);
       entry.references++;
       if (pRefl)
         *pRefl = entry.reflection;
@@ -2548,7 +2550,7 @@ AIRCONV_API int SM50Initialize(
     if (auto found = initialized_by_bytecode.find(key); found != initialized_by_bytecode.end()) {
       // Another thread initialized the same bytecode concurrently; destroy ours after unlocking.
       duplicate.reset(shader);
-      auto &entry = *initialized.at(found->second);
+      auto &entry = initialized.at(found->second);
       entry.references++;
       if (pRefl)
         *pRefl = entry.reflection;
@@ -2556,8 +2558,7 @@ AIRCONV_API int SM50Initialize(
       return 0;
     }
     initialized_by_bytecode.emplace(key, shader);
-    auto entry = std::make_unique<InitializedShader>(InitializedShader{key, reflection, 1});
-    initialized.emplace(shader, std::move(entry));
+    initialized.emplace(shader, InitializedShader{key, reflection, 1});
   }
   return 0;
 }
@@ -2567,9 +2568,9 @@ AIRCONV_API void SM50Destroy(sm50_shader_t pShader) {
   {
     std::lock_guard lock(initialized_mutex);
     if (auto found = initialized.find(shader); found != initialized.end()) {
-      if (--found->second->references)
+      if (--found->second.references)
         return;
-      initialized_by_bytecode.erase(found->second->key);
+      initialized_by_bytecode.erase(found->second.key);
       initialized.erase(found);
     }
   }

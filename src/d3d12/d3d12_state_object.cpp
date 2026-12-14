@@ -471,7 +471,10 @@ class MTLD3D12StateObjectImpl : public MTLD3D12DeviceChild<MTLD3D12StateObject, 
     std::unordered_map<std::wstring, RayShader> shaders;
     for (auto &[name, info] : listed)
       shaders.insert({ExportName(name), {library, name, info}});
-    Export(shaders, {desc.pExports, desc.NumExports}, shaders_);
+    if (desc.NumExports)
+      Export(shaders, {desc.pExports, desc.NumExports}, shaders_);
+    else
+      shaders_.merge(shaders);
     libraries_.push_back(library);
     if (device_->NamesPasses())
       this->name += library->digest.string() + " ";
@@ -748,7 +751,10 @@ public:
         std::unordered_map<std::wstring, HitGroup> groups, taken;
         for (auto &group : collection->deferred_hit_groups_)
           groups[group.name] = group;
-        Export(groups, {desc.pExports, desc.NumExports}, taken);
+        if (desc.NumExports)
+          Export(groups, {desc.pExports, desc.NumExports}, taken);
+        else
+          taken.swap(groups);
         for (auto &[name, group] : taken)
           hit_groups.push_back({name, {group.imports[0], group.imports[1], group.imports[2]}});
         // an association follows its export to the name it is taken under

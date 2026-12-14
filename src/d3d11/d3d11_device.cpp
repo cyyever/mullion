@@ -1,3 +1,4 @@
+#include "util_recycling_table.hpp"
 #include "mullion_heartbeat.hpp"
 #include "com/com_guid.hpp"
 #include "d3d11_fence.hpp"
@@ -352,8 +353,8 @@ private:
     filter.deny.write(out->DenyList, data);
     return S_OK;
   }
-  template <typename T> HRESULT SetBreak(std::set<T> &conditions, T value, BOOL enable) {
-    std::lock_guard lock(mutex_);
+  template <typename T> HRESULT SetBreak(RecyclingTable<std::set<T>, 1> &conditions, T value, BOOL enable) {
+    std::scoped_lock lock(mutex_);
     try {
       if (enable)
         conditions.insert(value);
@@ -369,9 +370,9 @@ private:
   std::mutex mutex_;
   std::vector<Filter> storage_{1}, retrieval_{1};
   std::deque<Message> messages_;
-  std::set<D3D11_MESSAGE_CATEGORY> break_categories_;
-  std::set<D3D11_MESSAGE_SEVERITY> break_severities_;
-  std::set<D3D11_MESSAGE_ID> break_ids_;
+  RecyclingTable<std::set<D3D11_MESSAGE_CATEGORY>, 1> break_categories_;
+  RecyclingTable<std::set<D3D11_MESSAGE_SEVERITY>, 1> break_severities_;
+  RecyclingTable<std::set<D3D11_MESSAGE_ID>, 1> break_ids_;
   UINT64 limit_ = D3D11_INFO_QUEUE_DEFAULT_MESSAGE_COUNT_LIMIT;
   UINT64 allowed_ = 0, denied_ = 0, discarded_ = 0;
   BOOL mute_ = FALSE;

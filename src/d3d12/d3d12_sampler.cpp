@@ -223,7 +223,7 @@ GetSampler(
   // signatures that have a sampler keep it
   if (samplers.made.size() >= D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE)
     samplers.made.clear();
-  SamplerOut = samplers.made.try_emplace(key, std::move(made)).first->second;
+  SamplerOut = samplers.made.emplace(key, std::move(made)).first->second;
   return S_OK;
 }
 

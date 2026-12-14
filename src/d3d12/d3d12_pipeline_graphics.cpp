@@ -16,6 +16,7 @@
  * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA 02110-1301, USA
  */
 
+#include "util_recycling_table.hpp"
 #include "d3d12_device.hpp"
 #include "d3d12_pipeline.hpp"
 #include "mullion_format.hpp"
@@ -665,7 +666,7 @@ CompileFunction(
     return function;
   static mullion::mutex pending_mutex;
   static mullion::condition_variable completed;
-  static std::unordered_set<Sha1Digest> pending;
+  static RecyclingTable<std::unordered_set<Sha1Digest>, 32> pending;
   struct Conversion {
     Sha1Digest key;
     Conversion(Sha1Digest key) : key(key) {}

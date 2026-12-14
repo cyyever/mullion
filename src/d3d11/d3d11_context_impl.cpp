@@ -48,6 +48,7 @@
 #include "mullion_staging.hpp"
 #include "d3d11_resource.hpp"
 #include "mullion_texture.hpp"
+#include "util_recycling_table.hpp"
 #include "util_flags.hpp"
 #include "util_math.hpp"
 #include "util_win32_compat.h"
@@ -3035,7 +3036,14 @@ public:
   // with a predicate set
   virtual bool SkipsPredicated() = 0;
 
-  template <typename T> moveonly_list<T> AllocateCommandData(size_t n = 1);
+  void *AllocateCommandMemory(size_t size, size_t alignment);
+
+  template <typename T>
+  moveonly_list<T>
+  AllocateCommandData(size_t n = 1) {
+    auto storage = n ? static_cast<T *>(AllocateCommandMemory(sizeof(T) * n, alignof(T))) : nullptr;
+    return moveonly_list<T>(std::span<T>(storage, n));
+  }
 
   std::tuple<WMT::Buffer, uint64_t> AllocateStagingBuffer(size_t size, size_t alignment);
   void UseCopyDestination(Rc<StagingResource> &);
@@ -3105,7 +3113,7 @@ public:
   bool pass_fragment_written_ = false;
   // their places in the list, once it is long: a pass of a G-buffer samples hundreds of textures, and every draw
   // looks up each resource its stages use
-  std::unordered_map<D3D11ResourceCommon *, uint32_t> pass_fragment_index_;
+  RecyclingTable<std::unordered_map<D3D11ResourceCommon *, uint32_t>> pass_fragment_index_;
   static constexpr size_t kFragmentAccessLinear = 32;
 
   FragmentAccess *
@@ -3134,13 +3142,19 @@ public:
   // target and its depth on an M6, for each texture of glyphs or of a video frame updated between draws. the draws
   // before the upload do not read the resource and the ones after it see what it wrote, as they would. the prelude is
   // run where the pass starts on the encoding thread, so encoders are numbered in the order the GPU runs them
-  using Prelude = std::vector<std::function<void(ArgumentEncodingContext &)>>;
-  std::shared_ptr<Prelude> pass_prelude_;
+  using Prelude = CommandList<ArgumentEncodingContext>;
+  // The start command owns this record in the chunk or deferred list. Recording borrows
+  // its fields only until InvalidateCurrentPass, before submission or replay.
+  struct RenderPassData {
+    Prelude prelude;
+    uint64_t argument_size = 0;
+  };
+  Prelude *pass_prelude_ = nullptr;
   // what the open render pass's draws have used: its targets, and each binding of a stage, vertex and index buffer,
   // stream output target and argument buffer as a draw takes it (recorded when bindings change, not every draw)
-  std::unordered_set<D3D11ResourceCommon *> pass_used_;
+  RecyclingTable<std::unordered_set<D3D11ResourceCommon *>> pass_used_;
   // of those, the ones its draws may write: its targets, UAVs and stream output targets
-  std::unordered_set<D3D11ResourceCommon *> pass_written_;
+  RecyclingTable<std::unordered_set<D3D11ResourceCommon *>, 32> pass_written_;
   D3D11ResourceCommon *pass_index_buffer_ = nullptr;
 
   // the resources recorded last, by a few bits of their address, in front of the sets: a draw binds the same ones
@@ -3184,7 +3198,7 @@ public:
     // what the pass does with it after this is ordered after the prelude's upload too, but nothing else may go
     // before the pass now that it is written
     WrittenInPass(resource);
-    return pass_prelude_.get();
+    return pass_prelude_;
   }
 
   // the prelude, for a copy on the GPU into what no draw of the pass has used from what none has written: the draws
@@ -3221,7 +3235,7 @@ public:
     if (FAILED(MapResource(destination, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
       return {};
     auto [allocation, suballocation] = GetDynamicBufferAllocation(dynamic);
-    return RenamedCopy{pass_prelude_.get(), allocation, suballocation};
+    return RenamedCopy{pass_prelude_, allocation, suballocation};
   }
 
   // where a prelude's copy writes the renamed allocation, tracked as its suballocation's write: the draws after the
@@ -3247,11 +3261,11 @@ public:
       EmitOP(std::forward<Op>(op));
   }
 
-  template <typename Fn>
-  static void
+  template <CommandWithContext<ArgumentEncodingContext> Fn>
+  void
   AddPrelude(Prelude *prelude, Fn &&fn) {
-    auto shared = std::make_shared<std::decay_t<Fn>>(std::forward<Fn>(fn));
-    prelude->push_back([shared](ArgumentEncodingContext &enc) { (*shared)(enc); });
+    // The prelude executes before the draw commands, but has the same lifetime and storage.
+    prelude->emit(std::forward<Fn>(fn), AllocateCommandMemory(prelude->calculateCommandSize<Fn>(), 16));
   }
 
   // the resources a stage's shader uses, each with whether it writes it: what it reads through all its bindings, those
@@ -5025,11 +5039,11 @@ public:
       render_pass_height_ = render_target_height;
       pass_targets_ = BoundTargets();
 
-      auto allocated_encoder_argbuf_size = std::make_unique<uint64_t>(0);
-      allocated_encoder_argbuf_size_ = allocated_encoder_argbuf_size.get();
+      auto pass = AllocateCommandData<RenderPassData>();
+      allocated_encoder_argbuf_size_ = &pass[0].argument_size;
+      pass_prelude_ = &pass[0].prelude;
 
       bool single_raster = !uav_only && rs->ForcedSampleCount() == 1;
-      auto prelude = pass_prelude_ = std::make_shared<Prelude>();
       for (unsigned i = 0; i < state_.OutputMerger.NumRTVs; i++)
         if (auto &rtv = state_.OutputMerger.RTVs[i])
           WrittenInPass(rtv->resource_.ptr());
@@ -5037,20 +5051,19 @@ public:
         WrittenInPass(dsv->resource_.ptr());
       EmitST([rtvs = std::move(rtvs), dsv = std::move(dsv_info), uav_only, single_raster,
             render_target_height, render_target_width, sample_count,
-            render_target_array, encoder_argbuf_size = std::move(allocated_encoder_argbuf_size),
-            prelude = std::move(prelude)](ArgumentEncodingContext &ctx) {
+            render_target_array, pass = std::move(pass)](ArgumentEncodingContext &ctx) {
         auto pool = WMT::MakeAutoreleasePool();
-        if (prelude && !prelude->empty()) {
+        auto &prelude = pass.data()->prelude;
+        if (!prelude.isEmpty()) {
           ctx.startBlitPass();
-          for (auto &hoisted : *prelude)
-            hoisted(ctx);
+          prelude.execute(ctx);
           ctx.endPass();
         }
         uint32_t dsv_planar_flags = DepthStencilPlanarFlags(dsv.PixelFormat);
         for (auto &rtv : rtvs.span())
           if (rtv.Texture && rtv.Texture->render_buffer)
             ctx.copyBufferRenderTarget(rtv.Texture, true);
-        auto& info = *ctx.startRenderPass(dsv_planar_flags, dsv.ReadOnlyFlags, rtvs.size(), *encoder_argbuf_size.get());
+        auto& info = *ctx.startRenderPass(dsv_planar_flags, dsv.ReadOnlyFlags, rtvs.size(), pass.data()->argument_size);
 
         for (auto &rtv : rtvs.span()) {
           if (rtv.PixelFormat == WMTPixelFormatInvalid) {
@@ -5132,12 +5145,11 @@ public:
     state_.ShaderStages[PipelineStage::Compute].SRVs.set_dirty();
     state_.ComputeStageUAV.UAVs.set_dirty();
 
-    auto allocated_encoder_argbuf_size = std::make_unique<uint64_t>(0);
-    allocated_encoder_argbuf_size_ = allocated_encoder_argbuf_size.get();
-
-    EmitST([encoder_argbuf_size = std::move(allocated_encoder_argbuf_size)](
-               ArgumentEncodingContext &enc) {
-      enc.startComputePass(*encoder_argbuf_size.get());
+    auto size = AllocateCommandData<uint64_t>();
+    size[0] = 0;
+    allocated_encoder_argbuf_size_ = size.data();
+    EmitST([size = std::move(size)](ArgumentEncodingContext &enc) {
+      enc.startComputePass(*size.data());
     });
 
     cmdbuf_state = CommandBufferState::ComputeEncoderActive;
@@ -6527,10 +6539,12 @@ struct used_dynamic_lineartexture {
 
 class MTLD3D11CommandList : public ManagedDeviceChild<ID3D11CommandList> {
 public:
-  MTLD3D11CommandList(MTLD3D11Device *pDevice, MTLD3D11CommandListPoolBase *pPool, UINT context_flag) :
+  MTLD3D11CommandList(MTLD3D11Device *pDevice, MTLD3D11CommandListPoolBase *pPool, UINT context_flag,
+                     bool keep_command_block) :
       ManagedDeviceChild(pDevice),
       context_flag(context_flag),
       cmdlist_pool(pPool),
+      keep_command_block_(keep_command_block),
       staging_allocator({pDevice->GetMTLDevice(), WMTResourceOptionCPUCacheModeWriteCombined |
                                        WMTResourceHazardTrackingModeUntracked | WMTResourceStorageModeManaged, false
       }),
@@ -6541,12 +6555,12 @@ public:
   }
 
   void Recycle() final {
-    Reset();
+    Reset(keep_command_block_);
     cmdlist_pool->RecycleCommandList(this);
   }
 
   void
-  Reset() {
+  Reset(bool keep_block = false) {
     auto current_seq_id = m_parent->GetMullionDevice().queue().CurrentSeqId();
 
     while (!used_dynamic_buffers.empty()) {
@@ -6564,7 +6578,7 @@ public:
     regions.clear();
     regions.emplace_back();
     staging_allocator.free_blocks(~0uLL);
-    cpu_command_allocator.free_blocks(~0uLL);
+    cpu_command_allocator.reset_commands(keep_block);
 
     promote_flush = false;
   };
@@ -6595,12 +6609,6 @@ public:
   };
 
 #pragma region DeferredContext-related
-
-  template <typename T>
-  moveonly_list<T>
-  AllocateCommandData(size_t n) {
-    return moveonly_list<T>((T *)allocate_cpu_heap(sizeof(T) * n, alignof(T)), n);
-  }
 
   std::tuple<WMT::Buffer, uint64_t>
   AllocateStagingBuffer(size_t size, size_t alignment) {
@@ -6672,6 +6680,7 @@ public:
 private:
   UINT context_flag;
   MTLD3D11CommandListPoolBase *cmdlist_pool;
+  const bool keep_command_block_;
 
   RingBumpState<StagingBufferBlockAllocator, kStagingBlockSizeForDeferredContext, mullion::null_mutex> staging_allocator;
   RingBumpState<HostBufferBlockAllocator, kStagingBlockSizeForDeferredContext, mullion::null_mutex> cpu_command_allocator; 

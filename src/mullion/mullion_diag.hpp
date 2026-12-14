@@ -1,4 +1,5 @@
 #pragma once
+#include "util_recycling_table.hpp"
 #include "Metal.hpp"
 #include "util_env.hpp"
 #include "util_string.hpp"
@@ -267,12 +268,12 @@ struct LatencyWait {
   DWORD thread = 0;
 };
 inline mullion::mutex latency_lock;
-inline std::unordered_map<HANDLE, LatencyWait> latency_waits;
+inline RecyclingTable<std::unordered_map<HANDLE, LatencyWait>, 2> latency_waits;
 
 inline void
 LatencyTaken(HANDLE semaphore) {
   std::lock_guard<mullion::mutex> lock(latency_lock);
-  latency_waits.try_emplace(semaphore);
+  latency_waits.emplace(semaphore);
 }
 
 inline void

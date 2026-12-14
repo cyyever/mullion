@@ -8,12 +8,15 @@
 #include "util_math.hpp"
 #include <mutex>
 #include <queue>
+#include <type_traits>
 
 namespace mullion {
 
 constexpr size_t kStagingBlockSize = 0x2000000; // 32MB
 constexpr size_t kStagingBlockSizeForDeferredContext = 0x200000; // 2MB
 constexpr size_t kStagingBlockLifetime = 300;
+
+class HostBufferBlockAllocator;
 
 template <typename Allocator, size_t BlockSize = kStagingBlockSize, class mutex = CpuMutex> class RingBumpState {
 
@@ -27,6 +30,20 @@ public:
   allocate(uint64_t seq_id, uint64_t coherent_id, size_t size, size_t alignment);
 
   void free_blocks(uint64_t coherent_id);
+
+  // The caller has destroyed every recorded command. Only an ordinary CPU block
+  // can be rewound here, never a staging buffer that may still be read by the GPU.
+  void reset_commands(bool keep_block) {
+    static_assert(std::is_same_v<Allocator, HostBufferBlockAllocator>);
+    std::scoped_lock lock(mutex_);
+    while (!fifo.empty()) {
+      if (keep_block && fifo.size() == 1 && fifo.front().total_size == BlockSize && !memory::Governing()) {
+        fifo.front().allocated_size = 0;
+        return;
+      }
+      fifo.pop();
+    }
+  }
 
 private:
   struct Allocation {
