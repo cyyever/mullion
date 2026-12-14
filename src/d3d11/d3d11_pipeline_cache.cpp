@@ -195,7 +195,7 @@ class PipelineCache : public MTLD3D11PipelineCacheBase {
   StateObjectCache<D3D11_BLEND_DESC1, IMTLD3D11BlendState> blend_states;
 
   std::unordered_map<MTL_INPUT_LAYOUT_DESC, std::unique_ptr<CachedInputLayout>> input_layouts;
-  mullion::mutex mutex_ia_;
+  mullion::shared_mutex mutex_ia_;
 
   StateObjectCache<MTL_STREAM_OUTPUT_DESC, IMTLD3D11StreamOutputLayout>
       so_layouts;
@@ -205,16 +205,16 @@ class PipelineCache : public MTLD3D11PipelineCacheBase {
   mullion::shared_mutex mutex_shares;
 
   std::unordered_map<MTL_GRAPHICS_PIPELINE_DESC, std::unique_ptr<MTLCompiledGraphicsPipeline>> pipelines_;
-  mullion::mutex mutex_;
+  mullion::shared_mutex mutex_;
 
   std::unordered_map<MTL_GRAPHICS_PIPELINE_DESC, std::unique_ptr<MTLCompiledGeometryPipeline>> pipelines_gs_;
-  mullion::mutex mutex_gs_;
+  mullion::shared_mutex mutex_gs_;
 
   std::unordered_map<MTL_GRAPHICS_PIPELINE_DESC, std::unique_ptr<MTLCompiledTessellationMeshPipeline>> pipelines_ts_;
-  mullion::mutex mutex_ts_;
+  mullion::shared_mutex mutex_ts_;
 
   std::unordered_map<ManagedShader, std::unique_ptr<MTLCompiledComputePipeline>> pipelines_cs_;
-  mullion::mutex mutex_cs_;
+  mullion::shared_mutex mutex_cs_;
 
   task_scheduler<ThreadpoolWork *> scheduler_;
 
@@ -372,7 +372,6 @@ class PipelineCache : public MTLD3D11PipelineCacheBase {
                          const D3D11_INPUT_ELEMENT_DESC *pInputElementDesc,
                          UINT NumElements,
                          IMTLD3D11InputLayout **ppInputLayout) override {
-    std::scoped_lock<mullion::mutex> lock(mutex_ia_);
     std::vector<MTL_SHADER_INPUT_LAYOUT_ELEMENT_DESC> buffer(NumElements);
     uint32_t num_metal_ia_elements;
     HRESULT hr;
@@ -384,6 +383,14 @@ class PipelineCache : public MTLD3D11PipelineCacheBase {
     if (!ppInputLayout)
       return S_FALSE;
     buffer.resize(num_metal_ia_elements);
+    {
+      std::shared_lock lock(mutex_ia_);
+      if (auto it = input_layouts.find(buffer); it != input_layouts.end()) {
+        *ppInputLayout = ref(new MTLD3D11InputLayout(device, it->second.get()));
+        return hr;
+      }
+    }
+    std::unique_lock lock(mutex_ia_);
     auto it = input_layouts.find(buffer);
     if (it == input_layouts.end()) {
       uint32_t input_slot_mask = 0;
@@ -462,9 +469,14 @@ class PipelineCache : public MTLD3D11PipelineCacheBase {
   // the map's key, which outlives the caller's
   template <typename Key, typename Pipeline, typename Make>
   Pipeline *
-  GetOrMake(std::unordered_map<Key, std::unique_ptr<Pipeline>> &pipelines, mullion::mutex &mutex, const Key &key,
+  GetOrMake(std::unordered_map<Key, std::unique_ptr<Pipeline>> &pipelines, mullion::shared_mutex &mutex, const Key &key,
             Make make) {
-    std::scoped_lock lock(mutex);
+    {
+      std::shared_lock lock(mutex);
+      if (auto it = pipelines.find(key); it != pipelines.end() && it->second)
+        return it->second.get();
+    }
+    std::unique_lock lock(mutex);
     auto it = pipelines.try_emplace(key, nullptr).first;
     if (!it->second) {
       it->second = make();

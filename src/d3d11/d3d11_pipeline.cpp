@@ -7,19 +7,22 @@
 #include "airconv_public.h"
 #include "mullion_qos.hpp"
 #include <atomic>
-#include <mutex>
+#include "thread.hpp"
+#include <shared_mutex>
 #include <unordered_map>
 
 namespace mullion {
 
 WMT::Reference<WMT::Function>
 GetFragmentDepthBiasFunction(WMT::Device device) {
-  static std::mutex mutex;
+  static mullion::shared_mutex mutex;
   static std::unordered_map<uint64_t, WMT::Reference<WMT::Function>> cache;
-  std::scoped_lock lock(mutex);
   auto key = device.handle;
-  if (auto it = cache.find(key); it != cache.end())
-    return it->second;
+  {
+    std::shared_lock lock(mutex);
+    if (auto it = cache.find(key); it != cache.end())
+      return it->second;
+  }
   std::string source =
       "#include <metal_stdlib>\nusing namespace metal;\n"
       "struct In { float4 position [[position]]; };\n"
@@ -46,8 +49,8 @@ GetFragmentDepthBiasFunction(WMT::Device device) {
     return {};
   }
   auto fn = lib.newFunction("fragment_depth_bias");
-  cache.emplace(key, fn);
-  return fn;
+  std::unique_lock lock(mutex);
+  return cache.try_emplace(key, std::move(fn)).first->second;
 }
 
 class MTLCompiledGraphicsPipelineImpl
