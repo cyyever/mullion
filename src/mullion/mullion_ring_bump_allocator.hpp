@@ -1,6 +1,7 @@
 #pragma once
 
 #include "mullion_buffer.hpp"
+#include "mullion_memory.hpp"
 #include "log/log.hpp"
 #include "thread.hpp"
 #include "util_cpu_fence.hpp"
@@ -200,7 +201,7 @@ RingBumpState<Allocator, BlockSize, mutex>::free_blocks(uint64_t coherent_id) {
     auto expired = (coherent_id - front.last_used_seq_id) > kStagingBlockLifetime ||
                    front.inc_time_to_live > kStagingBlockLifetime || coherent_id == -1ull;
     auto adhoc = front.space.end != BlockSize;
-    if (expired || adhoc) {
+    if (expired || adhoc || memory::Governing()) {
       // can be deallocated
       fifo.pop();
       continue;

@@ -1345,8 +1345,10 @@ unix_MTLDevice_newHeap(obj_handle_t device_handle, const struct WMTHeapInfo *inf
     desc.type = (MTLHeapType)info->type;
     if (desc.type == MTLHeapTypeSparse)
       desc.sparsePageSize = (MTLSparsePageSize)info->sparse_page_size;
-    else if (@available(macOS 26.0, *))
-      desc.maxCompatiblePlacementSparsePageSize = (MTLSparsePageSize)info->sparse_page_size;
+    else if (desc.type == MTLHeapTypePlacement) {
+      if (@available(macOS 26.0, *))
+        desc.maxCompatiblePlacementSparsePageSize = (MTLSparsePageSize)info->sparse_page_size;
+    }
     desc.size = info->size;
 
     obj_handle_t ret = (obj_handle_t)[device newHeapWithDescriptor:desc];
