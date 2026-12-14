@@ -398,11 +398,11 @@ private:
 
   WMT::Reference<WMT::Library> library_;
   WMT::Device device_;
-  mullion::mutex pipelines_mutex_;
+  mullion::shared_mutex pipelines_mutex_;
   WMT::Reference<WMT::RenderPipelineState> pipeline_statistics_draw_[2], zero_words_, stream_output_snapshot_;
   std::unordered_map<std::string, WMT::Reference<WMT::ComputePipelineState>> compute_pipelines_;
   // every thread that records a clear or a resolve reads these, and one of them makes each
-  mullion::mutex clear_mutex_;
+  mullion::shared_mutex clear_mutex_;
   std::unordered_map<uint64_t, WMT::Reference<WMT::RenderPipelineState>> clear_pipelines_;
   struct InPassStencilClearKey {
     std::array<WMTPixelFormat, 8> colors;
