@@ -13,7 +13,7 @@ namespace impl {
 template <typename context> class CommandBase {
 public:
   virtual void invoke(context &) = 0;
-  virtual ~CommandBase() noexcept {};
+  virtual ~CommandBase() noexcept = default;
   CommandBase<context> *next = nullptr;
 };
 

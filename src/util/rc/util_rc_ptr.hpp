@@ -97,11 +97,8 @@ public:
 
   operator bool() const { return this->m_object != nullptr; }
 
-  bool operator==(const Rc &other) const { return m_object == other.m_object; }
-  bool operator!=(const Rc &other) const { return m_object != other.m_object; }
-
-  bool operator==(std::nullptr_t) const { return m_object == nullptr; }
-  bool operator!=(std::nullptr_t) const { return m_object != nullptr; }
+  bool operator==(const Rc &other) const noexcept = default;
+  bool operator==(std::nullptr_t) const noexcept { return m_object == nullptr; }
 
 private:
   T *m_object = nullptr;

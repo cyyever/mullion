@@ -6,7 +6,7 @@ namespace mullion {
 
 class Device {
 public:
-  virtual ~Device() {}
+  virtual ~Device() = default;
 
   virtual WMT::Device device() = 0;
   virtual CommandQueue& queue() = 0;

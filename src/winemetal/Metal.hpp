@@ -31,22 +31,12 @@ public:
 
   String description();
 
-  bool
-  operator==(std::nullptr_t) const {
+  constexpr bool
+  operator==(std::nullptr_t) const noexcept {
     return handle == 0;
   }
-  bool
-  operator!=(std::nullptr_t) const {
-    return handle != 0;
-  }
-  bool
-  operator==(Object obj) const {
-    return handle == obj.handle;
-  }
-  bool
-  operator!=(Object obj) const {
-    return handle != obj.handle;
-  }
+  constexpr bool
+  operator==(const Object &) const noexcept = default;
 
   operator bool() const {
     return handle != 0;

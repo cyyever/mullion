@@ -20,12 +20,6 @@ struct MTL_COMPILED_SHADER {
   WMT::Function Function;
 };
 
-// a shader blend is its bytes, which have no padding
-inline bool
-operator==(const SM50_SHADER_BLEND &a, const SM50_SHADER_BLEND &b) {
-  return !memcmp(&a, &b, sizeof(a));
-}
-
 namespace mullion {
 class Shader;
 };
@@ -228,7 +222,7 @@ using ShaderVariant =
 // work the thread pool runs, which is done once it has run
 class ThreadpoolWork {
 public:
-  virtual ~ThreadpoolWork() {}
+  virtual ~ThreadpoolWork() = default;
   virtual ThreadpoolWork *RunThreadpoolWork() = 0;
   bool
   GetIsDone() {
@@ -252,7 +246,6 @@ protected:
 
 class CompiledShader : public ThreadpoolWork {
 public:
-  virtual ~CompiledShader() {};
   /**
   return false if it's not ready
    */
@@ -261,7 +254,7 @@ public:
 
 class Shader {
 public:
-  virtual ~Shader() {};
+  virtual ~Shader() = default;
   /* FIXME: exposed implementation detail */
   virtual sm50_shader_t handle() = 0;
   /* FIXME: exposed implementation detail */

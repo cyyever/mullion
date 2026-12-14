@@ -99,7 +99,7 @@ public:
 
 class TextureView {
 public:
-  virtual ~TextureView() {};
+  virtual ~TextureView() = default;
 
   void incRef();
   void decRef();

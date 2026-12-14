@@ -125,12 +125,9 @@ public:
     m_thread->start();
   }
 
-  thread(thread &&other) noexcept : m_thread(std::move(other.m_thread)) {}
+  thread(thread &&) noexcept = default;
 
-  thread &operator=(thread &&other) noexcept {
-    m_thread = std::move(other.m_thread);
-    return *this;
-  }
+  thread &operator=(thread &&) noexcept = default;
 
   void detach() {
     m_thread->detach();

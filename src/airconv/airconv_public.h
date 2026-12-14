@@ -649,6 +649,9 @@ struct SM50_SHADER_BLEND {
   uint8_t src, dst, op, src_alpha, dst_alpha, op_alpha, logic_op;
   /* the bits of each stored channel of a logic op's target, in the target's order */
   uint8_t bits[4];
+#ifdef __cplusplus
+  bool operator==(const SM50_SHADER_BLEND &) const noexcept = default;
+#endif
 };
 
 struct SM50_SHADER_PSO_PIXEL_SHADER_DATA {

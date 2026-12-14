@@ -573,11 +573,11 @@ struct OutputDepth {
 };
 
 struct OutputCoverageMask {
-  bool operator==(OutputCoverageMask const&) const { return true; }
+  bool operator==(OutputCoverageMask const&) const = default;
 };
 
 struct OutputStencilRef {
-  bool operator==(OutputStencilRef const&) const { return true; }
+  bool operator==(OutputStencilRef const&) const = default;
 };
 
 struct OutputClipDistance {
@@ -586,23 +586,23 @@ struct OutputClipDistance {
 };
 
 struct OutputRenderTargetArrayIndex {
-  bool operator==(OutputRenderTargetArrayIndex const&) const { return true; }
+  bool operator==(OutputRenderTargetArrayIndex const&) const = default;
 };
 
 struct OutputViewportArrayIndex {
-  bool operator==(OutputViewportArrayIndex const&) const { return true; }
+  bool operator==(OutputViewportArrayIndex const&) const = default;
 };
 
 struct OutputPrimitiveID {
-  bool operator==(OutputPrimitiveID const&) const { return true; }
+  bool operator==(OutputPrimitiveID const&) const = default;
 };
 
 struct OutputPrimitiveCulled {
-  bool operator==(OutputPrimitiveCulled const&) const { return true; }
+  bool operator==(OutputPrimitiveCulled const&) const = default;
 };
 
 struct OutputPointSize {
-  bool operator==(OutputPointSize const&) const { return true; }
+  bool operator==(OutputPointSize const&) const = default;
 };
 
 using FunctionInput = template_concat_t<

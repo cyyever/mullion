@@ -11,7 +11,6 @@ namespace mullion {
 template <typename IResource> class MTLDXGIResource : public IDXGIResource1 {
 public:
   MTLDXGIResource(IResource *pResource) : resource_(pResource) {}
-  ~MTLDXGIResource() {}
 
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid,
                                            void **ppvObject) final {

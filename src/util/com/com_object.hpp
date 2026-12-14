@@ -34,7 +34,7 @@ namespace mullion {
 template <typename... Base> class ComObject : public Base... {
 
 public:
-  virtual ~ComObject() {}
+  virtual ~ComObject() = default;
 
   ULONG STDMETHODCALLTYPE AddRef() {
     uint32_t refCount = m_refCount++;
@@ -70,7 +70,7 @@ protected:
 template <typename... Base> class ComObjectWithInitialRef : public Base... {
 
 public:
-  virtual ~ComObjectWithInitialRef() {}
+  virtual ~ComObjectWithInitialRef() = default;
 
   ULONG STDMETHODCALLTYPE AddRef() {
     uint32_t refCount = m_refCount++;

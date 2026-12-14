@@ -81,8 +81,6 @@ public:
   MTLD3D11DeviceChild(MTLD3D11Device *pDevice)
       : MTLD3D11DeviceObject<ComObject<Base...>>(pDevice) {}
 
-  virtual ~MTLD3D11DeviceChild() {};
-
   // what the application holds, holds its device (Wine's d3d11 tests count it on Windows)
   ULONG STDMETHODCALLTYPE
   AddRef() {
@@ -115,7 +113,7 @@ public:
   ManagedDeviceChild(MTLD3D11Device *pDevice)
       : MTLD3D11DeviceObject<Base...>(pDevice) {}
 
-  virtual ~ManagedDeviceChild() {};
+  virtual ~ManagedDeviceChild() = default;
 
   ULONG STDMETHODCALLTYPE AddRef() {
     uint32_t refCount = this->m_refCount++;

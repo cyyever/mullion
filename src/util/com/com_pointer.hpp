@@ -140,11 +140,8 @@ public:
     return m_ptr != other.m_ptr;
   }
 
-  bool operator==(const T *other) const { return m_ptr == other; }
-  bool operator!=(const T *other) const { return m_ptr != other; }
-
-  bool operator==(std::nullptr_t) const { return m_ptr == nullptr; }
-  bool operator!=(std::nullptr_t) const { return m_ptr != nullptr; }
+  bool operator==(const T *other) const noexcept { return m_ptr == other; }
+  bool operator==(std::nullptr_t) const noexcept { return m_ptr == nullptr; }
 
   T *ref() const { return mullion::ref(m_ptr); }
 
