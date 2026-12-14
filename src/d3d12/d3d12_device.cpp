@@ -37,6 +37,7 @@
 #include "log/log.hpp"
 #include "config/config.hpp"
 #include <algorithm>
+#include <latch>
 #include <bit>
 #include <bitset>
 #include <chrono>
@@ -2223,14 +2224,17 @@ public:
       return FAIL(E_INVALIDARG);
     // the handle as given, set once when the condition is met (at once where it already is), as in
     // SetEventOnCompletion: no duplicate handle is made for it
-    auto set = std::make_shared<std::atomic<bool>>();
-    auto done = [=, began = diag::profile ? diag::Now() : 0, thread = GetCurrentThreadId()] {
+    std::optional<std::latch> wait_latch;
+    if (!hEvent)
+      wait_latch.emplace(1);
+    auto done = [hEvent, latch = wait_latch ? &*wait_latch : nullptr,
+                 began = diag::profile ? diag::Now() : 0, thread = GetCurrentThreadId()] {
       if (began)
         diag::Waited("fence", began, thread);
       if (hEvent)
         SetEvent(hEvent);
-      *set = true;
-      set->notify_all();
+      if (latch)
+        latch->count_down();
     };
     // each fence counts down as it has its value. the count is one when any of them is enough
     auto left = std::make_shared<std::atomic<UINT>>(Flags & D3D12_MULTIPLE_FENCE_WAIT_FLAG_ANY ? 1 : FenceCount);
@@ -2239,8 +2243,8 @@ public:
         if (left->fetch_sub(1) == 1)
           done();
       });
-    if (!hEvent)
-      set->wait(false);
+    if (wait_latch)
+      wait_latch->wait();
     return S_OK;
   };
 

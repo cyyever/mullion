@@ -17,6 +17,7 @@
  */
 
 #include <algorithm>
+#include <latch>
 #include <atomic>
 #include <bit>
 #include <functional>
@@ -6686,12 +6687,8 @@ public:
     struct Warming {
       std::array<uint32_t, 15> key{};
       Rc<TemporalScaler> scaler;
-      std::atomic<bool> done{false};
-      mullion::thread thread;
-      ~Warming() {
-        if (thread.joinable())
-          thread.join();
-      }
+      std::latch done{1};
+      mullion::jthread thread;
     };
     std::unique_ptr<Warming> warming;
     // what upscales the frames until then, and the inputs it was made for
@@ -6977,13 +6974,12 @@ public:
           cache->motion = {};
           auto warming = std::make_unique<UpscalerCache::Warming>();
           warming->key = key;
-          warming->thread = mullion::thread(
+          warming->thread = mullion::jthread(
               [made = warming.get(), device = device_->GetMTLDevice(), info, metal4 = device_->UsesMetal4()]() mutable {
                 env::setThreadName("mullion-metalfx-warm");
                 info.warm = true;
                 made->scaler = TemporalScaler::Create(device, info, metal4);
-                made->done.store(true);
-                made->done.notify_all();
+                made->done.count_down();
               }
           );
           cache->warming = std::move(warming);
@@ -6992,10 +6988,10 @@ public:
               info.output_width, "x", info.output_height, " ready, frames are upscaled spatially until it is"
           ));
         }
-        if (!cache->warming->done.load()) {
+        if (!cache->warming->done.try_wait()) {
           if (SpatialUpscale(cache, color, output))
             return S_OK;
-          cache->warming->done.wait(false);
+          cache->warming->done.wait();
         }
         cache->temporal = std::move(cache->warming->scaler);
         cache->warming = nullptr;

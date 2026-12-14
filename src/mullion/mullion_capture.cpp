@@ -59,7 +59,7 @@ struct Capture {
   std::vector<std::pair<int, int>> capture_modifiers_;
 #endif
   unsigned holds = 0;
-  mullion::thread stopping_;
+  mullion::jthread stopping_;
   std::atomic<bool> stopped_ = true;
 
   Capture() {
@@ -297,7 +297,7 @@ CaptureState::frame(WMT::Device device, uint64_t frame) {
   case NextAction::StopCapture:
     // Metal's stop waits for the device's work, which can wait for what the calling thread submits next
     capture.stopped_ = false;
-    capture.stopping_ = mullion::thread([&capture] {
+    capture.stopping_ = mullion::jthread([&capture] {
       WMT::CaptureManager::sharedCaptureManager().stopCapture();
       capture.stopped_ = true;
     });

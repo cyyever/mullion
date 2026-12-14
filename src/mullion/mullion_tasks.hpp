@@ -77,11 +77,9 @@ task_scheduler<Task>::worker_func() {
     {
       std::unique_lock<mullion::mutex> lock(worker_mutex_);
 
-      if (task_queue_.empty() && task_continuation_queue_.empty()) {
-        worker_cond_.wait(lock, [this]() {
-          return task_queue_.size() || task_continuation_queue_.size() || destroyed.load();
-        });
-      }
+      worker_cond_.wait(lock, [this]() {
+        return task_queue_.size() || task_continuation_queue_.size() || destroyed.load();
+      });
 
       if (!task_continuation_queue_.empty()) {
         task = task_continuation_queue_.front();

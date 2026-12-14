@@ -128,7 +128,7 @@ struct Events {
   uint32_t next = 0;
   bool running = false;
   WMT::Reference<WMT::Device> device;
-  mullion::thread watcher;
+  mullion::jthread watcher;
 };
 
 Events &
@@ -175,9 +175,7 @@ RegisterBudgetEvent(WMT::Device device, void *event) {
     e.device = device;
   if (!e.running) {
     e.running = true;
-    if (e.watcher.joinable())
-      e.watcher.join();
-    e.watcher = mullion::thread(Watch);
+    e.watcher = mullion::jthread(Watch);
   }
   return cookie;
 }

@@ -205,8 +205,8 @@ CommandQueue::WaitForFinishThread() {
     if (chunk.attached_cmdbuf.status() == WMTCommandBufferStatusError) {
       ERR("Device error at frame ", chunk.frame_, ": ", chunk.attached_cmdbuf.error().description().getUTF8String());
       // the first: Metal fails the command buffers after a fault too
-      static bool dumped;
-      if (!std::exchange(dumped, true))
+      static std::atomic_flag dumped;
+      if (!dumped.test_and_set())
         WMTFlightDump("a command buffer error");
     }
     if (auto logs = chunk.attached_cmdbuf.logs()) {

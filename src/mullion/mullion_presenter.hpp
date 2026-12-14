@@ -144,7 +144,7 @@ private:
   WMT::Reference<WMT::Texture> gamma_lut_texture_;
   WMT::Reference<WMT::RenderPipelineState> present_blit_;
   WMT::Reference<WMT::RenderPipelineState> present_scale_;
-  std::atomic_flag pso_valid = 0;
+  std::atomic_flag pso_valid;
   HWND window_;
   WMT::Reference<WMT::Texture> window_target_;
   struct WindowFrame {

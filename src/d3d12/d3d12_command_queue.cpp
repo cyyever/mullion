@@ -17,6 +17,7 @@
  */
 
 #include <deque>
+#include <latch>
 #include <variant>
 #include "util_cpu_fence.hpp"
 #include <functional>
@@ -374,7 +375,7 @@ class MTLD3D12CommandQueueImpl : public MTLD3D12Pageable<MTLD3D12CommandQueue, I
   }();
   static inline const uint64_t kChunkCommands = std::min<uint64_t>(kParallelCommands, 512);
   mullion::mutex encode_mutex_;
-  mullion::condition_variable encode_changed_, encoded_;
+  mullion::condition_variable encode_changed_;
   std::deque<std::function<void()>> encode_jobs_;
   bool encode_stop_ = false;
   std::vector<mullion::thread> encode_threads_;
@@ -2573,8 +2574,8 @@ public:
         return Parts::Lost;
       }
     }
-    // the parts the encoding threads have yet to finish, under the lock
-    unsigned left = parts - 1;
+    // the parts the encoding threads have yet to finish
+    std::latch remaining(parts - 1);
     std::atomic<bool> lost = false;
     // the application's events open on each part's command buffer: the first part's are the slot's, and each later
     // part's become the slot's with its command buffer
@@ -2615,17 +2616,12 @@ public:
             auto pool = WMT::MakeAutoreleasePool();
             part(k);
           }
-          std::scoped_lock<mullion::mutex> lock(encode_mutex_);
-          if (!--left)
-            encoded_.notify_all();
+          remaining.count_down();
         });
       encode_changed_.notify_all();
     }
     part(0);
-    {
-      std::unique_lock<mullion::mutex> lock(encode_mutex_);
-      encoded_.wait(lock, [&] { return !left; });
-    }
+    remaining.wait();
     for (unsigned k = 0; k < parts; k++) {
       for (auto i = bounds[k]; i < bounds[k + 1]; i++)
         scope.inflight->encoders[size_t(passes[i].first->type)]++;

@@ -13,7 +13,9 @@
 #include <chrono>
 #include <condition_variable>
 #include <cassert>
+#include <concepts>
 #include <functional>
+#include <stop_token>
 #include <mutex>
 #include <shared_mutex>
 #include <thread>
@@ -81,7 +83,7 @@ public:
     this->detach();
   }
 
-  bool joinable() const { return m_handle != nullptr; }
+  bool joinable() const noexcept { return m_handle != nullptr; }
 
   void set_priority(ThreadPriority priority) {
     int32_t value;
@@ -139,7 +141,7 @@ public:
     m_thread = nullptr;
   }
 
-  bool joinable() const { return m_thread != nullptr && m_thread->joinable(); }
+  bool joinable() const noexcept { return m_thread != nullptr && m_thread->joinable(); }
 
   void set_priority(ThreadPriority priority) {
     m_thread->set_priority(priority);
@@ -153,6 +155,61 @@ public:
 
 private:
   Rc<ThreadFn> m_thread;
+};
+
+/**
+ * \brief Joining thread wrapper built on mullion::thread + std::stop_source
+ */
+class jthread {
+public:
+  jthread() noexcept = default;
+
+  template <typename Fn>
+    requires std::invocable<std::decay_t<Fn>, std::stop_token>
+  explicit jthread(Fn &&fn)
+      : m_stop(),
+        m_thread([fn = std::forward<Fn>(fn), token = m_stop.get_token()]() mutable {
+          std::invoke(std::move(fn), std::move(token));
+        }) {}
+
+  template <typename Fn>
+    requires(!std::invocable<std::decay_t<Fn>, std::stop_token> && std::invocable<std::decay_t<Fn>>)
+  explicit jthread(Fn &&fn) : m_stop(std::nostopstate), m_thread(std::forward<Fn>(fn)) {}
+
+  jthread(const jthread &) = delete;
+  jthread &operator=(const jthread &) = delete;
+
+  jthread(jthread &&) noexcept = default;
+
+  jthread &operator=(jthread &&other) noexcept {
+    if (this != &other) {
+      if (joinable()) {
+        request_stop();
+        join();
+      }
+      m_stop = std::move(other.m_stop);
+      m_thread = std::move(other.m_thread);
+    }
+    return *this;
+  }
+
+  ~jthread() {
+    if (joinable()) {
+      request_stop();
+      join();
+    }
+  }
+
+  bool joinable() const noexcept { return m_thread.joinable(); }
+  void join() { m_thread.join(); }
+  void detach() { m_thread.detach(); }
+  void set_priority(ThreadPriority priority) { m_thread.set_priority(priority); }
+  bool request_stop() noexcept { return m_stop.request_stop(); }
+  std::stop_token get_stop_token() const noexcept { return m_stop.get_token(); }
+
+private:
+  std::stop_source m_stop{std::nostopstate};
+  thread m_thread;
 };
 
 namespace this_thread {

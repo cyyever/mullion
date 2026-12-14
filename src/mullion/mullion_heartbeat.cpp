@@ -31,7 +31,7 @@ struct State {
   std::map<uint64_t, std::function<void(bool)>> watched;
   uint64_t next = 0;
   bool running = false;
-  mullion::thread thread;
+  mullion::jthread thread;
 };
 
 // the set Keep fills, under its own lock: allocations are made and freed while a D3D12 device's lock is held, and
@@ -160,9 +160,7 @@ Watch(std::function<void(bool)> keep_resident) {
   s.watched.emplace(id, std::move(keep_resident));
   if (!s.running) {
     s.running = true;
-    if (s.thread.joinable())
-      s.thread.join();
-    s.thread = mullion::thread(Beat);
+    s.thread = mullion::jthread(Beat);
   }
   return id;
 }
