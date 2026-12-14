@@ -12,10 +12,11 @@
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 #include <algorithm>
-#include <cstdio>
 #include <cstring>
 #include <functional>
+#include <print>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using Microsoft::WRL::ComPtr;
@@ -23,7 +24,7 @@ using Microsoft::WRL::ComPtr;
 #define CHECK(x)                                                                                                       \
   do {                                                                                                                 \
     if (FAILED(x)) {                                                                                                   \
-      printf("failed: %s (line %d)\n", #x, __LINE__);                                                                  \
+      std::println("failed: {} (line {})", #x, __LINE__);                                                              \
       exit(1);                                                                                                         \
     }                                                                                                                  \
   } while (0)
@@ -123,8 +124,10 @@ compile(const char *entry, const char *profile, const char *variant = "0") {
   D3D_SHADER_MACRO macros[] = {{"VARIANT", variant}, {}};
   ComPtr<ID3DBlob> code, errors;
   if (FAILED(D3DCompile(hlsl, sizeof(hlsl) - 1, nullptr, macros, nullptr, entry, profile, 0, 0, &code, &errors))) {
-    printf("failed: %s: %.*s\n", entry, errors ? (int)errors->GetBufferSize() : 0,
-           errors ? (const char *)errors->GetBufferPointer() : "");
+    std::string_view message =
+        errors ? std::string_view(static_cast<const char *>(errors->GetBufferPointer()), errors->GetBufferSize())
+               : std::string_view{};
+    std::println("failed: {}: {}", entry, message);
     exit(1);
   }
   return code;
@@ -896,12 +899,12 @@ main(int argc, char **argv) {
   auto all = scenes();
   if (argc < 2 || !strcmp(argv[1], "list")) {
     for (auto &s : all)
-      printf("%s: %s\n", s.name, s.description);
+      std::println("{}: {}", s.name, s.description);
     return 0;
   }
   auto scene = std::find_if(all.begin(), all.end(), [&](auto &s) { return !strcmp(s.name, argv[1]); });
   if (scene == all.end()) {
-    printf("failed: no scene %s\n", argv[1]);
+    std::println("failed: no scene {}", argv[1]);
     return 1;
   }
   UINT frames = argc > 2 ? atoi(argv[2]) : 200, warmup = argc > 3 ? atoi(argv[3]) : 30;
@@ -952,11 +955,11 @@ main(int argc, char **argv) {
     }
   }
   p.context->Flush();
-  printf("scene %s\n", scene->name);
-  printf("api median %.3f p95 %.3f ms\n", percentile(api, 0.5), percentile(api, 0.95));
-  printf("frame median %.3f p95 %.3f ms\n", percentile(frame, 0.5), percentile(frame, 0.95));
-  printf("gpu median %.3f p95 %.3f ms\n", percentile(gpu, 0.5), percentile(gpu, 0.95));
-  printf("first %.3f ms\n", first);
-  printf("D3D11_PERF_PROBE_OK %s\n", scene->name);
+  std::println("scene {}", scene->name);
+  std::println("api median {:.3f} p95 {:.3f} ms", percentile(api, 0.5), percentile(api, 0.95));
+  std::println("frame median {:.3f} p95 {:.3f} ms", percentile(frame, 0.5), percentile(frame, 0.95));
+  std::println("gpu median {:.3f} p95 {:.3f} ms", percentile(gpu, 0.5), percentile(gpu, 0.95));
+  std::println("first {:.3f} ms", first);
+  std::println("D3D11_PERF_PROBE_OK {}", scene->name);
   return 0;
 }
