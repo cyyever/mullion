@@ -112,7 +112,7 @@ class PipelineCache : public MTLD3D11PipelineCacheBase {
 
   // the key owns its layout's elements. entries survive rehash and live until device teardown.
   std::unordered_map<MTL_INPUT_LAYOUT_DESC, InputLayout> input_layouts;
-  mullion::mutex mutex_ia_;
+  mullion::shared_mutex mutex_ia_;
 
   StateObjectCache<MTL_STREAM_OUTPUT_DESC, IMTLD3D11StreamOutputLayout>
       so_layouts;
@@ -123,7 +123,7 @@ class PipelineCache : public MTLD3D11PipelineCacheBase {
 
   template <typename Key, typename Pipeline> struct Pipelines {
     std::unordered_map<Key, std::unique_ptr<Pipeline>> made;
-    mullion::mutex mutex;
+    mullion::shared_mutex mutex;
   };
   Pipelines<MTL_GRAPHICS_PIPELINE_DESC, MTLCompiledGraphicsPipeline> graphics_;
   Pipelines<ManagedShader, MTLCompiledComputePipeline> compute_;
@@ -292,7 +292,14 @@ class PipelineCache : public MTLD3D11PipelineCacheBase {
     if (!ppInputLayout)
       return S_FALSE;
 
-    std::lock_guard<mullion::mutex> lock(mutex_ia_);
+    {
+      std::shared_lock lock(mutex_ia_);
+      if (auto it = input_layouts.find(elements); it != input_layouts.end()) {
+        *ppInputLayout = ref(new MTLD3D11InputLayout(device, &it->second));
+        return S_OK;
+      }
+    }
+    std::unique_lock lock(mutex_ia_);
     auto [it, created] = input_layouts.try_emplace(std::move(elements));
     if (created) {
       const auto &key = it->first;
@@ -346,7 +353,12 @@ class PipelineCache : public MTLD3D11PipelineCacheBase {
   template <typename Key, typename Pipeline>
   Pipeline *
   GetOrMake(Pipelines<Key, Pipeline> &pipelines, const Key &key) {
-    std::lock_guard lock(pipelines.mutex);
+    {
+      std::shared_lock lock(pipelines.mutex);
+      if (auto it = pipelines.made.find(key); it != pipelines.made.end() && it->second)
+        return it->second.get();
+    }
+    std::unique_lock lock(pipelines.mutex);
     auto &[kept, pipeline] = *pipelines.made.try_emplace(key).first;
     if (!pipeline) {
       pipeline = std::make_unique<Pipeline>(device, kept);

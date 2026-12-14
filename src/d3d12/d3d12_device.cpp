@@ -463,7 +463,7 @@ class MTLD3D12DeviceImpl : public MTLD3D12Object<ComObject<MTLD3D12Device, ID3DD
   std::optional<std::vector<std::pair<std::shared_ptr<DeferredPipeline>, Sha1Digest>>> deferred_;
   bool archive_closing_ = false;
   mullion::thread archive_writer_;
-  mullion::mutex depth_stencil_lock_;
+  mullion::shared_mutex depth_stencil_lock_;
   std::map<std::array<uint32_t, 16>, DepthStencilStates> depth_stencil_states_;
   std::once_flag listening_;
   std::unique_ptr<EventListener> event_listener_;
@@ -1004,7 +1004,12 @@ public:
         std::ranges::copy(std::array<uint32_t, 7>{enabled, pass, fail, depth_fail, function, write_mask, read_mask},
                           key.begin() + i);
     }
-    std::lock_guard lock(depth_stencil_lock_);
+    {
+      std::shared_lock lock(depth_stencil_lock_);
+      if (auto it = depth_stencil_states_.find(key); it != depth_stencil_states_.end())
+        return it->second;
+    }
+    std::unique_lock lock(depth_stencil_lock_);
     return depth_stencil_states_.try_emplace(key, GetMTLDevice(), info).first->second;
   }
 

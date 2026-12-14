@@ -62,7 +62,12 @@ WMT::RenderPipelineState InternalCommandLibrary::StreamOutputSnapshot() {
 
 WMT::RenderPipelineState
 InternalCommandLibrary::VertexPipeline(WMT::Reference<WMT::RenderPipelineState> &pipeline, const char *name) {
-  std::lock_guard lock(pipelines_mutex_);
+  {
+    std::shared_lock lock(pipelines_mutex_);
+    if (pipeline)
+      return pipeline;
+  }
+  std::unique_lock lock(pipelines_mutex_);
   if (!pipeline) {
     WMTRenderPipelineInfo info;
     WMT::InitializeRenderPipelineInfo(info);
@@ -81,7 +86,12 @@ InternalCommandLibrary::VertexPipeline(WMT::Reference<WMT::RenderPipelineState> 
 
 WMT::Reference<WMT::ComputePipelineState>
 InternalCommandLibrary::ComputePipeline(const std::string &name) {
-  std::lock_guard lock(pipelines_mutex_);
+  {
+    std::shared_lock lock(pipelines_mutex_);
+    if (auto it = compute_pipelines_.find(name); it != compute_pipelines_.end() && it->second)
+      return it->second;
+  }
+  std::unique_lock lock(pipelines_mutex_);
   auto &pipeline = compute_pipelines_[name];
   if (!pipeline) {
     auto function = library_.newFunction(name.c_str());
@@ -98,7 +108,12 @@ InternalCommandLibrary::ComputePipeline(const std::string &name) {
 WMT::RenderPipelineState
 InternalCommandLibrary::ClearPipeline(WMTPixelFormat format, uint32_t sample_count, uint32_t dsv_flag, bool resolve) {
   uint64_t key = uint64_t(format) << 32 | uint64_t(sample_count) << 3 | uint64_t(resolve) << 2 | dsv_flag;
-  std::lock_guard lock(clear_mutex_);
+  {
+    std::shared_lock lock(clear_mutex_);
+    if (auto it = clear_pipelines_.find(key); it != clear_pipelines_.end())
+      return it->second;
+  }
+  std::unique_lock lock(clear_mutex_);
   auto [at, fresh] = clear_pipelines_.try_emplace(key);
   if (!fresh)
     return at->second;
@@ -143,7 +158,12 @@ WMT::RenderPipelineState
 InternalCommandLibrary::PlanesPipeline(WMTPixelFormat format, uint32_t sample_count) {
   // beside the clear pipelines' keys, which keep bit 31 clear
   uint64_t key = uint64_t(format) << 32 | 1ull << 31 | sample_count;
-  std::lock_guard lock(clear_mutex_);
+  {
+    std::shared_lock lock(clear_mutex_);
+    if (auto it = clear_pipelines_.find(key); it != clear_pipelines_.end())
+      return it->second;
+  }
+  std::unique_lock lock(clear_mutex_);
   auto [at, fresh] = clear_pipelines_.try_emplace(key);
   if (!fresh)
     return at->second;
@@ -171,7 +191,12 @@ InternalCommandLibrary::InPassStencilClearPipeline(
     uint32_t sample_count
 ) {
   InPassStencilClearKey key{color_formats, depth_format, stencil_format, sample_count};
-  std::lock_guard lock(clear_mutex_);
+  {
+    std::shared_lock lock(clear_mutex_);
+    if (auto it = in_pass_stencil_clear_pipelines_.find(key); it != in_pass_stencil_clear_pipelines_.end())
+      return it->second;
+  }
+  std::unique_lock lock(clear_mutex_);
   auto [at, fresh] = in_pass_stencil_clear_pipelines_.try_emplace(key);
   if (!fresh)
     return at->second;
@@ -200,7 +225,12 @@ InternalCommandLibrary::InPassStencilClearPipeline(
 
 WMT::DepthStencilState
 InternalCommandLibrary::ClearDepthStencilState(uint32_t dsv_flag) {
-  std::lock_guard lock(clear_mutex_);
+  {
+    std::shared_lock lock(clear_mutex_);
+    if (const auto &state = clear_depth_stencil_states_[dsv_flag & 3])
+      return state;
+  }
+  std::unique_lock lock(clear_mutex_);
   auto &state = clear_depth_stencil_states_[dsv_flag & 3];
   if (!state) {
     WMTDepthStencilInfo info{};
@@ -223,8 +253,14 @@ InternalCommandLibrary::ClearDepthStencilState(uint32_t dsv_flag) {
 
 InternalCommandLibrary::StandIn
 InternalCommandLibrary::UnboundTexture(WMTTextureType type, SM50_SAMPLE_TYPE sample, bool write) {
-  std::lock_guard lock(pipelines_mutex_);
-  auto [at, fresh] = unbound_textures_.try_emplace(type | sample << 4 | write << 6);
+  const uint32_t key = type | sample << 4 | write << 6;
+  {
+    std::shared_lock lock(pipelines_mutex_);
+    if (auto it = unbound_textures_.find(key); it != unbound_textures_.end())
+      return {it->second.texture, it->second.id, it->second.backing, false};
+  }
+  std::unique_lock lock(pipelines_mutex_);
+  auto [at, fresh] = unbound_textures_.try_emplace(key);
   auto &unbound = at->second;
   if (fresh) {
     bool ms = type == WMTTextureType2DMultisample || type == WMTTextureType2DMultisampleArray;
