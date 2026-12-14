@@ -1484,13 +1484,14 @@ public:
                  range_tile_counts ? range_tile_counts[range] : 0u);
     // D3D12's regions and heap ranges, walked tile by tile together, become Metal operations over runs of tiles along
     // x with consecutive heap tiles. Metal applies them in order, so a tile named twice keeps the last mapping
-    Tiling tiling(resource);
+    auto *res = static_cast<MTLD3D12Resource *>(resource);
+    Tiling tiling(*res);
     D3D12_TILED_RESOURCE_COORDINATE coordinate{};
     D3D12_TILE_REGION_SIZE size{.NumTiles=region_start_coordinates ? 1 : tiling.total};
     D3D12_TILE_RANGE_FLAGS range_flag = D3D12_TILE_RANGE_FLAG_NONE;
     UINT range_size = ~0u, range_offset = 0;
     std::vector<WMTSparseTextureMapping> operations;
-    auto &mapped = static_cast<MTLD3D12Resource *>(resource)->mapped_tiles;
+    auto &mapped = res->mapped_tiles;
     mapped.resize(tiling.texture ? tiling.total : 0);
     for (UINT region = 0, region_tile = 0, range = 0, range_tile = 0; region < region_count && range < range_count;) {
       if (!range_tile) {
@@ -1555,13 +1556,13 @@ public:
   ) override {
     TRACE_IN(Resource, "queue ", this, ": CopyTileMappings from ", src_resource, " to ", dst_resource, ", ",
              region_size ? region_size->NumTiles : 0u, " tiles, flags ", uint32_t(flags));
-    Tiling source(src_resource), destination(dst_resource);
+    auto *src = static_cast<MTLD3D12Resource *>(src_resource), *dst = static_cast<MTLD3D12Resource *>(dst_resource);
+    Tiling source(*src), destination(*dst);
     if (source.texture != destination.texture) {
       ERR("CopyTileMappings: Metal copies mappings between buffers or between textures only");
       return;
     }
     std::vector<WMTSparseTextureMappingCopy> operations;
-    auto src = static_cast<MTLD3D12Resource *>(src_resource), dst = static_cast<MTLD3D12Resource *>(dst_resource);
     src->mapped_tiles.resize(source.texture ? source.total : 0);
     dst->mapped_tiles.resize(source.texture ? destination.total : 0);
     const auto mapped = src->mapped_tiles;

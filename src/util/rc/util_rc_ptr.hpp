@@ -26,8 +26,8 @@ template <typename T> class Rc {
   template <typename Tx> friend class Rc;
 
 public:
-  Rc() {}
-  Rc(std::nullptr_t) {}
+  Rc() noexcept = default;
+  Rc(std::nullptr_t) noexcept {}
 
   Rc(T *object) : m_object(object) {
     this->incRef();

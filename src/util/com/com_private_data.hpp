@@ -11,6 +11,7 @@
 
 #include "com_pointer.hpp"
 #include "thread.hpp"
+#include <span>
 #include <variant>
 #include <vector>
 #include <unknwn.h>
@@ -25,7 +26,7 @@ class ComPrivateDataEntry {
 
 public:
   ComPrivateDataEntry() = default;
-  ComPrivateDataEntry(REFGUID guid, UINT size, const void *data);
+  ComPrivateDataEntry(REFGUID guid, std::span<const BYTE> data);
   ComPrivateDataEntry(REFGUID guid, const IUnknown *iface);
 
   REFGUID guid() const { return m_guid; }

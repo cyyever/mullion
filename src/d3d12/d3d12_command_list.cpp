@@ -3230,8 +3230,8 @@ public:
     if (!PreBlit())
       return;
     // the buffer holds each tile as 64KB of rows a full tile wide, in the region's order; packed tiles are undefined
-    Tiling tiling(tiled_resource);
     auto res = static_cast<MTLD3D12Resource *>(tiled_resource);
+    Tiling tiling(*res);
     auto desc = res->GetDesc();
     auto linear = static_cast<MTLD3D12Resource *>(buffer)->buffer->current()->buffer();
     bool in = flags & D3D12_TILE_COPY_FLAG_LINEAR_BUFFER_TO_SWIZZLED_TILED_RESOURCE;
@@ -6821,7 +6821,7 @@ public:
       return false;
     std::array<uint32_t, 6> key{color->width(),  color->height(),              output->width(),
                                 output->height(), uint32_t(color->pixelFormat()), uint32_t(output->pixelFormat())};
-    if (!cache->spatial || cache->spatial_key != key) {
+    if (cache->spatial_key != key) {
       WMTFXSpatialScalerInfo info{};
       info.color_format = color->pixelFormat();
       info.output_format = output->pixelFormat();
@@ -6833,11 +6833,11 @@ public:
       info.hdr = color->pixelFormat() == WMTPixelFormatRGBA16Float ||
                  color->pixelFormat() == WMTPixelFormatRG11B10Float ||
                  color->pixelFormat() == WMTPixelFormatRGBA32Float;
-      cache->spatial = new SpatialScaler(device_->GetMTLDevice(), info, device_->UsesMetal4());
+      cache->spatial = SpatialScaler::Create(device_->GetMTLDevice(), info, device_->UsesMetal4());
       cache->spatial_key = key;
     }
-    // one MetalFX refused is kept, and not asked for again each frame
-    if (!cache->spatial->scaler().handle)
+    // one MetalFX refused is kept as null with its key, and not asked for again each frame
+    if (!cache->spatial)
       return false;
     auto pass = RecordUpscale();
     pass->spatial = cache->spatial;
@@ -6968,7 +6968,7 @@ public:
       // MULLION_METALFX_WARM=0 makes it here, as it was
       static const bool warm = env::getEnvVar("MULLION_METALFX_WARM") != "0";
       if (!warm) {
-        cache->temporal = new TemporalScaler(device_->GetMTLDevice(), info, device_->UsesMetal4());
+        cache->temporal = TemporalScaler::Create(device_->GetMTLDevice(), info, device_->UsesMetal4());
       } else {
         if (!cache->warming || cache->warming->key != key) {
           // one being made for other inputs is waited for (a resolution changed twice in the time)
@@ -6981,7 +6981,7 @@ public:
               [made = warming.get(), device = device_->GetMTLDevice(), info, metal4 = device_->UsesMetal4()]() mutable {
                 env::setThreadName("mullion-metalfx-warm");
                 info.warm = true;
-                made->scaler = new TemporalScaler(device, info, metal4);
+                made->scaler = TemporalScaler::Create(device, info, metal4);
                 made->done.store(true);
                 made->done.notify_all();
               }
@@ -7000,10 +7000,10 @@ public:
         cache->temporal = std::move(cache->warming->scaler);
         cache->warming = nullptr;
         cache->spatial = nullptr;
+        cache->spatial_key = {};
         cache->fresh = true;
       }
-      if (!cache->temporal->scaler().handle) {
-        cache->temporal = nullptr;
+      if (!cache->temporal) {
         ERR("TemporalUpscale: MetalFX has no temporal scaler for ", info.input_width, "x", info.input_height, " to ",
             info.output_width, "x", info.output_height);
         return E_FAIL;
@@ -7188,9 +7188,8 @@ public:
       info.auto_exposure = pDesc->AutoExposure;
       // as the temporal scaler's (TemporalUpscale)
       info.requires_synchronous_initialization = false;
-      cache->denoised = new DenoisedScaler(device_->GetMTLDevice(), info, device_->UsesMetal4());
-      if (!cache->denoised->scaler().handle) {
-        cache->denoised = nullptr;
+      cache->denoised = DenoisedScaler::Create(device_->GetMTLDevice(), info, device_->UsesMetal4());
+      if (!cache->denoised) {
         ERR("DenoisedUpscale: MetalFX has no denoised scaler for ", info.input_width, "x", info.input_height, " to ",
             info.output_width, "x", info.output_height);
         return E_FAIL;
@@ -7270,9 +7269,8 @@ public:
       info.input_height = depth->height();
       info.output_width = output->width();
       info.output_height = output->height();
-      cache->interpolator = new FrameInterpolator(device_->GetMTLDevice(), info, device_->UsesMetal4());
-      if (!cache->interpolator->interpolator().handle) {
-        cache->interpolator = nullptr;
+      cache->interpolator = FrameInterpolator::Create(device_->GetMTLDevice(), info, device_->UsesMetal4());
+      if (!cache->interpolator) {
         ERR("FrameInterpolate: MetalFX has no frame interpolator for ", info.input_width, "x", info.input_height,
             " to ", info.output_width, "x", info.output_height);
         return E_FAIL;

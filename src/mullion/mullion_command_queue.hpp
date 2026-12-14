@@ -49,8 +49,10 @@ namespace mullion {
 
 template <typename T> class moveonly_list {
 public:
-  moveonly_list(T *storage, size_t size) : storage(storage), size_(size) {
-    for (unsigned i = 0; i < size_; i++) {
+  moveonly_list(T *storage, size_t size) noexcept : storage(storage), size_(size) {
+    static_assert(std::is_nothrow_default_constructible_v<T>);
+    assert(size == 0 || storage != nullptr);
+    for (size_t i = 0; i < size_; i++) {
       new (storage + i) T();
     }
   }
@@ -64,7 +66,7 @@ public:
   };
 
   ~moveonly_list() {
-    for (unsigned i = 0; i < size_; i++) {
+    for (size_t i = 0; i < size_; i++) {
       storage[i].~T();
     }
   };

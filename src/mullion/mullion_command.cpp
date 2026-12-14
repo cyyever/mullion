@@ -7,8 +7,13 @@
 #include "mullion_command.h"
 
 #define CREATE_PIPELINE(name)                                                                                          \
-  auto name##_function = library.newFunction(#name);           \
-  name##_pipeline = device.newComputePipelineState(name##_function, error);
+  auto name##_function = library.newFunction(#name);                                                                   \
+  name##_pipeline = device.newComputePipelineState(name##_function, error);                                            \
+  if (!name##_pipeline || error) {                                                                                     \
+    ERR("Failed to create internal compute pipeline " #name ": ",                                                      \
+        error ? error.description().getUTF8String() : "unknown");                                                      \
+    abort();                                                                                                           \
+  }
 
 namespace mullion {
 
@@ -16,8 +21,8 @@ InternalCommandLibrary::InternalCommandLibrary(WMT::Device device) : device_(dev
   WMT::Reference<WMT::Error> error;
   library_ = device.newLibrary(mullion_command, mullion_command_len, error);
 
-  if (error) {
-    ERR("Failed to create internal command library: ", error.description().getUTF8String());
+  if (!library_ || error) {
+    ERR("Failed to create internal command library: ", error ? error.description().getUTF8String() : "unknown");
     abort();
   }
 };
@@ -50,7 +55,13 @@ EmulatedCommandContext::EmulatedCommandContext(WMT::Device device, InternalComma
     WMT::InitializeRenderPipelineInfo(info);
     info.vertex_function = vs;
     info.rasterization_enabled = false;
-    return device.newRenderPipelineState(info, error);
+    auto pso = device.newRenderPipelineState(info, error);
+    if (!pso || error) {
+      ERR("Failed to create internal marshal pipeline ", name, ": ",
+          error ? error.description().getUTF8String() : "unknown");
+      abort();
+    }
+    return pso;
   };
   gs_draw_arguments_marshal = make_marshal_pipeline("gs_draw_arguments_marshal");
   draw_auto_arguments_marshal = make_marshal_pipeline("draw_auto_arguments_marshal");

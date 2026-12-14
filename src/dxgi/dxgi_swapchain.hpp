@@ -48,7 +48,7 @@ public:
     bool protected_;
 
   public:
-    ModeSetInProgress(ModeSetGuard &guard) : guard_(guard) {
+    ModeSetInProgress(ModeSetGuard &guard) noexcept : guard_(guard) {
       protected_ = guard_.in_progress_.test_and_set();
     }
     ~ModeSetInProgress() {

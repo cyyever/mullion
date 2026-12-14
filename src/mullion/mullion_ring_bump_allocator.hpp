@@ -51,8 +51,7 @@ private:
 
 class GpuPrivateBufferBlockAllocator {
 public:
-  GpuPrivateBufferBlockAllocator(WMT::Device device, WMTResourceOptions block_options) {
-    device_ = device;
+  GpuPrivateBufferBlockAllocator(WMT::Device device, WMTResourceOptions block_options) noexcept : device_(device) {
     buffer_info_.memory.set(nullptr);
     buffer_info_.options = block_options;
   }
@@ -60,11 +59,11 @@ public:
   class Block {
   public:
     WMT::Reference<WMT::Buffer> buffer;
-    uint64_t gpu_address;
+    uint64_t gpu_address = 0;
 
-    Block() = default;
+    Block() noexcept = default;
     Block(const Block &copy) = delete;
-    Block(Block &&move) = default;
+    Block(Block &&move) noexcept = default;
   };
 
   Block
@@ -78,22 +77,19 @@ public:
 
 private:
   WMT::Device device_;
-  WMTBufferInfo buffer_info_;
+  WMTBufferInfo buffer_info_{};
 };
 
 class StagingBufferBlockAllocator {
 public:
-  StagingBufferBlockAllocator(WMT::Device device, WMTResourceOptions block_options, bool placed_buffer = true) {
-    device_ = device;
-    buffer_info_ = block_options;
-    placed_buffer_ = placed_buffer;
-  }
+  StagingBufferBlockAllocator(WMT::Device device, WMTResourceOptions block_options, bool placed_buffer = true) noexcept
+      : device_(device), buffer_info_(block_options), placed_buffer_(placed_buffer) {}
 
   class Block {
   public:
     WMT::Reference<WMT::Buffer> buffer;
-    uint64_t gpu_address;
-    void *mapped_address;
+    uint64_t gpu_address = 0;
+    void *mapped_address = nullptr;
 
     ~Block() {
       if (mapped_address) {
@@ -102,10 +98,10 @@ public:
       }
     };
 
-    Block() = default;
+    Block() noexcept = default;
 
     Block(const Block &) = delete;
-    Block(Block &&move) {
+    Block(Block &&move) noexcept {
       buffer = std::move(move.buffer);
       gpu_address = move.gpu_address;
       mapped_address = move.mapped_address;
@@ -116,8 +112,12 @@ public:
   Block
   allocate(size_t block_size) {
     Block block{};
-    block.mapped_address = placed_buffer_ ? malloc(block_size) : nullptr;
-    WMTBufferInfo info;
+    if (placed_buffer_) {
+      block.mapped_address = malloc(block_size);
+      if (!block.mapped_address)
+        abort();
+    }
+    WMTBufferInfo info{};
     info.options = buffer_info_;
     info.memory.set(block.mapped_address);
     info.length = block_size;
@@ -136,12 +136,12 @@ class HostBufferBlockAllocator {
 public:
   class Block {
   public:
-    void *ptr;
+    void *ptr = nullptr;
 
-    Block() = default;
+    Block() noexcept = default;
 
     Block(const Block &) = delete;
-    Block(Block &&move) {
+    Block(Block &&move) noexcept {
       ptr = move.ptr;
       move.ptr = nullptr;
     };
@@ -158,6 +158,8 @@ public:
   allocate(size_t block_size) {
     Block block{};
     block.ptr = malloc(block_size);
+    if (!block.ptr)
+      abort();
     return block;
   };
 };

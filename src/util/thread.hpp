@@ -12,6 +12,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <cassert>
 #include <functional>
 #include <mutex>
 #include <shared_mutex>
@@ -47,7 +48,9 @@ class ThreadFn final : public RcObject<ThreadFn> {
   using Proc = std::function<void()>;
 
 public:
-  ThreadFn(Proc &&proc) : m_proc(std::move(proc)) {}
+  ThreadFn(Proc &&proc) noexcept : m_proc(std::move(proc)) {
+    assert(m_proc && "thread proc must be callable");
+  }
 
   void start() {
     // the owner already holds its reference when the new thread can first return
@@ -115,16 +118,16 @@ private:
 class thread {
 
 public:
-  thread() {}
+  thread() noexcept = default;
 
   explicit thread(std::function<void()> &&func)
       : m_thread(new ThreadFn(std::move(func))) {
     m_thread->start();
   }
 
-  thread(thread &&other) : m_thread(std::move(other.m_thread)) {}
+  thread(thread &&other) noexcept : m_thread(std::move(other.m_thread)) {}
 
-  thread &operator=(thread &&other) {
+  thread &operator=(thread &&other) noexcept {
     m_thread = std::move(other.m_thread);
     return *this;
   }
@@ -174,7 +177,7 @@ class mutex {
 public:
   using native_handle_type = PSRWLOCK;
 
-  mutex() {}
+  mutex() noexcept = default;
 
   mutex(const mutex &) = delete;
   mutex &operator=(const mutex &) = delete;
@@ -199,7 +202,7 @@ class shared_mutex {
 public:
   using native_handle_type = PSRWLOCK;
 
-  shared_mutex() {}
+  shared_mutex() noexcept = default;
 
   shared_mutex(const shared_mutex &) = delete;
   shared_mutex &operator=(const shared_mutex &) = delete;
@@ -229,11 +232,11 @@ class condition_variable {
 public:
   using native_handle_type = PCONDITION_VARIABLE;
 
-  condition_variable() { InitializeConditionVariable(&m_cond); }
+  condition_variable() noexcept { InitializeConditionVariable(&m_cond); }
 
-  condition_variable(condition_variable &) = delete;
+  condition_variable(const condition_variable &) = delete;
 
-  condition_variable &operator=(condition_variable &) = delete;
+  condition_variable &operator=(const condition_variable &) = delete;
 
   void notify_one() { WakeConditionVariable(&m_cond); }
 

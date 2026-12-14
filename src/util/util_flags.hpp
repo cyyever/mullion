@@ -19,11 +19,11 @@ template <typename T> class Flags {
 public:
   using IntType = std::underlying_type_t<T>;
 
-  constexpr Flags() = default;
+  constexpr Flags() noexcept = default;
 
-  constexpr Flags(IntType t) : m_bits(t) {}
+  constexpr Flags(IntType t) noexcept : m_bits(t) {}
 
-  template <typename... Tx> constexpr Flags(T f, Tx... fx) { this->set(f, fx...); }
+  template <typename... Tx> constexpr Flags(T f, Tx... fx) noexcept { this->set(f, fx...); }
 
   template <typename... Tx> constexpr void set(Tx... fx) { m_bits |= bits(fx...); }
 

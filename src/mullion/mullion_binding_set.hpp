@@ -53,7 +53,7 @@ template <typename Element, size_t NumElements> class BindingSet {
   std::array<Element, NumElements> storage;
 
 public:
-  BindingSet() {};
+  BindingSet() noexcept = default;
   BindingSet(const BindingSet &copy) = delete; // doesn't make sense here
   BindingSet(BindingSet &&move) noexcept : storage(std::move(move.storage)) {
     bound = move.bound;

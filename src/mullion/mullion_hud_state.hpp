@@ -21,13 +21,13 @@ public:
 
   void end();
 
-  HUDState(WMT::DeveloperHUDProperties hud) : hud_(hud){};
+  HUDState(WMT::DeveloperHUDProperties hud) noexcept : hud_(hud) {}
 
 private:
   WMT::DeveloperHUDProperties hud_;
   std::vector<WMT::Reference<WMT::String>> line_labels_;
   WMT::Reference<WMT::Object> pool_;
-  unsigned current_line_;
+  unsigned current_line_ = 0;
 };
 
 } // namespace mullion

@@ -15,13 +15,9 @@ class Object {
 public:
   obj_handle_t handle;
 
-  Object() {
-    handle = NULL_OBJECT_HANDLE;
-  }
+  constexpr Object() noexcept : handle(NULL_OBJECT_HANDLE) {}
 
-  Object(obj_handle_t h) {
-    handle = h;
-  }
+  constexpr Object(obj_handle_t h) noexcept : handle(h) {}
 
   void
   retain() {
@@ -66,7 +62,7 @@ public:
   Reference() noexcept {
     this->handle = NULL_OBJECT_HANDLE;
   }
-  Reference(const Reference &copy) {
+  Reference(const Reference &copy) noexcept {
     this->handle = copy.handle;
     if (this->handle != NULL_OBJECT_HANDLE)
       this->retain();
@@ -75,7 +71,7 @@ public:
     this->handle = move.handle;
     move.handle = NULL_OBJECT_HANDLE;
   }
-  Reference(Class non_retained) {
+  Reference(Class non_retained) noexcept {
     this->handle = non_retained.handle;
     if (this->handle != NULL_OBJECT_HANDLE)
       this->retain();

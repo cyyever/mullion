@@ -47,9 +47,11 @@ public:
   // of its container (ShaderDigest)
   Sha1Digest digest{};
 
-  RayLibrary(const D3D12_SHADER_BYTECODE &container) :
-      bytecode_((const char *)container.pShaderBytecode, container.BytecodeLength),
-      digest(ShaderDigest(container.pShaderBytecode, container.BytecodeLength)) {}
+  RayLibrary(std::span<const char> bytecode) :
+      bytecode_(bytecode.data(), bytecode.size()),
+      digest(ShaderDigest(bytecode.data(), bytecode.size())) {
+    assert(!bytecode.empty());
+  }
 
   // null, with `error`, for a container that is no usable library
   sm50_shader_t
@@ -453,7 +455,9 @@ class MTLD3D12StateObjectImpl : public MTLD3D12DeviceChild<MTLD3D12StateObject, 
     if (!ShaderContainerHolds(desc.DXILLibrary.pShaderBytecode, desc.DXILLibrary.BytecodeLength) ||
         !ShaderFeaturesSupported(device_, desc.DXILLibrary.pShaderBytecode, desc.DXILLibrary.BytecodeLength))
       return FAIL(E_INVALIDARG);
-    auto library = std::make_shared<RayLibrary>(desc.DXILLibrary);
+    auto library = std::make_shared<RayLibrary>(
+        std::span<const char>(static_cast<const char *>(desc.DXILLibrary.pShaderBytecode), desc.DXILLibrary.BytecodeLength)
+    );
     // its shaders, which a library that was parsed before has stored: such a library was usable
     auto &cache = ShaderCache::getInstance(WMTMetalVersion(device_->GetMetalVersion()));
     RayShaderList listed;

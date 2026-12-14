@@ -1,17 +1,18 @@
 #include "d3d10_blob.hpp"
 #include "com/com_object.hpp"
 #include "com/com_pointer.hpp"
+#include <algorithm>
+#include <cassert>
 
 namespace mullion {
 
 class MallocBlob : public ComObject<ID3D10Blob> {
 public:
-  MallocBlob(SIZE_T Size) : size_(Size) {
-    data_ = malloc(Size);
+  MallocBlob(void *data, SIZE_T Size) noexcept : data_(data), size_(Size) {
+    assert(data_ != nullptr);
   }
   ~MallocBlob() override {
-    if (data_)
-      free(data_);
+    free(data_);
     data_ = nullptr;
     size_ = 0;
   }
@@ -48,9 +49,10 @@ private:
 
 HRESULT
 CreateBlobFromMalloc(SIZE_T Size, ID3D10Blob **ppBlob) {
-  auto blob = Com(new MallocBlob(Size));
-  if (!blob->GetBufferPointer())
+  void *data = malloc(std::max<SIZE_T>(Size, 1));
+  if (!data)
     return E_OUTOFMEMORY;
+  auto blob = Com(new MallocBlob(data, Size));
   return blob->QueryInterface(IID_PPV_ARGS(ppBlob));
 }
 

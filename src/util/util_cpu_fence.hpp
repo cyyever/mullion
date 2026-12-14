@@ -38,8 +38,8 @@ public:
     return value_.load(std::memory_order_acquire);
   }
 
-  CpuFence(): value_(0) {}
-  CpuFence(uint64_t initial_value): value_(initial_value) {}
+  CpuFence() noexcept : value_(0) {}
+  CpuFence(uint64_t initial_value) noexcept : value_(initial_value) {}
 
 private:
   std::atomic<uint64_t> value_;

@@ -867,7 +867,7 @@ public:
   BasicBlockTarget target;
   std::string debug_name;
 
-  BasicBlock(const char *name)
+  BasicBlock(std::string_view name)
       : instructions(), target(BasicBlockUndefined{}), debug_name(name) {}
 };
 

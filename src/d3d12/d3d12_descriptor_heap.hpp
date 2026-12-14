@@ -33,9 +33,9 @@ struct EMBEDDED_DESCRIPTOR_HANDLE {
   static constexpr unsigned kIncrementBits = 5, kAddressBits = 47,
                             kHeapBits = kAddressBits - std::countr_zero(size_t(MULLION_PAGE_SIZE)),
                             kDescriptorBits = sizeof(SIZE_T) * 8 - kIncrementBits - kHeapBits;
-  SIZE_T Increment  : kIncrementBits;
-  SIZE_T Descriptor : kDescriptorBits;
-  SIZE_T Heap       : kHeapBits;
+  SIZE_T Increment  : kIncrementBits = 0;
+  SIZE_T Descriptor : kDescriptorBits = 0;
+  SIZE_T Heap       : kHeapBits = 0;
 
   template <typename T>
   T *
@@ -43,31 +43,21 @@ struct EMBEDDED_DESCRIPTOR_HANDLE {
     return reinterpret_cast<T *>(Heap << (kAddressBits - kHeapBits));
   }
 
-  EMBEDDED_DESCRIPTOR_HANDLE(const void *heap, SIZE_T index) {
+  EMBEDDED_DESCRIPTOR_HANDLE(const void *heap, SIZE_T index) noexcept {
     Increment = 0;
     Heap = (SIZE_T)heap >> (kAddressBits - kHeapBits);
     Descriptor = index;
   }
 
-  EMBEDDED_DESCRIPTOR_HANDLE(D3D12_CPU_DESCRIPTOR_HANDLE Handle) {
-    union {
-      D3D12_CPU_DESCRIPTOR_HANDLE d3d12;
-      EMBEDDED_DESCRIPTOR_HANDLE impl;
-    } _;
-    _.d3d12 = Handle;
-    *this = _.impl;
+  EMBEDDED_DESCRIPTOR_HANDLE(D3D12_CPU_DESCRIPTOR_HANDLE Handle) noexcept {
+    *this = std::bit_cast<EMBEDDED_DESCRIPTOR_HANDLE>(Handle);
   }
 
-  operator D3D12_CPU_DESCRIPTOR_HANDLE() const {
-    union {
-      D3D12_CPU_DESCRIPTOR_HANDLE d3d12;
-      EMBEDDED_DESCRIPTOR_HANDLE impl;
-    } _;
-    _.impl = *this;
-    return _.d3d12;
+  operator D3D12_CPU_DESCRIPTOR_HANDLE() const noexcept {
+    return std::bit_cast<D3D12_CPU_DESCRIPTOR_HANDLE>(*this);
   };
 
-  EMBEDDED_DESCRIPTOR_HANDLE() = default;
+  EMBEDDED_DESCRIPTOR_HANDLE() noexcept = default;
 };
 
 static_assert(sizeof(EMBEDDED_DESCRIPTOR_HANDLE) == sizeof(D3D12_CPU_DESCRIPTOR_HANDLE));

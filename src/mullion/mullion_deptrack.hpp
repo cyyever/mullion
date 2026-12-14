@@ -40,13 +40,13 @@ LANE(EncoderId id) {
 
 class FenceSet {
 public:
-  constexpr FenceSet() {
+  constexpr FenceSet() noexcept {
     for (int i = 0; i < kParity; i++) {
       storage_[i] = 0;
     }
   }
 
-  constexpr FenceSet(EncoderId id) {
+  constexpr FenceSet(EncoderId id) noexcept {
     for (int i = 0; i < kParity; i++) {
       storage_[i] = 0;
     }

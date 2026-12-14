@@ -17,12 +17,8 @@
 
 namespace mullion {
 
-ComPrivateDataEntry::ComPrivateDataEntry(REFGUID guid, UINT size, const void *data) : m_guid(guid) {
-  std::vector<BYTE> bytes(size);
-  if (size)
-    std::memcpy(bytes.data(), data, size);
-  m_value = std::move(bytes);
-}
+ComPrivateDataEntry::ComPrivateDataEntry(REFGUID guid, std::span<const BYTE> data)
+    : m_guid(guid), m_value(std::vector<BYTE>(data.begin(), data.end())) {}
 
 ComPrivateDataEntry::ComPrivateDataEntry(REFGUID guid, const IUnknown *iface)
     : m_guid(guid), m_value(Com<IUnknown>(const_cast<IUnknown *>(iface))) {}
@@ -58,7 +54,7 @@ HRESULT ComPrivateData::setData(REFGUID guid, UINT size, const void *data) {
   if (!data)
     return std::erase_if(m_entries, [&](const auto &e) { return e.hasGuid(guid); }) ? S_OK : S_FALSE;
   try {
-    this->insertEntry(ComPrivateDataEntry(guid, size, data));
+    this->insertEntry(ComPrivateDataEntry(guid, std::span<const BYTE>(static_cast<const BYTE *>(data), size)));
     return S_OK;
   } catch (const std::bad_alloc &) {
     return E_OUTOFMEMORY;

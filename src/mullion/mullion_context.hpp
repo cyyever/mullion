@@ -1145,8 +1145,8 @@ private:
   std::array<WMT::Reference<WMT::Fence>, kParityLane> fence_pool_;
   FenceLocalityCheck fence_locality_;
 
-  uint64_t seq_id_;
-  uint64_t frame_id_;
+  uint64_t seq_id_ = 0;
+  uint64_t frame_id_ = 0;
 
   struct chunk {
     void *ptr;
@@ -1154,6 +1154,8 @@ private:
 
     chunk() {
       ptr = malloc(kEncodingContextCPUHeapSize);
+      if (!ptr)
+        abort();
       underused_times = 0;
     }
     chunk(const chunk &copy) = delete;
@@ -1169,8 +1171,8 @@ private:
   };
   std::vector<chunk> cpu_buffer_chunks_;
   uint32_t current_buffer_chunk_ = 0;
-  void *cpu_buffer_;
-  uint64_t cpu_buffer_offset_;
+  void *cpu_buffer_ = nullptr;
+  uint64_t cpu_buffer_offset_ = 0;
 
   VisibilityResultOffsetBumpState vro_state_;
   std::vector<Rc<VisibilityResultQuery>> pending_queries_;
@@ -1179,7 +1181,7 @@ private:
   Rc<Buffer> statistics_page_;
   uint32_t statistics_offset_ = 0;
   WMT::Reference<WMT::ComputePipelineState> dispatch_statistics_pso_;
-  uint64_t visibility_result_size_;
+  uint64_t visibility_result_size_ = 0;
   std::vector<uint64_t> visibility_result_offsets_;
   TimestampQueryState timestamp_state_;
   std::vector<Rc<VisibilityResultQuery> *> deferred_visibility_query_stack_;

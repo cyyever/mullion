@@ -306,16 +306,18 @@ struct Tiling {
   UINT total = 0, mips = 1, standard = 0, standard_per_slice = 0, packed_per_slice = 0;
   bool texture, volume;
 
-  Tiling(ID3D12Resource *pResource) {
+  Tiling(MTLD3D12Resource &resource) {
     D3D12_RESOURCE_DESC desc;
-    pResource->GetDesc(&desc);
+    resource.GetDesc(&desc);
     texture = desc.Dimension != D3D12_RESOURCE_DIMENSION_BUFFER;
     volume = desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D;
-    mips = texture ? desc.MipLevels : 1;
-    UINT slices = texture && desc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE3D ? desc.DepthOrArraySize : 1;
+    mips = texture ? std::max<UINT>(1, desc.MipLevels) : 1;
+    UINT slices = texture && desc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE3D
+                      ? std::max<UINT>(1, desc.DepthOrArraySize)
+                      : 1;
     UINT count = mips * slices;
     subresources.resize(count);
-    static_cast<MTLD3D12Resource *>(pResource)->GetResourceTiling(
+    resource.GetResourceTiling(
         &total, &packed, &shape, &count, 0, subresources.data()
     );
     // standard mips of every slice come first, then each slice's packed tail
