@@ -254,7 +254,7 @@ Record(MTLD3D12Device *device, const PipelineStateStream &stream, ID3D12RootSign
 
 void
 Prebuild(MTLD3D12Device *device) {
-  auto &cache = ShaderCache::getInstance(WMTMetalVersion(device->GetMetalVersion()));
+  auto &cache = device->GetShaderCache();
   auto reader = cache.getReader();
   if (!reader)
     return;

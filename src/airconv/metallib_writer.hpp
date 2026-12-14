@@ -117,5 +117,6 @@ struct __attribute__((packed)) MTLB_VATY {
 static_assert(sizeof(MTLB_VATY) == 2, "");
 
 llvm::Error write(const llvm::Module &module, llvm::raw_ostream &OS);
+llvm::Error writeInPlace(llvm::Module &module, llvm::SmallVectorImpl<char> &output, bool verifyInput = false);
 
 } // namespace mullion::metallib

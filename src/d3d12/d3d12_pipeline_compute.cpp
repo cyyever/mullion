@@ -66,12 +66,12 @@ public:
     common.simd_width = device_->GetSIMDWidth();
     common.next = &rootsig;
 
-    Name({pDesc->CS});
     // as a graphics pipeline's stages (MTLD3D12GraphicsPipelineStateImpl::Initialize)
     if (ShaderProgramType(pDesc->CS.pShaderBytecode, pDesc->CS.BytecodeLength) != microsoft::D3D11_SB_COMPUTE_SHADER)
       return E_INVALIDARG;
     if (HRESULT hr = InitializeShader(device_, pDesc->CS, &shader_cs, &ref_cs); FAILED(hr))
       return hr;
+    Name({pDesc->CS});
 
     threadgroup_size = {.width=ref_cs.ThreadgroupSize[0], .height=ref_cs.ThreadgroupSize[1], .depth=ref_cs.ThreadgroupSize[2]};
     bool locks = ref_cs.DeviceAtomics64 &&
@@ -206,15 +206,19 @@ class MTLD3D12PipelineLibrary : public MTLD3D12DeviceChild<ID3D12PipelineLibrary
     Com<MTLD3D12PipelineState, false> pipeline;
     std::vector<Sha1Digest> shaders;
   };
+  struct CachedShader {
+    WMT::Reference<WMT::DispatchData> data;
+    uint64_t size = 0;
+  };
   mullion::mutex mutex_;
   std::map<std::wstring, Entry, std::less<>> entries_;
-  PipelineShaderCache shaders_;
+  std::unordered_map<Sha1Digest, CachedShader> shaders_;
 
   SIZE_T
   SerializedSize() const {
     SIZE_T size = kHeaderSize + sizeof(uint64_t);
-    for (auto &[key, data] : shaders_)
-      size += sizeof(key) + sizeof(uint64_t) + data.getBytes(nullptr, 0);
+    for (auto &[key, shader] : shaders_)
+      size += sizeof(key) + sizeof(uint64_t) + shader.size;
     for (auto &[name, entry] : entries_)
       size += 2 * sizeof(uint64_t) + sizeof(entry.key) + entry.shaders.size() * sizeof(Sha1Digest) +
               name.size() * sizeof(WCHAR);
@@ -237,7 +241,7 @@ class MTLD3D12PipelineLibrary : public MTLD3D12DeviceChild<ID3D12PipelineLibrary
     if (!found->second.pipeline) {
       PipelineShaderCache cached;
       for (auto shader : found->second.shaders)
-        cached.emplace(shader, shaders_.at(shader));
+        cached.emplace(shader, shaders_.at(shader).data);
       lock.unlock();
       Com<ID3D12PipelineState> made;
       if (HRESULT hr = desc.Create(device_, __uuidof(ID3D12PipelineState), (void **)&made, &cached); FAILED(hr))
@@ -289,7 +293,7 @@ public:
       return FAIL(E_INVALIDARG);
     if (version != AIRCONV_VERSION)
       return D3D12_ERROR_DRIVER_VERSION_MISMATCH;
-    if (adapter != device_->GetMTLDevice().registryID())
+    if (adapter != device_->GetRegistryID())
       return D3D12_ERROR_ADAPTER_NOT_FOUND;
     uint64_t shaders;
     if (!read(shaders) || shaders > (size - offset) / (sizeof(Sha1Digest) + sizeof(uint64_t)))
@@ -302,7 +306,7 @@ public:
       auto compiled = WMT::MakeDispatchData(uint64_t(data + offset), length);
       if (!compiled)
         return FAIL(E_OUTOFMEMORY);
-      shaders_.emplace(key, std::move(compiled));
+      shaders_.emplace(key, CachedShader{.data = std::move(compiled), .size = length});
       offset += length;
     }
     while (offset < size) {
@@ -354,7 +358,10 @@ public:
       Entry entry{.key=state->library_key, .pipeline=state, .shaders={}};
       std::scoped_lock shader_lock(state->shader_mutex);
       for (auto &[key, data] : state->cached_shaders) {
-        data = shaders_.try_emplace(key, data).first->second;
+        auto it = shaders_.find(key);
+        if (it == shaders_.end())
+          it = shaders_.emplace(key, CachedShader{.data = data, .size = data.getBytes(nullptr, 0)}).first;
+        data = it->second.data;
         entry.shaders.push_back(key);
       }
       entries_.emplace(name ? name : L"", std::move(entry));
@@ -416,15 +423,15 @@ public:
       offset += bytes;
     };
     uint32_t version = AIRCONV_VERSION;
-    uint64_t adapter = device_->GetMTLDevice().registryID();
+    uint64_t adapter = device_->GetRegistryID();
     write(kMagic, sizeof(kMagic)), write(&version, sizeof(version)), write(&adapter, sizeof(adapter));
     offset = kHeaderSize;
     uint64_t count = shaders_.size();
     write(&count, sizeof(count));
-    for (auto &[key, data] : shaders_) {
-      uint64_t length = data.getBytes(nullptr, 0);
+    for (auto &[key, shader] : shaders_) {
+      uint64_t length = shader.size;
       write(&key, sizeof(key)), write(&length, sizeof(length));
-      data.getBytes(data_ptr + offset, length);
+      shader.data.getBytes(data_ptr + offset, length);
       offset += length;
     }
     for (auto &[name, entry] : entries_) {

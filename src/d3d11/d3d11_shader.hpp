@@ -294,7 +294,110 @@ CreateVariantShader(MTLD3D11Device *, ManagedShader, Variant);
 namespace std {
 template <> struct hash<mullion::ShaderVariant> {
   size_t operator()(const mullion::ShaderVariant &v) const noexcept {
-    return v.index(); // FIXME:
-  };
+    size_t seed = v.index() + 0x9e3779b97f4a7c15ULL;
+    auto combine = [&](size_t h) noexcept {
+      seed ^= h + 0x9e3779b97f4a7c15ULL + (seed << 6) + (seed >> 2);
+    };
+    auto hashVal = [&](const auto &x) noexcept {
+      using T = std::decay_t<decltype(x)>;
+      if constexpr (std::is_enum_v<T>)
+        combine(static_cast<size_t>(x));
+      else if constexpr (std::is_pointer_v<T>)
+        combine(std::hash<const void *>{}(x));
+      else
+        combine(std::hash<T>{}(x));
+    };
+    auto hashSO = [&](const mullion::ShaderVariantStreamOutput &so) noexcept {
+      hashVal(so.layout);
+      hashVal(so.counting);
+      hashVal(so.input_primitive);
+      hashVal(so.pass_through);
+      hashVal(so.quad_lines);
+      hashVal(so.diamond_lines);
+      hashVal(so.depth_bias);
+    };
+    std::visit(
+        [&](const auto &x) noexcept {
+          using T = std::decay_t<decltype(x)>;
+          if constexpr (std::is_same_v<T, mullion::ShaderVariantDefault>) {
+          } else if constexpr (std::is_same_v<T, mullion::ShaderVariantVertex>) {
+            hashVal(x.input_layout_handle);
+            hashVal(x.gs_passthrough);
+            hashVal(x.rasterization_disabled);
+            hashVal(x.clip_distance_varyings);
+          } else if constexpr (std::is_same_v<T, mullion::ShaderVariantPixel>) {
+            hashVal(x.sample_mask);
+            hashVal(x.dual_source_blending);
+            hashVal(x.disable_depth_output);
+            hashVal(x.quantize_d24);
+            hashVal(x.unorm_output_reg_mask);
+            hashVal(x.pipeline_statistics);
+            hashVal(x.alpha_to_coverage);
+            hashVal(x.centered_samples);
+            hashVal(x.single_raster_sample);
+            hashVal(x.paired_samples);
+            hashVal(x.clip_distances);
+            hashVal(x.forced_samples);
+            hashVal(x.forced_hull);
+            hashVal(x.unorm24_depth);
+            hashVal(x.diamond_lines);
+            hashVal(x.depth_bias);
+            for (auto fmt : x.pixel_formats)
+              hashVal(fmt);
+            for (const auto &b : x.blend) {
+              hashVal(b.blend);
+              hashVal(b.logic);
+              hashVal(b.src);
+              hashVal(b.dst);
+              hashVal(b.op);
+              hashVal(b.src_alpha);
+              hashVal(b.dst_alpha);
+              hashVal(b.op_alpha);
+              hashVal(b.logic_op);
+              for (auto bit : b.bits)
+                hashVal(bit);
+            }
+            hashVal(x.no_minmax_filter);
+          } else if constexpr (std::is_same_v<T, mullion::ShaderVariantTessellationVertexHull>) {
+            hashVal(x.input_layout_handle);
+            hashVal(x.vertex_shader_handle);
+            hashVal(x.index_buffer_format);
+            hashVal(x.max_potential_tess_factor);
+            hashVal(x.mesh_vertex_size);
+            hashVal(x.geometry_shader_handle);
+            hashVal(x.max_mesh_threadgroups);
+            hashSO(x.stream_output);
+          } else if constexpr (std::is_same_v<T, mullion::ShaderVariantTessellationDomain>) {
+            hashVal(x.hull_shader_handle);
+            hashVal(x.max_potential_tess_factor);
+            hashVal(x.mesh_vertex_size);
+            hashVal(x.rasterization_disabled);
+            hashVal(x.geometry_shader_handle);
+            hashVal(x.max_mesh_threadgroups);
+            hashVal(x.clip_distance_varyings);
+            hashSO(x.stream_output);
+          } else if constexpr (std::is_same_v<T, mullion::ShaderVariantGeometryVertex>) {
+            hashVal(x.input_layout_handle);
+            hashVal(x.geometry_shader_handle);
+            hashVal(x.index_buffer_format);
+            hashVal(x.strip_topology);
+            hashSO(x.stream_output);
+          } else if constexpr (std::is_same_v<T, mullion::ShaderVariantGeometry>) {
+            hashVal(x.vertex_shader_handle);
+            hashVal(x.strip_topology);
+            hashSO(x.stream_output);
+            hashVal(x.pipeline_statistics);
+            hashVal(x.clip_distance_varyings);
+            hashVal(x.conservative.on);
+            hashVal(x.conservative.hull);
+            hashVal(x.conservative.barycentrics);
+            hashVal(x.conservative.flat_inputs);
+            hashVal(x.conservative.noperspective_inputs);
+          }
+        },
+        v
+    );
+    return seed;
+  }
 };
 } // namespace std

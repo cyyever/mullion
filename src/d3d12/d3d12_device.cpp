@@ -409,6 +409,9 @@ class MTLD3D12DeviceImpl : public MTLD3D12Object<ComObject<MTLD3D12Device, ID3DD
   // what pipelines are converted for and with, read once: every pipeline asks
   const SM50_SHADER_METAL_VERSION metal_version_;
   const SM50_SHADER_FLAG shader_flags_;
+  const uint64_t registry_id_;
+  const bool supports_mesh_icb_;
+  std::atomic<ShaderCache *> shader_cache_{nullptr};
   std::once_flag archive_opened_;
   // Metal's copy of a loaded archive grows with the square of its pipelines (macOS 27.3, render pipelines: 3.5 MB a
   // pipeline and 6 s to load in one archive of 4,000; 12 KB and 0.07 s for 4,096 in shards of 32, where a lookup that
@@ -442,7 +445,9 @@ public:
   MTLD3D12DeviceImpl(IMTLDXGIAdapter *adapter)
       : adapter_(adapter), command_library(adapter_->GetMTLDevice()),
         metal_version_(SM50_SHADER_METAL_VERSION(ShaderMetalVersion(adapter_->GetMTLDevice()))),
-        shader_flags_(GPUShaderFlags(adapter_->GetMTLDevice())) {
+        shader_flags_(GPUShaderFlags(adapter_->GetMTLDevice())),
+        registry_id_(adapter_->GetMTLDevice().registryID()),
+        supports_mesh_icb_(adapter_->GetMTLDevice().supportsFamily(WMTGPUFamilyApple9)) {
     DXGI_ADAPTER_DESC adapter_desc{};
     if (SUCCEEDED(adapter_->GetDesc(&adapter_desc)))
       nvidia_adapter = adapter_desc.VendorId == 0x10DE;
@@ -516,7 +521,7 @@ public:
     report_emulated_features = Config::getInstance().getOption<bool>("d3d12.reportEmulatedFeatures", false);
     if (ArchiveKept()) {
       archive_opener_ = std::make_shared<DeferredPipeline>([this] {
-        ShaderCache::getInstance(WMTMetalVersion(metal_version_));
+        (void)GetShaderCache();
         PipelineArchives();
       });
       DeferredPipeline::Queue(archive_opener_);
@@ -758,7 +763,7 @@ public:
 
   bool
   InArchive(const Sha1Digest &key, size_t shards) override {
-    return archive_opener_ && ShaderCache::getInstance(WMTMetalVersion(metal_version_)).isArchived(ArchiveKey(key), shards);
+    return archive_opener_ && GetShaderCache().isArchived(ArchiveKey(key), shards);
   }
 
   // adds the pipelines to the last shard, one at a time, and writes it once additions stop for as long as its last
@@ -837,7 +842,7 @@ public:
           }
         }
         if (ok && !error) {
-          auto &cache = ShaderCache::getInstance(WMTMetalVersion(metal_version_));
+          auto &cache = GetShaderCache();
           for (auto &key : keys)
             cache.setArchived(ArchiveKey(key), slot);
         }
@@ -852,7 +857,26 @@ public:
     }
   }
 
-  WMT::Reference<WMT::DepthStencilState>
+  ShaderCache &
+  GetShaderCache() override {
+    if (auto *cached = shader_cache_.load(std::memory_order_acquire))
+      return *cached;
+    auto &instance = ShaderCache::getInstance(WMTMetalVersion(metal_version_));
+    shader_cache_.store(&instance, std::memory_order_release);
+    return instance;
+  }
+
+  uint64_t
+  GetRegistryID() override {
+    return registry_id_;
+  }
+
+  bool
+  SupportsMeshICB() override {
+    return supports_mesh_icb_;
+  }
+
+  WMT::DepthStencilState
   DepthStencilState(const WMTDepthStencilInfo &info) override {
     // whole bindings make header additions visible. a face without the test is one state whatever its operations
     auto &[compare, write, front, back] = info;

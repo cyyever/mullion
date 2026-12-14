@@ -76,6 +76,8 @@ test('host_parse_shared',
 # Run manually with six distinct DXBC files. File I/O is outside the measured rounds.
 executable('bench_shader_init', 'bench_shader_init.cpp', include_directories : llvm_include_path_darwin,
            dependencies : airconv_dep_darwin, native : true, build_by_default : false)
+executable('bench_air_pipeline', 'bench_air_pipeline.cpp', dependencies : airconv_host_dep,
+           native : true, build_by_default : false)
 test('host_pixel_input_declarations',
      executable('host_pixel_input_declarations', 'pixel_input_declarations.cpp',
                 dependencies : airconv_host_llvm_dep,
@@ -175,6 +177,11 @@ test('air_bitcode', executable('air_bitcode', 'air_bitcode.cpp',
   native : true), suite : 'native-metal')
 
 test('air_attributes', executable('air_attributes', 'air_attributes.cpp',
+  include_directories : llvm_include_path_darwin,
+  dependencies : airconv_dep_darwin,
+  native : true), suite : 'host')
+
+test('host_air_pipeline', executable('host_air_pipeline', 'air_pipeline.cpp',
   include_directories : llvm_include_path_darwin,
   dependencies : airconv_dep_darwin,
   native : true), suite : 'host')

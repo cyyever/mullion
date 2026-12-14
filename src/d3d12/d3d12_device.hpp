@@ -110,6 +110,7 @@ __CRT_UUID_DECL(ID3D12GraphicsCommandList9, 0x34ed2808, 0xffe6, 0x4c2b, 0xb1, 0x
 
 namespace mullion {
 
+class ShaderCache;
 class SpatialScaler;
 
 bool ExperimentalShaderModelsEnabled();
@@ -1068,8 +1069,12 @@ public:
   virtual SM50_SHADER_METAL_VERSION GetMetalVersion() = 0;
   // the shader compiler's flags for what this GPU lacks (GPUShaderFlags)
   virtual SM50_SHADER_FLAG GetShaderFlags() = 0;
-  // the device's one depth stencil state of this description: pipelines share them
-  virtual WMT::Reference<WMT::DepthStencilState> DepthStencilState(const WMTDepthStencilInfo &info) = 0;
+  // cached per-device shader store, adapter registry ID, and Apple9 mesh ICB support
+  virtual ShaderCache &GetShaderCache() = 0;
+  virtual uint64_t GetRegistryID() = 0;
+  virtual bool SupportsMeshICB() = 0;
+  // the device's one depth stencil state of this description: pipelines share them (device-owned)
+  virtual WMT::DepthStencilState DepthStencilState(const WMTDepthStencilInfo &info) = 0;
 
   // the GPU address of the lock words of 64-bit atomics, which every root signature carries (AtomicLocksQword)
   virtual uint64_t GetAtomicLocks() = 0;
@@ -1245,6 +1250,8 @@ public:
   // bounds test, the sample mask): compiled once each (MTLD3D12GraphicsPipelineState's TestFragment)
   std::map<std::tuple<bool, bool, bool, uint32_t, uint32_t, bool, bool>, WMT::Reference<WMT::Function>> test_fragments;
   mullion::mutex test_fragments_mutex;
+  std::flat_map<uint32_t, WMT::Reference<WMT::Function>> conservative_objects;
+  mullion::shared_mutex conservative_objects_mutex;
 
   // whether acceleration structures keep what they were built from, which serializing and decoding them gives back
   // (d3d12.keepAccelerationStructureInputs)

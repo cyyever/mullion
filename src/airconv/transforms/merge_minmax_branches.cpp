@@ -135,6 +135,8 @@ MergeMinMaxBranchesPass::run(Function &F, FunctionAnalysisManager &AM) {
   for (auto &BB : F)
     if (auto Branch = dyn_cast_or_null<CondBrInst>(BB.getTerminator()); Branch && Branch->getMetadata(Kind))
       Heads.push_back(&BB);
+  if (Heads.empty())
+    return PreservedAnalyses::all();
   bool Changed = false;
   if (Merge) {
     SmallPtrSet<BasicBlock *, 16> Gone;

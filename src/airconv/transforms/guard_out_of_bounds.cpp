@@ -111,7 +111,7 @@ GuardOutOfBoundsPass::run(Function &F, FunctionAnalysisManager &AM) {
   for (auto Select : Selects)
     if (Select->use_empty())
       Select->eraseFromParent();
-  return Accesses.empty() && !GuardConstants ? PreservedAnalyses::all() : PreservedAnalyses::none();
+  return Accesses.empty() ? PreservedAnalyses::all() : PreservedAnalyses::none();
 }
 
 } // namespace llvm::air

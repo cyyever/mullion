@@ -117,17 +117,14 @@ template <typename T> llvm::Error prepareAIRAttributes(T &value) {
 }
 } // namespace
 llvm::Error
-writeTypedBitcode(const llvm::Module &module, llvm::SmallVectorImpl<char> &output) {
-  // LLVM optimizes opaque pointers. AIR requires typed pointers and casts at
-  // each differently typed use; keep those serialization-only casts off the
-  // module used by the optimizer and the caller.
+writeTypedBitcodeInPlace(llvm::Module &module, llvm::SmallVectorImpl<char> &output, bool verifyInput) {
   std::string verification;
   llvm::raw_string_ostream diagnostics(verification);
-  if (llvm::verifyModule(module, &diagnostics))
+  if (verifyInput && llvm::verifyModule(module, &diagnostics))
     return llvm::createStringError(llvm::inconvertibleErrorCode(), "Invalid input AIR IR: " + verification);
   if (auto error = verifyMeshOutputs(module))
     return error;
-  auto m = llvm::CloneModule(module);
+  auto *m = &module;
   // Opaque-pointer constant GEPs can use a different element type than their
   // global. Materialize them so the typed AIR casts below also reach their bases.
   std::vector<llvm::Constant *> expressions;
@@ -140,22 +137,22 @@ writeTypedBitcode(const llvm::Module &module, llvm::SmallVectorImpl<char> &outpu
   // A dead user of one expression may itself occur later in this list. LLVM's
   // cleanup would delete it before visiting that entry. Leave constant lifetime
   // to the LLVM context; only materialize the instruction operands here.
-  llvm::convertUsersOfConstantsToInstructions(expressions, nullptr, false, true);
+  bool modifiedIR = !expressions.empty();
+  if (modifiedIR)
+    llvm::convertUsersOfConstantsToInstructions(expressions, nullptr, false, true);
 
   // Metal's object and mesh shader lowering fails on byte-array pointer
   // arithmetic combined with payload accesses. Preserve the stride using an
   // integer element on device and payload address spaces.
-  llvm::SmallPtrSet<const llvm::Function *, 4> payloadFunctions;
+  llvm::SmallPtrSet<llvm::Function *, 4> payloadFunctions;
   for (const auto *kind : {"air.object", "air.mesh"})
     if (auto *entries = m->getNamedMetadata(kind))
       for (auto *entry : entries->operands())
         payloadFunctions.insert(llvm::cast<llvm::Function>(
             llvm::cast<llvm::ConstantAsMetadata>(entry->getOperand(0))->getValue()));
-  for (auto &f : *m)
-    for (auto &b : f)
+  for (auto *f : payloadFunctions)
+    for (auto &b : *f)
       for (auto &i : b) {
-        if (!payloadFunctions.contains(&f))
-          continue;
         auto *gep = llvm::dyn_cast<llvm::GetElementPtrInst>(&i);
         if (!gep || gep->getNumIndices() != 1 ||
             (gep->getPointerAddressSpace() != 1 && gep->getPointerAddressSpace() != 6))
@@ -170,6 +167,7 @@ writeTypedBitcode(const llvm::Module &module, llvm::SmallVectorImpl<char> &outpu
             gep->setOperand(1, builder.CreateAShr(offset, shift, "air.element.offset", true));
             gep->setSourceElementType(element);
             gep->setResultElementType(element);
+            modifiedIR = true;
           }
           continue;
         }
@@ -181,6 +179,7 @@ writeTypedBitcode(const llvm::Module &module, llvm::SmallVectorImpl<char> &outpu
           auto *element = llvm::IntegerType::get(m->getContext(), bytes * 8);
           gep->setSourceElementType(element);
           gep->setResultElementType(element);
+          modifiedIR = true;
           continue;
         }
         if (bytes > 0 && (bytes % 4 == 0 || bytes % 2 == 0)) {
@@ -191,25 +190,38 @@ writeTypedBitcode(const llvm::Module &module, llvm::SmallVectorImpl<char> &outpu
           gep->setOperand(1, builder.CreateMul(gep->getOperand(1), scale, "air.element.offset"));
           gep->setSourceElementType(element);
           gep->setResultElementType(element);
+          modifiedIR = true;
           continue;
         }
       }
 
-  verification.clear();
-  if (llvm::verifyModule(*m, &diagnostics))
-    return llvm::createStringError(llvm::inconvertibleErrorCode(), "Invalid prepared AIR IR: " + verification);
+  if (modifiedIR) {
+    verification.clear();
+    if (llvm::verifyModule(*m, &diagnostics))
+      return llvm::createStringError(llvm::inconvertibleErrorCode(), "Invalid prepared AIR IR: " + verification);
+  }
 
   // LLVM 23 dropped the size operand from lifetime markers. AIR still reads
   // the typed-pointer signature (i64 size, i8* address); emitting the new form
   // makes Apple's intrinsic upgrade construct a mismatched call.
-  llvm::SmallVector<llvm::CallInst *> lifetimes;
-  for (auto &f : *m)
-    for (auto &b : f)
-      for (auto &i : b)
-        if (auto *call = llvm::dyn_cast<llvm::CallInst>(&i);
-            call && (call->getIntrinsicID() == llvm::Intrinsic::lifetime_start ||
-                     call->getIntrinsicID() == llvm::Intrinsic::lifetime_end))
+  // Also drop unused intrinsic declarations (e.g. dead 1-arg llvm.lifetime.{start,end}.p0
+  // left after optimization) whose LLVM 23 signatures crash Apple's AIR bitcode reader.
+  llvm::SmallVector<llvm::CallInst *, 16> lifetimes;
+  llvm::SmallVector<llvm::Function *, 8> deadIntrinsics;
+  for (auto &f : *m) {
+    if (!f.isDeclaration())
+      continue;
+    auto id = f.getIntrinsicID();
+    if (id == llvm::Intrinsic::lifetime_start || id == llvm::Intrinsic::lifetime_end) {
+      for (auto *user : f.users())
+        if (auto *call = llvm::dyn_cast<llvm::CallInst>(user))
           lifetimes.push_back(call);
+      if (f.use_empty())
+        deadIntrinsics.push_back(&f);
+    } else if (f.isIntrinsic() && f.use_empty()) {
+      deadIntrinsics.push_back(&f);
+    }
+  }
   for (auto *call : lifetimes) {
     auto *original = call->getCalledFunction();
     auto *pointer = call->getArgOperand(0);
@@ -224,16 +236,10 @@ writeTypedBitcode(const llvm::Module &module, llvm::SmallVectorImpl<char> &outpu
     call->eraseFromParent();
     if (original->use_empty()) original->eraseFromParent();
   }
-  // Drop unused intrinsic declarations (e.g. dead 1-arg llvm.lifetime.{start,end}.p0 left after
-  // optimization) whose LLVM 23 signatures crash Apple's AIR bitcode reader during intrinsic upgrade.
-  llvm::SmallVector<llvm::Function *> deadIntrinsics;
-  for (auto &f : *m)
-    if (f.isDeclaration() && f.use_empty() && f.isIntrinsic())
-      deadIntrinsics.push_back(&f);
   for (auto *f : deadIntrinsics)
     f->eraseFromParent();
 
-  llvm::SmallVector<llvm::Instruction *> insts;
+  llvm::SmallVector<llvm::Instruction *, 128> insts;
   // Remove unsupported optimization promises before enumerating attribute groups,
   // so a lone promise does not leave an empty group for the AIR reader.
   for (auto &f : *m) {
@@ -265,6 +271,8 @@ writeTypedBitcode(const llvm::Module &module, llvm::SmallVectorImpl<char> &outpu
     }
   }
 
+  // BitstreamWriter backpatches block lengths at 0-based offsets, so it must
+  // write into an empty buffer before we append the Darwin wrapper + payload.
   llvm::SmallVector<char, 0> bitcode;
   {
     llvm::airbitcode::BitcodeWriter writer(bitcode);
@@ -276,11 +284,26 @@ writeTypedBitcode(const llvm::Module &module, llvm::SmallVectorImpl<char> &outpu
   llvm::support::endian::write32le(output.data() + start, 0x0b17c0de);
   llvm::support::endian::write32le(output.data() + start + 4, 0);
   llvm::support::endian::write32le(output.data() + start + 8, 20);
-  llvm::support::endian::write32le(output.data() + start + 12, bitcode.size());
+  llvm::support::endian::write32le(output.data() + start + 12, static_cast<uint32_t>(bitcode.size()));
   llvm::support::endian::write32le(output.data() + start + 16, 0xffffffff);
   output.append(bitcode);
   while ((output.size() - start) % 16)
     output.push_back(0);
   return llvm::Error::success();
+}
+
+llvm::Error
+writeTypedBitcode(const llvm::Module &module, llvm::SmallVectorImpl<char> &output) {
+  // LLVM optimizes opaque pointers. AIR requires typed pointers and casts at
+  // each differently typed use; keep those serialization-only casts off the
+  // module used by the optimizer and the caller.
+  std::string verification;
+  llvm::raw_string_ostream diagnostics(verification);
+  if (llvm::verifyModule(module, &diagnostics))
+    return llvm::createStringError(llvm::inconvertibleErrorCode(), "Invalid input AIR IR: " + verification);
+  if (auto error = verifyMeshOutputs(module))
+    return error;
+  auto m = llvm::CloneModule(module);
+  return writeTypedBitcodeInPlace(*m, output, /*verifyInput=*/false);
 }
 } // namespace mullion::air

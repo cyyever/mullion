@@ -2425,8 +2425,8 @@ struct Compilation {
   int
   Write(sm50_bitcode_t *ppBitcode) {
     auto compiled = std::make_unique<SM50CompiledBitcodeInternal>();
-    llvm::raw_svector_ostream OS(compiled->vec);
-    if (auto err = mullion::metallib::write(*module, OS))
+    // Callers (Optimize / SM50CompileRayDispatcher) just verified *module and discard it immediately after writing.
+    if (auto err = mullion::metallib::writeInPlace(*module, compiled->vec, /*verifyInput=*/false))
       return Fail(std::move(err));
     module.reset();
     *ppBitcode = (sm50_bitcode_t)compiled.release();

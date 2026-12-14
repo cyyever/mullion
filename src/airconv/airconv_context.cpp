@@ -461,6 +461,21 @@ runOptimizationPasses(llvm::Module &M, llvm::raw_ostream &Error) {
     MPM.addPass(Annotation2MetadataPass());
   MPM.addPass(InferFunctionAttrsPass());
 
+  // avoid building MemorySSA in EarlyCSE on single-block write-free functions
+  struct AdaptiveEarlyCSEPass : PassInfoMixin<AdaptiveEarlyCSEPass> {
+    PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM) {
+      bool use_mssa = F.size() > 1;
+      if (!use_mssa) {
+        for (auto &I : instructions(F))
+          if (I.mayWriteToMemory()) {
+            use_mssa = true;
+            break;
+          }
+      }
+      return EarlyCSEPass(/*UseMemorySSA=*/use_mssa).run(F, AM);
+    }
+  };
+
   {
     // Create an early function pass manager to cleanup the output of the
     // frontend.
@@ -469,7 +484,7 @@ runOptimizationPasses(llvm::Module &M, llvm::raw_ostream &Error) {
       EarlyFPM.addPass(LowerExpectIntrinsicPass());
     EarlyFPM.addPass(SimplifyCFGPass());
     EarlyFPM.addPass(SROAPass(SROAOptions()));
-    EarlyFPM.addPass(EarlyCSEPass(true /* UseMemorySSA */));
+    EarlyFPM.addPass(AdaptiveEarlyCSEPass());
     MPM.addPass(createModuleToFunctionPassAdaptor(std::move(EarlyFPM), true /* ? */));
   }
 
@@ -489,23 +504,25 @@ runOptimizationPasses(llvm::Module &M, llvm::raw_ostream &Error) {
   MPM.addPass(IPSCCPPass());
   MPM.addPass(GlobalOptPass());
 
-  struct ConditionalPromotePass : PassInfoMixin<ConditionalPromotePass> {
-    PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM) {
-      if (F.empty())
+  if (has_always_inline) {
+    struct ConditionalPromotePass : PassInfoMixin<ConditionalPromotePass> {
+      PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM) {
+        if (F.empty())
+          return PreservedAnalyses::all();
+        for (auto &I : F.getEntryBlock())
+          if (isa<AllocaInst>(I))
+            return PromotePass().run(F, AM);
         return PreservedAnalyses::all();
-      for (auto &I : F.getEntryBlock())
-        if (isa<AllocaInst>(I))
-          return PromotePass().run(F, AM);
-      return PreservedAnalyses::all();
-    }
-  };
-  MPM.addPass(createModuleToFunctionPassAdaptor(ConditionalPromotePass()));
+      }
+    };
+    MPM.addPass(createModuleToFunctionPassAdaptor(ConditionalPromotePass()));
+  }
   if (has_internal_def)
     MPM.addPass(DeadArgumentEliminationPass());
 
   {
-    // Create a small function pass pipeline to cleanup after all the global
-    // optimizations.
+    // Run AIR-specific transforms followed directly by O2 function simplification
+    // in a single FunctionPassManager so computed analyses survive into O2.
     FunctionPassManager GlobalCleanupPM;
     // MULLION_AIRCONV_SKIP=sample-branch-merge leaves a branch per sample (SampleImplicit)
     GlobalCleanupPM.addPass(air::MergeSampleBranchesPass(!AirconvSkipped("sample-branch-merge")));
@@ -521,40 +538,13 @@ runOptimizationPasses(llvm::Module &M, llvm::raw_ostream &Error) {
       GlobalCleanupPM.addPass(air::SimdgroupImplicitMemBarrierPass());
     GlobalCleanupPM.addPass(air::GuardOutOfBoundsPass());
 
-    // avoid building LoopSimplify, LCSSA, ScalarEvolution and MemorySSA on loop-free functions
-    struct ConditionalLICMPass : PassInfoMixin<ConditionalLICMPass> {
-      PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM) {
-        if (F.size() <= 1 || AM.getResult<LoopAnalysis>(F).empty())
-          return PreservedAnalyses::all();
-        return createFunctionToLoopPassAdaptor(LICMPass(LICMOptions()), /*UseMemorySSA=*/true).run(F, AM);
-      }
-    };
-    GlobalCleanupPM.addPass(ConditionalLICMPass());
-
-    // avoid building MemorySSA in EarlyCSE on single-block write-free functions
-    struct AdaptiveEarlyCSEPass : PassInfoMixin<AdaptiveEarlyCSEPass> {
-      PreservedAnalyses run(Function &F, FunctionAnalysisManager &AM) {
-        bool use_mssa = F.size() > 1;
-        if (!use_mssa) {
-          for (auto &I : instructions(F))
-            if (I.mayWriteToMemory()) {
-              use_mssa = true;
-              break;
-            }
-        }
-        return EarlyCSEPass(/*UseMemorySSA=*/use_mssa).run(F, AM);
-      }
-    };
-    GlobalCleanupPM.addPass(AdaptiveEarlyCSEPass());
-    GlobalCleanupPM.addPass(ADCEPass());
-    MPM.addPass(createModuleToFunctionPassAdaptor(std::move(GlobalCleanupPM), true /* ? */));
+    // Run full O2 function simplification before HoistLoadsPass so dead loads and
+    // redundant expressions are eliminated first without undoing load hoisting.
+    GlobalCleanupPM.addPass(
+        PB.buildFunctionSimplificationPipeline(OptimizationLevel::O2, ThinOrFullLTOPhase::None)
+    );
+    MPM.addPass(createModuleToFunctionPassAdaptor(std::move(GlobalCleanupPM)));
   }
-
-  // Run full O2 function simplification before HoistLoadsPass so dead loads and
-  // redundant expressions are eliminated first without undoing load hoisting.
-  MPM.addPass(createModuleToFunctionPassAdaptor(
-      PB.buildFunctionSimplificationPipeline(OptimizationLevel::O2, ThinOrFullLTOPhase::None)
-  ));
 
   // Optimize the IR!
   MPM.run(M, MAM);
@@ -586,12 +576,10 @@ runOptimizationPasses(llvm::Module &M, llvm::raw_ostream &Error) {
 
   // loads move ahead of what uses them, at most 32 registers of values ahead
   if (!AirconvSkipped("hoist-loads")) {
-    MAM.invalidate(M, PreservedAnalyses::none());
-    ModulePassManager HoistMPM;
-    FunctionPassManager HoistPM;
-    HoistPM.addPass(air::HoistLoadsPass(32));
-    HoistMPM.addPass(createModuleToFunctionPassAdaptor(std::move(HoistPM), true));
-    HoistMPM.run(M, MAM);
+    air::HoistLoadsPass Hoist(32);
+    for (auto &F : M)
+      if (!F.isDeclaration())
+        Hoist.run(F, FAM);
   }
   ContractOutsidePosition(M);
   AvoidNarrowedSignBitCounts(M);
@@ -609,39 +597,35 @@ removeNamedMetadata(llvm::Module &M, std::string_view Name) {
 
 // whether the shader declares a function the library defines: the names each library defines are read once, as a
 // shader that calls none of them has nothing to link and reading the library is most of what linking it costs
-static bool
-calls(const llvm::Module &M, const unsigned char *bitcode, size_t size) {
-  static std::mutex lock;
-  static std::map<const unsigned char *, std::vector<std::string>> defined;
-  const std::vector<std::string> *names;
-  {
-    std::scoped_lock guard(lock);
-    auto [entry, fresh] = defined.try_emplace(bitcode);
-    if (fresh) {
-      LLVMContext context;
-      if (auto module = getLazyBitcodeModule(MemoryBufferRef(StringRef((const char *)bitcode, size), "air"), context)) {
-        for (auto &F : **module)
-          if (!F.isDeclaration() || F.isMaterializable())
-            entry->second.push_back(F.getName().str());
-      } else {
-        consumeError(module.takeError());
-      }
-    }
-    names = &entry->second;
+static std::vector<std::string>
+readDefinedFunctions(const unsigned char *bitcode, size_t size) {
+  std::vector<std::string> names;
+  LLVMContext context;
+  if (auto module = getLazyBitcodeModule(MemoryBufferRef(StringRef((const char *)bitcode, size), "air"), context)) {
+    for (auto &F : **module)
+      if (!F.isDeclaration() || F.isMaterializable())
+        names.push_back(F.getName().str());
+  } else {
+    consumeError(module.takeError());
   }
-  for (auto &name : *names)
-    if (auto F = M.getFunction(name); F && F->isDeclaration())
-      return true;
-  return false;
+  return names;
 }
 
-template<size_t N>
-void linkShader(llvm::Module &M, const unsigned char (&bitcode)[N], bool inline_all = false) {
-  if (!calls(M, bitcode, N))
+template <const auto &Bitcode>
+void linkShader(llvm::Module &M, bool inline_all = false) {
+  static const std::vector<std::string> names = readDefinedFunctions(Bitcode, sizeof(Bitcode));
+  bool needed = false;
+  for (const auto &name : names) {
+    if (auto *F = M.getFunction(name); F && F->isDeclaration()) {
+      needed = true;
+      break;
+    }
+  }
+  if (!needed)
     return;
   // read in place, and lazily: the linker materializes only the functions the shader calls, and what they need
   Expected<std::unique_ptr<Module>> modOrErr =
-      getLazyBitcodeModule(MemoryBufferRef(StringRef((const char *)bitcode, N), "air"), M.getContext());
+      getLazyBitcodeModule(MemoryBufferRef(StringRef((const char *)Bitcode, sizeof(Bitcode)), "air"), M.getContext());
 
   if (!modOrErr) {
     // not expected to see this unless something really bad happened in compile time
@@ -658,41 +642,37 @@ void linkShader(llvm::Module &M, const unsigned char (&bitcode)[N], bool inline_
   removeNamedMetadata(*module, "llvm.ident");
   removeNamedMetadata(*module, "llvm.module.flags");
 
-  std::vector<std::string> defined;
-  if (inline_all)
-    for (auto &F : *module)
-      if (!F.isDeclaration() || F.isMaterializable())
-        defined.push_back(F.getName().str());
   llvm::Linker::linkModules(M, std::move(module), Linker::LinkOnlyNeeded);
   // the library's functions inline into the shader's, as the pipeline's optimization inlines only those that must be
   // (AlwaysInlinerPass): left as calls, Metal keeps what they are given by pointer on the stack
-  for (auto &name : defined)
-    if (auto F = M.getFunction(name); F && !F->isDeclaration()) {
-      F->removeFnAttr(Attribute::NoInline);
-      F->addFnAttr(Attribute::AlwaysInline);
-    }
-};
+  if (inline_all)
+    for (const auto &name : names)
+      if (auto *F = M.getFunction(name); F && !F->isDeclaration()) {
+        F->removeFnAttr(Attribute::NoInline);
+        F->addFnAttr(Attribute::AlwaysInline);
+      }
+}
 
 void
 linkMSAD(llvm::Module &M) {
-  linkShader(M, air_msad);
+  linkShader<air_msad>(M);
 }
 
 void
 linkDenorm(llvm::Module &M) {
-  linkShader(M, air_denorm);
+  linkShader<air_denorm>(M);
 }
 
 // for a module that calls air_samplepos.metal's functions, as the converter does itself (AIRBuilder::CreateSamplePos,
 // a target-independent rasterizer's coverage) where no instruction of the shader names them
 void
 linkSamplePos(llvm::Module &M) {
-  linkShader(M, air_samplepos);
+  linkShader<air_samplepos>(M);
 }
 
 void
 linkTessellation(llvm::Module &M) {
-  linkShader(M, air_tessellation, true);
+  linkShader<air_tessellation>(M, true);
   if (auto *F = M.getFunction("mullion.get_domain_primitive_location"); F && !F->isDeclaration()) {
     F->removeFnAttr(Attribute::AlwaysInline);
     F->removeFnAttr(Attribute::Convergent);

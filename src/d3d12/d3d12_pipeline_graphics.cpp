@@ -274,7 +274,7 @@ MTLD3D12PipelineState::InitializeShader(
     return FAIL(E_INVALIDARG);
 
   // the reflection of a shader seen before, in this process or an earlier one, leaves its bytecode unparsed
-  auto &cache = ShaderCache::getInstance(WMTMetalVersion(Device->GetMetalVersion()));
+  auto &cache = Device->GetShaderCache();
   auto digest = ShaderDigest(Bytecode.pShaderBytecode, Bytecode.BytecodeLength);
   if (ShaderReflection stored; cache.getReflection(digest, stored)) {
     *pRefl = stored.reflection;
@@ -405,7 +405,7 @@ CompileFunction(
       h.update(data, size);
   };
   bytes("d3d12", strlen("d3d12"));
-  hash(AIRCONV_VERSION, device->GetMTLDevice().registryID(), uint64_t(shaders.size()));
+  hash(AIRCONV_VERSION, device->GetRegistryID(), uint64_t(shaders.size()));
   bytes(name, strlen(name));
   for (auto shader : shaders) {
     h.update(uint64_t(shader.BytecodeLength));
@@ -491,7 +491,7 @@ CompileFunction(
     }
   }
   auto key = h.final();
-  auto &cache = ShaderCache::getInstance(WMTMetalVersion(device->GetMetalVersion()));
+  auto &cache = device->GetShaderCache();
   // MULLION_SHADER_CACHE=0 converts every request: nothing is reused, in the process either
   const bool enabled = bool(cache.getReader());
   auto &shared = device->functions;
@@ -676,12 +676,12 @@ protected:
     return pipeline;
   }
 
-  WMT::Reference<WMT::DepthStencilState> dsso;
-  WMT::Reference<WMT::DepthStencilState> dsso_depth_readonly;
-  WMT::Reference<WMT::DepthStencilState> dsso_stencil_readonly;
-  WMT::Reference<WMT::DepthStencilState> dsso_readonly;
-  WMT::Reference<WMT::DepthStencilState> dsso_no_stencil;
-  WMT::Reference<WMT::DepthStencilState> dsso_readonly_no_stencil;
+  WMT::DepthStencilState dsso;
+  WMT::DepthStencilState dsso_depth_readonly;
+  WMT::DepthStencilState dsso_stencil_readonly;
+  WMT::DepthStencilState dsso_readonly;
+  WMT::DepthStencilState dsso_no_stencil;
+  WMT::DepthStencilState dsso_readonly_no_stencil;
 
   // what a geometry pipeline's Metal pipelines are made of. a pipeline without a geometry shader keeps it, for the
   // topologies with adjacency a draw may bring: Metal has none, D3D12_PRIMITIVE_TOPOLOGY_TYPE does not tell them
@@ -890,6 +890,11 @@ protected:
   // the payload (SM50_SHADER_MESH_SHADER_DATA)
   WMT::Reference<WMT::Function>
   ConservativeObject(uint32_t slices) {
+    {
+      std::shared_lock lock(device_->conservative_objects_mutex);
+      if (auto it = device_->conservative_objects.find(slices); it != device_->conservative_objects.end())
+        return it->second;
+    }
     auto source = std::string(R"(#include <metal_stdlib>
 using namespace metal;
 struct Group {
@@ -907,7 +912,12 @@ struct Group {
       ERR("Failed to compile the conservative rasterizer's object function: ", err.description().getUTF8String());
       return {};
     }
-    return library.newFunction("conservative_object");
+    auto fn = library.newFunction("conservative_object");
+    if (!fn)
+      return {};
+    std::unique_lock lock(device_->conservative_objects_mutex);
+    auto [it, inserted] = device_->conservative_objects.try_emplace(slices, std::move(fn));
+    return it->second;
   }
 
   // a fragment function for a pipeline without a pixel shader that does what a pixel shader would: discards the pixels
@@ -1216,7 +1226,7 @@ public:
     // Metal refuses a mesh pipeline that asks for indirect command buffers on GPUs before Apple9, where mesh draws
     // never go in them (d3d12_command_allocator.cpp)
     info.support_indirect_command_buffers = std::is_same_v<RenderPipelineInfo, WMTRenderPipelineInfo> ||
-                                            device_->GetMTLDevice().supportsFamily(WMTGPUFamilyApple9);
+                                            device_->SupportsMeshICB();
 
     uint32_t static_samplers_bit =
         (pDesc->pRootSignature && static_cast<MTLD3D12RootSignature *>(pDesc->pRootSignature)->NumStaticSamplers)
@@ -1287,12 +1297,20 @@ public:
     }
 
     dsso = device_->DepthStencilState(info);
-    {
+    if (writes_depth) {
       auto info_depth_readonly = info;
       info_depth_readonly.depth_write_enabled = false;
       dsso_depth_readonly = device_->DepthStencilState(info_depth_readonly);
+    } else {
+      dsso_depth_readonly = dsso;
     }
-    {
+
+    if (!pDesc->DepthStencilState.StencilEnable) {
+      dsso_stencil_readonly = dsso;
+      dsso_no_stencil = dsso;
+      dsso_readonly = dsso_depth_readonly;
+      dsso_readonly_no_stencil = dsso_depth_readonly;
+    } else {
       auto info_stencil_readonly = info;
       info_stencil_readonly.back_stencil.stencil_fail_op = WMTStencilOperationKeep;
       info_stencil_readonly.back_stencil.depth_stencil_pass_op = WMTStencilOperationKeep;
@@ -1301,30 +1319,25 @@ public:
       info_stencil_readonly.front_stencil.depth_stencil_pass_op = WMTStencilOperationKeep;
       info_stencil_readonly.front_stencil.depth_fail_op = WMTStencilOperationKeep;
       dsso_stencil_readonly = device_->DepthStencilState(info_stencil_readonly);
-    }
-    {
-      auto info_readonly = info;
-      info_readonly.depth_write_enabled = false;
-      info_readonly.back_stencil.stencil_fail_op = WMTStencilOperationKeep;
-      info_readonly.back_stencil.depth_stencil_pass_op = WMTStencilOperationKeep;
-      info_readonly.back_stencil.depth_fail_op = WMTStencilOperationKeep;
-      info_readonly.front_stencil.stencil_fail_op = WMTStencilOperationKeep;
-      info_readonly.front_stencil.depth_stencil_pass_op = WMTStencilOperationKeep;
-      info_readonly.front_stencil.depth_fail_op = WMTStencilOperationKeep;
-      dsso_readonly = device_->DepthStencilState(info_readonly);
-    }
-    {
+
+      if (writes_depth) {
+        info_stencil_readonly.depth_write_enabled = false;
+        dsso_readonly = device_->DepthStencilState(info_stencil_readonly);
+      } else {
+        dsso_readonly = dsso_stencil_readonly;
+      }
+
       auto info_nostencil = info;
       info_nostencil.back_stencil.enabled = false;
       info_nostencil.front_stencil.enabled = false;
       dsso_no_stencil = device_->DepthStencilState(info_nostencil);
-    }
-    {
-      auto info_nostencil = info;
-      info_nostencil.depth_write_enabled = false;
-      info_nostencil.back_stencil.enabled = false;
-      info_nostencil.front_stencil.enabled = false;
-      dsso_readonly_no_stencil = device_->DepthStencilState(info_nostencil);
+
+      if (writes_depth) {
+        info_nostencil.depth_write_enabled = false;
+        dsso_readonly_no_stencil = device_->DepthStencilState(info_nostencil);
+      } else {
+        dsso_readonly_no_stencil = dsso_no_stencil;
+      }
     }
   }
 
@@ -1468,8 +1481,6 @@ public:
           }
       );
     };
-    Name({pDesc->VS, pDesc->HS, pDesc->DS, pDesc->GS, pDesc->PS, MS, AS});
-
     if (mesh_shader) {
       if (FAILED(hr = InitializeShader(device_, MS, &shader_ms, &ref_ms)) ||
           (AS.pShaderBytecode && FAILED(hr = InitializeShader(device_, AS, &shader_as, &ref_as))))
@@ -1533,6 +1544,7 @@ public:
     // the alpha-to-coverage state and the cull distances read the pixel shader's reflection
     if (pDesc->PS.pShaderBytecode && FAILED(hr = InitializeShader(device_, pDesc->PS, &shader_ps, &ref_ps)))
       return hr;
+    Name({pDesc->VS, pDesc->HS, pDesc->DS, pDesc->GS, pDesc->PS, MS, AS});
     // a vertex shader's cull distances discard whole primitives (D3D11.3 15.4.2), which Metal can only by primitive:
     // the mesh stage passes the vertex shader's primitives on, less those, unless the pixel shader discards their
     // pixels (`culls`, below). it also rasterizes what stream output without a geometry shader streams out of the
@@ -1923,11 +1935,31 @@ public:
       in->conservative_inner = ps_func && (forced || ref_ps.PixelShader.InnerCoverage);
       in->flat_inputs = ps_func ? ref_ps.PixelShader.FlatInputs : 0;
       in->noperspective_inputs = ps_func ? ref_ps.PixelShader.NoPerspectiveInputs : 0;
-      WMT::InitializeMeshRenderPipelineInfo(in->info);
-      bool dual_source = false;
-      SM50_SHADER_BLEND blend[8] = {};
-      if (FAILED(InitializePSO(pDesc, in->info, dual_source, blend)))
-        in.reset();
+      if (mesh) {
+        in->info = mesh_info;
+      } else {
+        WMT::InitializeMeshRenderPipelineInfo(in->info);
+        std::ranges::copy(info.colors, in->info.colors);
+        in->info.alpha_to_coverage_enabled = info.alpha_to_coverage_enabled;
+        in->info.logic_operation_enabled = info.logic_operation_enabled;
+        in->info.logic_operation = info.logic_operation;
+        in->info.rasterization_enabled = info.rasterization_enabled;
+        in->info.raster_sample_count = info.raster_sample_count;
+        in->info.depth_pixel_format = info.depth_pixel_format;
+        in->info.stencil_pixel_format = info.stencil_pixel_format;
+        in->info.support_indirect_command_buffers = device_->SupportsMeshICB();
+        in->info.immutable_fragment_buffers = info.immutable_fragment_buffers;
+        const uint32_t common_immutable =
+            info.immutable_fragment_buffers &
+            ~((1u << SM50_BINDING_INDEX_DEPTH_RANGES) | (1u << SM50_BINDING_INDEX_DEPTH_BOUNDS) |
+              (1u << SM50_BINDING_INDEX_SHADING_RATE));
+        in->info.immutable_object_buffers =
+            common_immutable | (1u << SM50_BINDING_INDEX_VERTEX_BUFFER) |
+            (1u << SM50_BINDING_INDEX_TESSELLATION_TEMPLATES);
+        in->info.immutable_mesh_buffers =
+            common_immutable | (1u << SM50_BINDING_INDEX_VERTEX_BUFFER) | (1u << SM50_BINDING_INDEX_VIEWPORTS) |
+            (1u << SM50_BINDING_INDEX_RASTER_SCALE) | (1u << SM50_BINDING_INDEX_TESSELLATION_TEMPLATES);
+      }
       return in;
     };
 

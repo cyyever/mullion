@@ -459,7 +459,7 @@ class MTLD3D12StateObjectImpl : public MTLD3D12DeviceChild<MTLD3D12StateObject, 
         std::span<const char>(static_cast<const char *>(desc.DXILLibrary.pShaderBytecode), desc.DXILLibrary.BytecodeLength)
     );
     // its shaders, which a library that was parsed before has stored: such a library was usable
-    auto &cache = ShaderCache::getInstance(WMTMetalVersion(device_->GetMetalVersion()));
+    auto &cache = device_->GetShaderCache();
     RayShaderList listed;
     if (!StoredRayShaders(cache, library->digest, listed)) {
       SM50Error error;
@@ -531,7 +531,7 @@ class MTLD3D12StateObjectImpl : public MTLD3D12DeviceChild<MTLD3D12StateObject, 
     // stored is the same whatever slot the shader has
     Sha1HashState h;
     auto hash = [&](const auto &...values) { (h.update(values), ...); };
-    hash("d3d12 ray", uint32_t(AIRCONV_VERSION), device_->GetMTLDevice().registryID(), shader.library->digest);
+    hash("d3d12 ray", uint32_t(AIRCONV_VERSION), device_->GetRegistryID(), shader.library->digest);
     hash(uint64_t(shader.function.size()));
     h.update(shader.function.data(), shader.function.size());
     hash(uint32_t(device_->GetMetalVersion()), uint32_t(device_->GetShaderFlags()), uint32_t(device_->GetSIMDWidth()));
@@ -565,7 +565,7 @@ class MTLD3D12StateObjectImpl : public MTLD3D12DeviceChild<MTLD3D12StateObject, 
       return library ? library.newFunction(name.c_str()) : WMT::Reference<WMT::Function>{};
     };
     // an address in the code is this process's, so such a shader is not stored
-    auto &cache = ShaderCache::getInstance(WMTMetalVersion(device_->GetMetalVersion()));
+    auto &cache = device_->GetShaderCache();
     auto reader = local_samplers ? WMT::CacheReader{} : cache.getReader();
     auto writer = local_samplers ? WMT::CacheWriter{} : cache.getWriter();
     WMT::Reference<WMT::Error> error;
