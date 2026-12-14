@@ -214,3 +214,8 @@ test('metal_render_pass_descriptor', executable('metal_render_pass_descriptor', 
   cpp_args : ['-x', 'objective-c++', '-fobjc-arc'],
   link_args : ['-framework', 'Foundation', '-framework', 'Metal'],
   native : true), suite : 'native-metal')
+
+test('metal_small_buffer_heap', executable('metal_small_buffer_heap', 'small_buffer_heap.cpp',
+  cpp_args : ['-x', 'objective-c++', '-fobjc-arc'],
+  link_args : ['-framework', 'Foundation', '-framework', 'Metal'],
+  native : true), suite : 'native-metal')
