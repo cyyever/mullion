@@ -488,11 +488,32 @@ static NTSTATUS
 renderCommandEncoder(void *obj, const struct WMTSampleBufferAttachmentInfo *sample) {
   struct unixcall_generic_obj_uint64_obj_ret *params = obj;
   struct WMTRenderPassInfo *info = (struct WMTRenderPassInfo *)params->arg;
-  MTLRenderPassDescriptor *descriptor = [[MTLRenderPassDescriptor alloc] init];
-  MTLRenderPassColorAttachmentDescriptorArray *colorAttachments = descriptor.colorAttachments;
+
+  const bool standard_pass =
+      !sample && info->programmed_samples <= 1 && !(info->tile_height && info->tile_width);
+  static _Thread_local MTLRenderPassDescriptor *tls_descriptor = nil;
+  static _Thread_local MTLRenderPassColorAttachmentDescriptorArray *tls_color_attachments = nil;
+
+  MTLRenderPassDescriptor *descriptor;
+  MTLRenderPassColorAttachmentDescriptorArray *colorAttachments;
+  if (standard_pass) {
+    if (!tls_descriptor) {
+      tls_descriptor = [[MTLRenderPassDescriptor alloc] init];
+      tls_color_attachments = tls_descriptor.colorAttachments;
+    }
+    descriptor = tls_descriptor;
+    colorAttachments = tls_color_attachments;
+  } else {
+    descriptor = [[MTLRenderPassDescriptor alloc] init];
+    colorAttachments = descriptor.colorAttachments;
+  }
+
+  uint8_t used_colors = 0;
+  uint8_t used_resolves = 0;
   for (unsigned i = 0; i < 8; i++) {
     if (!info->colors[i].texture)
       continue;
+    used_colors |= (uint8_t)(1u << i);
     MTLRenderPassColorAttachmentDescriptor *att = colorAttachments[i];
     att.texture = (id<MTLTexture>)info->colors[i].texture;
     att.level = info->colors[i].level;
@@ -507,6 +528,7 @@ renderCommandEncoder(void *obj, const struct WMTSampleBufferAttachmentInfo *samp
       );
     }
     if (info->colors[i].resolve_texture) {
+      used_resolves |= (uint8_t)(1u << i);
       att.resolveTexture = (id<MTLTexture>)info->colors[i].resolve_texture;
       att.resolveLevel = info->colors[i].resolve_level;
       att.resolveSlice = info->colors[i].resolve_slice;
@@ -515,23 +537,25 @@ renderCommandEncoder(void *obj, const struct WMTSampleBufferAttachmentInfo *samp
   }
 
   if (info->depth.texture) {
-    descriptor.depthAttachment.clearDepth = info->depth.clear_depth;
-    descriptor.depthAttachment.depthPlane = info->depth.depth_plane;
-    descriptor.depthAttachment.level = info->depth.level;
-    descriptor.depthAttachment.slice = info->depth.slice;
-    descriptor.depthAttachment.texture = (id<MTLTexture>)info->depth.texture;
-    descriptor.depthAttachment.loadAction = (MTLLoadAction)info->depth.load_action;
-    descriptor.depthAttachment.storeAction = (MTLStoreAction)info->depth.store_action;
+    MTLRenderPassDepthAttachmentDescriptor *depth = descriptor.depthAttachment;
+    depth.clearDepth = info->depth.clear_depth;
+    depth.depthPlane = info->depth.depth_plane;
+    depth.level = info->depth.level;
+    depth.slice = info->depth.slice;
+    depth.texture = (id<MTLTexture>)info->depth.texture;
+    depth.loadAction = (MTLLoadAction)info->depth.load_action;
+    depth.storeAction = (MTLStoreAction)info->depth.store_action;
   }
 
   if (info->stencil.texture) {
-    descriptor.stencilAttachment.clearStencil = info->stencil.clear_stencil;
-    descriptor.stencilAttachment.depthPlane = info->stencil.depth_plane;
-    descriptor.stencilAttachment.level = info->stencil.level;
-    descriptor.stencilAttachment.slice = info->stencil.slice;
-    descriptor.stencilAttachment.texture = (id<MTLTexture>)info->stencil.texture;
-    descriptor.stencilAttachment.loadAction = (MTLLoadAction)info->stencil.load_action;
-    descriptor.stencilAttachment.storeAction = (MTLStoreAction)info->stencil.store_action;
+    MTLRenderPassStencilAttachmentDescriptor *stencil = descriptor.stencilAttachment;
+    stencil.clearStencil = info->stencil.clear_stencil;
+    stencil.depthPlane = info->stencil.depth_plane;
+    stencil.level = info->stencil.level;
+    stencil.slice = info->stencil.slice;
+    stencil.texture = (id<MTLTexture>)info->stencil.texture;
+    stencil.loadAction = (MTLLoadAction)info->stencil.load_action;
+    stencil.storeAction = (MTLStoreAction)info->stencil.store_action;
   }
 
   descriptor.defaultRasterSampleCount = info->default_raster_sample_count;
@@ -539,29 +563,49 @@ renderCommandEncoder(void *obj, const struct WMTSampleBufferAttachmentInfo *samp
   descriptor.renderTargetHeight = info->render_target_height;
   descriptor.renderTargetWidth = info->render_target_width;
   descriptor.visibilityResultBuffer = (id<MTLBuffer>)info->visibility_buffer;
-  if (info->visibility_accumulate)
-    descriptor.visibilityResultType = MTLVisibilityResultTypeAccumulate;
+  descriptor.visibilityResultType =
+      info->visibility_accumulate ? MTLVisibilityResultTypeAccumulate : MTLVisibilityResultTypeReset;
 
-  sample_positions(descriptor, info);
+  if (!standard_pass) {
+    sample_positions(descriptor, info);
 
-  if (info->tile_height && info->tile_width) {
-    descriptor.tileWidth = info->tile_width;
-    descriptor.tileHeight = info->tile_height;
-  }
+    if (info->tile_height && info->tile_width) {
+      descriptor.tileWidth = info->tile_width;
+      descriptor.tileHeight = info->tile_height;
+    }
 
-  if (sample) {
-    MTLRenderPassSampleBufferAttachmentDescriptor *samples = descriptor.sampleBufferAttachments[0];
-    bool vertex = SamplesVertexStage(sample);
-    samples.sampleBuffer = (id<MTLCounterSampleBuffer>)sample->sample_buffer;
-    samples.startOfVertexSampleIndex = vertex ? sample->start_of_encoder_sample_index : MTLCounterDontSample;
-    samples.endOfVertexSampleIndex = vertex ? sample->start_of_encoder_sample_index + 1 : MTLCounterDontSample;
-    samples.startOfFragmentSampleIndex = vertex ? sample->start_of_encoder_sample_index + 2
-                                               : sample->start_of_encoder_sample_index;
-    samples.endOfFragmentSampleIndex = sample->end_of_encoder_sample_index;
+    if (sample) {
+      MTLRenderPassSampleBufferAttachmentDescriptor *samples = descriptor.sampleBufferAttachments[0];
+      bool vertex = SamplesVertexStage(sample);
+      samples.sampleBuffer = (id<MTLCounterSampleBuffer>)sample->sample_buffer;
+      samples.startOfVertexSampleIndex = vertex ? sample->start_of_encoder_sample_index : MTLCounterDontSample;
+      samples.endOfVertexSampleIndex = vertex ? sample->start_of_encoder_sample_index + 1 : MTLCounterDontSample;
+      samples.startOfFragmentSampleIndex = vertex ? sample->start_of_encoder_sample_index + 2
+                                                  : sample->start_of_encoder_sample_index;
+      samples.endOfFragmentSampleIndex = sample->end_of_encoder_sample_index;
+    }
   }
   params->ret = (obj_handle_t)[(id<MTLCommandBuffer>)params->handle renderCommandEncoderWithDescriptor:descriptor];
 
-  [descriptor release];
+  if (standard_pass) {
+    // Release texture/buffer references immediately so the reusable TLS descriptor
+    // never pins GPU resources across passes and leaves unused slots clean.
+    for (unsigned mask = used_colors; mask; mask &= mask - 1) {
+      unsigned i = (unsigned)__builtin_ctz(mask);
+      MTLRenderPassColorAttachmentDescriptor *att = colorAttachments[i];
+      att.texture = nil;
+      if (used_resolves & (1u << i))
+        att.resolveTexture = nil;
+    }
+    if (info->depth.texture)
+      descriptor.depthAttachment.texture = nil;
+    if (info->stencil.texture)
+      descriptor.stencilAttachment.texture = nil;
+    if (info->visibility_buffer)
+      descriptor.visibilityResultBuffer = nil;
+  } else {
+    [descriptor release];
+  }
   return STATUS_SUCCESS;
 }
 

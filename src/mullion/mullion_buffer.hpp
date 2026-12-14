@@ -158,7 +158,7 @@ public:
   MULLION_RESOURCE_RESIDENCY_STATE residencyState;
   uint64_t sparse_tile_bytes = 0;
   uint64_t sparse_tile_count = 0;
-  std::vector<GenericAccessTracker> fenceTrackers;
+  InlineFenceTrackers fenceTrackers;
 
 private:
   BufferAllocation(

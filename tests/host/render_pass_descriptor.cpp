@@ -149,9 +149,21 @@ main(int argc, char **argv) {
         }
       }
       auto t2 = std::chrono::steady_clock::now();
+      MTLRenderPassDescriptor *tls = [[MTLRenderPassDescriptor alloc] init];
+      MTLRenderPassColorAttachmentDescriptorArray *tlsColors = tls.colorAttachments;
+      for (int i = 0; i < N; i++) {
+        MTLRenderPassColorAttachmentDescriptor *att = tlsColors[0];
+        att.texture = rt0;
+        att.loadAction = MTLLoadActionLoad;
+        att.storeAction = MTLStoreActionStore;
+        att.texture = nil;
+      }
+      auto t3 = std::chrono::steady_clock::now();
       double legacy_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
       double fast_ms = std::chrono::duration<double, std::milli>(t2 - t1).count();
-      std::printf("legacy=%.2f ms  fast=%.2f ms  speedup=%.2fx\n", legacy_ms, fast_ms, legacy_ms / fast_ms);
+      double tls_ms = std::chrono::duration<double, std::milli>(t3 - t2).count();
+      std::printf("legacy=%.2f ms  fast=%.2f ms (%.2fx)  tls-reuse=%.2f ms (%.2fx vs legacy)\n",
+                  legacy_ms, fast_ms, legacy_ms / fast_ms, tls_ms, legacy_ms / tls_ms);
     }
 
     std::puts("PASS: render_pass_descriptor (sparse MRT, clear/load, MSAA resolve)");
