@@ -1016,297 +1016,270 @@ public:
     return allocator->CreateCommandList(NodeMask, Type, pInitialPipelineState, riid, ppCommandList);
   };
 
+  template <typename T, bool Zero = false, typename Fn>
+  static HRESULT
+  CheckFeature(void *data, UINT size, Fn &&fn) {
+    if (size != sizeof(T))
+      return FAIL(E_INVALIDARG);
+    auto &out = *reinterpret_cast<T *>(data);
+    if constexpr (Zero)
+      out = {};
+    if constexpr (std::is_void_v<std::invoke_result_t<Fn, T &>>) {
+      fn(out);
+      return S_OK;
+    } else {
+      return fn(out);
+    }
+  }
+
   HRESULT STDMETHODCALLTYPE
   CheckFeatureSupport(D3D12_FEATURE Feature, void *pFeatureData, UINT DataSize) override {
     auto metal = GetMTLDevice();
     switch (UINT(Feature)) {
-    case D3D12_FEATURE_ARCHITECTURE: {
-      if (DataSize != sizeof(D3D12_FEATURE_DATA_ARCHITECTURE))
-        return FAIL(E_INVALIDARG);
-      auto *out = reinterpret_cast<D3D12_FEATURE_DATA_ARCHITECTURE *>(pFeatureData);
-      if (out->NodeIndex > 0)
-        return FAIL(E_INVALIDARG);
-      out->CacheCoherentUMA = FALSE;
-      out->TileBasedRenderer = TRUE;
-      out->UMA = TRUE;
-      return S_OK;
-    }
-    case D3D12_FEATURE_ARCHITECTURE1: {
-      if (DataSize != sizeof(D3D12_FEATURE_DATA_ARCHITECTURE1))
-        return FAIL(E_INVALIDARG);
-      auto *out = reinterpret_cast<D3D12_FEATURE_DATA_ARCHITECTURE1 *>(pFeatureData);
-      if (out->NodeIndex > 0)
-        return FAIL(E_INVALIDARG);
-      out->CacheCoherentUMA = FALSE;
-      out->TileBasedRenderer = TRUE;
-      out->UMA = TRUE;
-      out->IsolatedMMU = FALSE;
-      return S_OK;
-    }
-    case D3D12_FEATURE_MULTISAMPLE_QUALITY_LEVELS: {
-      if (DataSize != sizeof(D3D12_FEATURE_DATA_MULTISAMPLE_QUALITY_LEVELS))
-        return FAIL(E_INVALIDARG);
-      auto *out = reinterpret_cast<D3D12_FEATURE_DATA_MULTISAMPLE_QUALITY_LEVELS *>(pFeatureData);
+    case D3D12_FEATURE_ARCHITECTURE:
+      return CheckFeature<D3D12_FEATURE_DATA_ARCHITECTURE>(pFeatureData, DataSize, [](auto &out) -> HRESULT {
+        if (out.NodeIndex > 0)
+          return FAIL(E_INVALIDARG);
+        out.CacheCoherentUMA = FALSE;
+        out.TileBasedRenderer = TRUE;
+        out.UMA = TRUE;
+        return S_OK;
+      });
+    case D3D12_FEATURE_ARCHITECTURE1:
+      return CheckFeature<D3D12_FEATURE_DATA_ARCHITECTURE1>(pFeatureData, DataSize, [](auto &out) -> HRESULT {
+        if (out.NodeIndex > 0)
+          return FAIL(E_INVALIDARG);
+        out.CacheCoherentUMA = FALSE;
+        out.TileBasedRenderer = TRUE;
+        out.UMA = TRUE;
+        out.IsolatedMMU = FALSE;
+        return S_OK;
+      });
+    case D3D12_FEATURE_MULTISAMPLE_QUALITY_LEVELS:
+      return CheckFeature<D3D12_FEATURE_DATA_MULTISAMPLE_QUALITY_LEVELS>(
+          pFeatureData, DataSize,
+          [&](auto &out) -> HRESULT {
+            out.NumQualityLevels = 0;
+            if (!out.SampleCount || out.SampleCount > D3D12_MAX_MULTISAMPLE_SAMPLE_COUNT)
+              return FAIL(E_FAIL);
 
-      out->NumQualityLevels = 0;
-      if (!out->SampleCount || out->SampleCount > D3D12_MAX_MULTISAMPLE_SAMPLE_COUNT)
-        return FAIL(E_FAIL);
-
-      MTL_DXGI_FORMAT_DESC format_desc;
-      MTLQueryDXGIFormat(metal, out->Format, format_desc);
-      if (!format_desc.PlanarCount && !IsSamplerFeedback(out->Format))
-        return FAIL(E_INVALIDARG);
-      // a multisampled texture is a multisampled target: what the format's support says
-      uint32_t support1 = 0, support2 = 0;
-      MTLQueryDXGIFormatSupport(
-          metal, out->Format, [this](WMTPixelFormat f) { return GetMTLPixelFormatCapability(f); }, support1, support2
+            MTL_DXGI_FORMAT_DESC format_desc;
+            MTLQueryDXGIFormat(metal, out.Format, format_desc);
+            if (!format_desc.PlanarCount && !IsSamplerFeedback(out.Format))
+              return FAIL(E_INVALIDARG);
+            // a multisampled texture is a multisampled target: what the format's support says
+            uint32_t support1 = 0, support2 = 0;
+            MTLQueryDXGIFormatSupport(
+                metal, out.Format, [this](WMTPixelFormat f) { return GetMTLPixelFormatCapability(f); }, support1,
+                support2
+            );
+            bool multisample = support1 & D3D12_FORMAT_SUPPORT1_MULTISAMPLE_RENDERTARGET;
+            if (out.SampleCount == 1 ||
+                (!out.Flags && multisample && HasSampleCount(metal, format_desc, out.SampleCount, true)))
+              out.NumQualityLevels = 1;
+            return S_OK;
+          }
       );
-      bool multisample = support1 & D3D12_FORMAT_SUPPORT1_MULTISAMPLE_RENDERTARGET;
-      if (out->SampleCount == 1 || (!out->Flags && multisample && HasSampleCount(metal, format_desc, out->SampleCount, true)))
-        out->NumQualityLevels = 1;
-      return S_OK;
-    }
-    case D3D12_FEATURE_ROOT_SIGNATURE: {
-      if (DataSize != sizeof(D3D12_FEATURE_DATA_ROOT_SIGNATURE))
-        return FAIL(E_INVALIDARG);
-      auto *out = reinterpret_cast<D3D12_FEATURE_DATA_ROOT_SIGNATURE *>(pFeatureData);
-      /* the highest version both know, up to 1.2: a device of ID3D12Device15 is one of an Agility SDK that has root
-         signature 1.2, whose static samplers' flags (UINT border colors, non-normalized coordinates) come down to
-         1.1's samplers (RootSignatureDeserializer), and applications that see ID3D12Device15 serialize 1.2 (NRI) */
-      if (out->HighestVersion < D3D_ROOT_SIGNATURE_VERSION_1 ||
-          out->HighestVersion > sdk::D3D_ROOT_SIGNATURE_VERSION_1_2)
-        return FAIL(E_INVALIDARG);
-      return S_OK;
-    }
-    case D3D12_FEATURE_FEATURE_LEVELS: {
-      if (DataSize != sizeof(D3D12_FEATURE_DATA_FEATURE_LEVELS))
-        return FAIL(E_INVALIDARG);
-      auto *out = reinterpret_cast<D3D12_FEATURE_DATA_FEATURE_LEVELS *>(pFeatureData);
-      if (!out->NumFeatureLevels)
-        return FAIL(E_INVALIDARG);
-      // the highest level the options make up, as D3D12 defines the levels: 11_1 with logic ops, 12_0 with tiled
-      // resources tier 2, binding tier 2 and typed UAV loads, 12_1 with ROVs and conservative rasterization tier 1,
-      // 12_2 (Direct3D feature level 12_2) with shader model 6.5, ray tracing tier 1.1, variable rate shading tier 2,
-      // mesh shaders, sampler feedback, binding, tiled resources and conservative rasterization tier 3, root
-      // signature 1.1 and the depth bounds test
-      D3D12_FEATURE_DATA_D3D12_OPTIONS o;
-      D3D12_FEATURE_DATA_D3D12_OPTIONS2 o2;
-      D3D12_FEATURE_DATA_D3D12_OPTIONS5 o5;
-      D3D12_FEATURE_DATA_D3D12_OPTIONS6 o6;
-      D3D12_FEATURE_DATA_D3D12_OPTIONS7 o7;
-      D3D12_FEATURE_DATA_SHADER_MODEL model{D3D_SHADER_MODEL_6_5};
-      D3D12_FEATURE_DATA_ROOT_SIGNATURE root{D3D_ROOT_SIGNATURE_VERSION_1_1};
-      CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &o, sizeof(o));
-      CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS2, &o2, sizeof(o2));
-      CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &o5, sizeof(o5));
-      CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS6, &o6, sizeof(o6));
-      CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS7, &o7, sizeof(o7));
-      CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &model, sizeof(model));
-      CheckFeatureSupport(D3D12_FEATURE_ROOT_SIGNATURE, &root, sizeof(root));
-      // the level is the implementation's: tiers d3d12.reportEmulatedFeatures leaves out are still there for an
-      // application that asks for the level and not for them
-      if (!report_emulated_features) {
-        o.ConservativeRasterizationTier = D3D12_CONSERVATIVE_RASTERIZATION_TIER_3;
-        o6.VariableShadingRateTier = D3D12_VARIABLE_SHADING_RATE_TIER_2;
-        o7.SamplerFeedbackTier = D3D12_SAMPLER_FEEDBACK_TIER_1_0;
-      }
-      bool level_12_2 =
-          model.HighestShaderModel >= D3D_SHADER_MODEL_6_5 && o5.RaytracingTier >= D3D12_RAYTRACING_TIER_1_1 &&
-          o6.VariableShadingRateTier >= D3D12_VARIABLE_SHADING_RATE_TIER_2 &&
-          o7.MeshShaderTier >= D3D12_MESH_SHADER_TIER_1 && o7.SamplerFeedbackTier >= D3D12_SAMPLER_FEEDBACK_TIER_0_9 &&
-          o.ResourceBindingTier >= D3D12_RESOURCE_BINDING_TIER_3 &&
-          o.TiledResourcesTier >= D3D12_TILED_RESOURCES_TIER_3 &&
-          o.ConservativeRasterizationTier >= D3D12_CONSERVATIVE_RASTERIZATION_TIER_3 &&
-          root.HighestVersion >= D3D_ROOT_SIGNATURE_VERSION_1_1 && o2.DepthBoundsTestSupported;
-      auto max_level = !o.OutputMergerLogicOp ? D3D_FEATURE_LEVEL_11_0
-                       : o.TiledResourcesTier < D3D12_TILED_RESOURCES_TIER_2 ||
-                               o.ResourceBindingTier < D3D12_RESOURCE_BINDING_TIER_2 || !o.TypedUAVLoadAdditionalFormats
-                           ? D3D_FEATURE_LEVEL_11_1
-                       : !o.ROVsSupported || !o.ConservativeRasterizationTier ? D3D_FEATURE_LEVEL_12_0
-                       : !level_12_2                                          ? D3D_FEATURE_LEVEL_12_1
-                                                                              : D3D_FEATURE_LEVEL_12_2;
-      out->MaxSupportedFeatureLevel = {};
-      for (unsigned i = 0; i < out->NumFeatureLevels; i++)
-        if (out->pFeatureLevelsRequested[i] <= max_level)
-          out->MaxSupportedFeatureLevel = std::max(out->MaxSupportedFeatureLevel, out->pFeatureLevelsRequested[i]);
-      return S_OK;
-    }
-    case D3D12_FEATURE_FORMAT_INFO:  {
-       if (DataSize != sizeof(D3D12_FEATURE_DATA_FORMAT_INFO))
-        return FAIL(E_INVALIDARG);
-      auto *out = reinterpret_cast<D3D12_FEATURE_DATA_FORMAT_INFO *>(pFeatureData);
-      MTL_DXGI_FORMAT_DESC format_desc;
-      MTLQueryDXGIFormat(metal, out->Format, format_desc);
-      auto planes = IsSamplerFeedback(out->Format) ? 1 : format_desc.PlanarCount;
-      if (!planes)
-        return FAIL(E_INVALIDARG);
-
-      out->PlaneCount = planes;
-      return S_OK;
-    }
-    case D3D12_FEATURE_GPU_VIRTUAL_ADDRESS_SUPPORT: {
-      if (DataSize != sizeof(D3D12_FEATURE_DATA_GPU_VIRTUAL_ADDRESS_SUPPORT))
-        return FAIL(E_INVALIDARG);
-      auto *out = reinterpret_cast<D3D12_FEATURE_DATA_GPU_VIRTUAL_ADDRESS_SUPPORT *>(pFeatureData);
-      out->MaxGPUVirtualAddressBitsPerProcess = 48;
-      out->MaxGPUVirtualAddressBitsPerResource = 48;
-      return S_OK;
-    }
-    case D3D12_FEATURE_SHADER_MODEL: {
-      if (DataSize != sizeof(D3D12_FEATURE_DATA_SHADER_MODEL))
-        return FAIL(E_INVALIDARG);
-      auto *out = reinterpret_cast<D3D12_FEATURE_DATA_SHADER_MODEL *>(pFeatureData);
-      // shader model 6.8: wave size ranges, SampleCmpBias and SampleCmpGrad, SV_StartVertexLocation and
-      // SV_StartInstanceLocation, and Barrier of separate memory and semantics (work graphs are optional and absent)
-      out->HighestShaderModel = std::min(out->HighestShaderModel, D3D_SHADER_MODEL(0x68));
-      return S_OK;
-    }
-    case D3D12_FEATURE_D3D12_OPTIONS: {
-      if (DataSize != sizeof(D3D12_FEATURE_DATA_D3D12_OPTIONS))
-        return FAIL(E_INVALIDARG);
-      auto *out = reinterpret_cast<D3D12_FEATURE_DATA_D3D12_OPTIONS *>(pFeatureData);
-      out->DoublePrecisionFloatShaderOps = FALSE;
+    case D3D12_FEATURE_ROOT_SIGNATURE:
+      return CheckFeature<D3D12_FEATURE_DATA_ROOT_SIGNATURE>(pFeatureData, DataSize, [](auto &out) -> HRESULT {
+        /* the highest version both know, up to 1.2: a device of ID3D12Device15 is one of an Agility SDK that has root
+           signature 1.2, whose static samplers' flags (UINT border colors, non-normalized coordinates) come down to
+           1.1's samplers (RootSignatureDeserializer), and applications that see ID3D12Device15 serialize 1.2 (NRI) */
+        if (out.HighestVersion < D3D_ROOT_SIGNATURE_VERSION_1 ||
+            out.HighestVersion > sdk::D3D_ROOT_SIGNATURE_VERSION_1_2)
+          return FAIL(E_INVALIDARG);
+        return S_OK;
+      });
+    case D3D12_FEATURE_FEATURE_LEVELS:
+      return CheckFeature<D3D12_FEATURE_DATA_FEATURE_LEVELS>(pFeatureData, DataSize, [&](auto &out) -> HRESULT {
+        if (!out.NumFeatureLevels)
+          return FAIL(E_INVALIDARG);
+        // the highest level the options make up, as D3D12 defines the levels: 11_1 with logic ops, 12_0 with tiled
+        // resources tier 2, binding tier 2 and typed UAV loads, 12_1 with ROVs and conservative rasterization tier 1,
+        // 12_2 (Direct3D feature level 12_2) with shader model 6.5, ray tracing tier 1.1, variable rate shading tier 2,
+        // mesh shaders, sampler feedback, binding, tiled resources and conservative rasterization tier 3, root
+        // signature 1.1 and the depth bounds test
+        D3D12_FEATURE_DATA_D3D12_OPTIONS o;
+        D3D12_FEATURE_DATA_D3D12_OPTIONS2 o2;
+        D3D12_FEATURE_DATA_D3D12_OPTIONS5 o5;
+        D3D12_FEATURE_DATA_D3D12_OPTIONS6 o6;
+        D3D12_FEATURE_DATA_D3D12_OPTIONS7 o7;
+        D3D12_FEATURE_DATA_SHADER_MODEL model{D3D_SHADER_MODEL_6_5};
+        D3D12_FEATURE_DATA_ROOT_SIGNATURE root{D3D_ROOT_SIGNATURE_VERSION_1_1};
+        CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS, &o, sizeof(o));
+        CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS2, &o2, sizeof(o2));
+        CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5, &o5, sizeof(o5));
+        CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS6, &o6, sizeof(o6));
+        CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS7, &o7, sizeof(o7));
+        CheckFeatureSupport(D3D12_FEATURE_SHADER_MODEL, &model, sizeof(model));
+        CheckFeatureSupport(D3D12_FEATURE_ROOT_SIGNATURE, &root, sizeof(root));
+        // the level is the implementation's: tiers d3d12.reportEmulatedFeatures leaves out are still there for an
+        // application that asks for the level and not for them
+        if (!report_emulated_features) {
+          o.ConservativeRasterizationTier = D3D12_CONSERVATIVE_RASTERIZATION_TIER_3;
+          o6.VariableShadingRateTier = D3D12_VARIABLE_SHADING_RATE_TIER_2;
+          o7.SamplerFeedbackTier = D3D12_SAMPLER_FEEDBACK_TIER_1_0;
+        }
+        bool level_12_2 =
+            model.HighestShaderModel >= D3D_SHADER_MODEL_6_5 && o5.RaytracingTier >= D3D12_RAYTRACING_TIER_1_1 &&
+            o6.VariableShadingRateTier >= D3D12_VARIABLE_SHADING_RATE_TIER_2 &&
+            o7.MeshShaderTier >= D3D12_MESH_SHADER_TIER_1 &&
+            o7.SamplerFeedbackTier >= D3D12_SAMPLER_FEEDBACK_TIER_0_9 &&
+            o.ResourceBindingTier >= D3D12_RESOURCE_BINDING_TIER_3 &&
+            o.TiledResourcesTier >= D3D12_TILED_RESOURCES_TIER_3 &&
+            o.ConservativeRasterizationTier >= D3D12_CONSERVATIVE_RASTERIZATION_TIER_3 &&
+            root.HighestVersion >= D3D_ROOT_SIGNATURE_VERSION_1_1 && o2.DepthBoundsTestSupported;
+        auto max_level = !o.OutputMergerLogicOp ? D3D_FEATURE_LEVEL_11_0
+                         : o.TiledResourcesTier < D3D12_TILED_RESOURCES_TIER_2 ||
+                                 o.ResourceBindingTier < D3D12_RESOURCE_BINDING_TIER_2 ||
+                                 !o.TypedUAVLoadAdditionalFormats
+                             ? D3D_FEATURE_LEVEL_11_1
+                         : !o.ROVsSupported || !o.ConservativeRasterizationTier ? D3D_FEATURE_LEVEL_12_0
+                         : !level_12_2                                          ? D3D_FEATURE_LEVEL_12_1
+                                                                                : D3D_FEATURE_LEVEL_12_2;
+        out.MaxSupportedFeatureLevel = {};
+        for (unsigned i = 0; i < out.NumFeatureLevels; i++)
+          if (out.pFeatureLevelsRequested[i] <= max_level)
+            out.MaxSupportedFeatureLevel = std::max(out.MaxSupportedFeatureLevel, out.pFeatureLevelsRequested[i]);
+        return S_OK;
+      });
+    case D3D12_FEATURE_FORMAT_INFO:
+      return CheckFeature<D3D12_FEATURE_DATA_FORMAT_INFO>(pFeatureData, DataSize, [&](auto &out) -> HRESULT {
+        MTL_DXGI_FORMAT_DESC format_desc;
+        MTLQueryDXGIFormat(metal, out.Format, format_desc);
+        auto planes = IsSamplerFeedback(out.Format) ? 1 : format_desc.PlanarCount;
+        if (!planes)
+          return FAIL(E_INVALIDARG);
+        out.PlaneCount = planes;
+        return S_OK;
+      });
+    case D3D12_FEATURE_GPU_VIRTUAL_ADDRESS_SUPPORT:
+      return CheckFeature<D3D12_FEATURE_DATA_GPU_VIRTUAL_ADDRESS_SUPPORT>(pFeatureData, DataSize, [](auto &out) {
+        out.MaxGPUVirtualAddressBitsPerProcess = 48;
+        out.MaxGPUVirtualAddressBitsPerResource = 48;
+      });
+    case D3D12_FEATURE_SHADER_MODEL:
+      return CheckFeature<D3D12_FEATURE_DATA_SHADER_MODEL>(pFeatureData, DataSize, [](auto &out) {
+        // shader model 6.8: wave size ranges, SampleCmpBias and SampleCmpGrad, SV_StartVertexLocation and
+        // SV_StartInstanceLocation, and Barrier of separate memory and semantics (work graphs are optional and absent)
+        out.HighestShaderModel = std::min(out.HighestShaderModel, D3D_SHADER_MODEL(0x68));
+      });
+    case D3D12_FEATURE_D3D12_OPTIONS:
+      return CheckFeature<D3D12_FEATURE_DATA_D3D12_OPTIONS>(pFeatureData, DataSize, [&](auto &out) {
+        out.DoublePrecisionFloatShaderOps = FALSE;
 #ifdef MULLION_NO_PRIVATE_API
-      out->OutputMergerLogicOp = FALSE;
+        out.OutputMergerLogicOp = FALSE;
 #else
-      out->OutputMergerLogicOp = TRUE;
+        out.OutputMergerLogicOp = TRUE;
 #endif
-      out->MinPrecisionSupport = D3D12_SHADER_MIN_PRECISION_SUPPORT_16_BIT;
-      // placement sparse resources carry tier 4: reserved 3D textures (whose tiles GetResourceTiling reports, Metal's
-      // slabs a texel deep rather than D3D11.3's standard 3D shapes, 5.9.4) and reserved 2D arrays with packed mips
-      // (a packed tail per slice). d3d12.tiledResources = False reports none, and the feature level is then 11_1 at most
-      static const bool tiled = Config::getInstance().getOption<bool>("d3d12.tiledResources", true);
-      out->TiledResourcesTier =
-          sparse_page_size_ && tiled ? D3D12_TILED_RESOURCES_TIER(4) : D3D12_TILED_RESOURCES_TIER_NOT_SUPPORTED;
-      out->ResourceBindingTier = D3D12_RESOURCE_BINDING_TIER_3;
-      out->PSSpecifiedStencilRefSupported = TRUE;
-      out->TypedUAVLoadAdditionalFormats = TRUE;
-      out->ROVsSupported = TRUE;
-      // emulated: the mesh stage grows triangles, degenerate ones too, and the pixel shader takes the pixels they
-      // overlap and knows those inside (airconv)
-      out->ConservativeRasterizationTier = report_emulated_features
-                                               ? D3D12_CONSERVATIVE_RASTERIZATION_TIER_3
-                                               : D3D12_CONSERVATIVE_RASTERIZATION_TIER_NOT_SUPPORTED;
-      out->MaxGPUVirtualAddressBitsPerResource = 48;
-      out->StandardSwizzle64KBSupported = FALSE;
-      out->CrossNodeSharingTier = D3D12_CROSS_NODE_SHARING_TIER_NOT_SUPPORTED;
-      out->CrossAdapterRowMajorTextureSupported = FALSE;
-      out->VPAndRTArrayIndexFromAnyShaderFeedingRasterizerSupportedWithoutGSEmulation = TRUE;
-      out->ResourceHeapTier = D3D12_RESOURCE_HEAP_TIER_2;
-      return S_OK;
-    }
-    case D3D12_FEATURE_D3D12_OPTIONS16: {
-      if (DataSize != sizeof(D3D12_FEATURE_DATA_D3D12_OPTIONS16))
-        return FAIL(E_INVALIDARG);
-      auto *out = reinterpret_cast<D3D12_FEATURE_DATA_D3D12_OPTIONS16 *>(pFeatureData);
-      out->GPUUploadHeapSupported = TRUE;
-      out->DynamicDepthBiasSupported = TRUE;
-      return S_OK;
-    }
-    case D3D12_FEATURE_D3D12_OPTIONS2: {
-      if (DataSize != sizeof(D3D12_FEATURE_DATA_D3D12_OPTIONS2))
-        return FAIL(E_INVALIDARG);
-      auto *out = reinterpret_cast<D3D12_FEATURE_DATA_D3D12_OPTIONS2 *>(pFeatureData);
-      // Metal's on Apple10, the pixel shader's elsewhere (d3d12_command_list.cpp, DepthBoundsSamples)
-      out->DepthBoundsTestSupported = TRUE;
-      // every Apple GPU family places samples where a render pass says (Metal feature set tables), one pattern for
-      // all pixels
-      out->ProgrammableSamplePositionsTier = report_emulated_features
-                                                 ? D3D12_PROGRAMMABLE_SAMPLE_POSITIONS_TIER_1
-                                                 : D3D12_PROGRAMMABLE_SAMPLE_POSITIONS_TIER_NOT_SUPPORTED;
-      return S_OK;
-    }
-    case D3D12_FEATURE_D3D12_OPTIONS3: {
-      if (DataSize != sizeof(D3D12_FEATURE_DATA_D3D12_OPTIONS3))
-        return FAIL(E_INVALIDARG);
-      auto *out = reinterpret_cast<D3D12_FEATURE_DATA_D3D12_OPTIONS3 *>(pFeatureData);
-      // a fully typed format's casts would cost every texture of the format its lossless compression where a view of
-      // another layout needs Metal's format view (PopulateWMTTextureInfo): there its typeless family casts as D3D12
-      // has always let it. Apple10's GPUs cast without the usage
-      out->CastingFullyTypedFormatSupported = GetMTLDevice().supportsFamily(WMTGPUFamilyApple10);
-      // Metal 4's shading language reads barycentrics and inputs at each vertex (SM50_SHADER_METAL_400), which
-      // GetAttributeAtVertex needs: winemetal draws a triangle to see that the inputs it reads are the vertices'
-      // (macOS 27.2 on an Apple M4 reads others, tests/native/vertex_value)
-      out->BarycentricsSupported = GetMTLDevice().supportsFamily(WMTGPUFamilyMetal4) &&
-                                   GetMTLDevice().supportsShaderBarycentricCoordinates();
-      out->CopyQueueTimestampQueriesSupported = FALSE;
-      // by draw-level looping (MTLD3D12GraphicsCommandList::EachView), on every GPU
-      out->ViewInstancingTier = D3D12_VIEW_INSTANCING_TIER_1;
-      // a list's own copies, after the work before them whatever the marker mode (WriteImmediate); bundles record none
-      out->WriteBufferImmediateSupportFlags = D3D12_COMMAND_LIST_SUPPORT_FLAG_DIRECT |
-                                              D3D12_COMMAND_LIST_SUPPORT_FLAG_COMPUTE |
-                                              D3D12_COMMAND_LIST_SUPPORT_FLAG_COPY;
-      return S_OK;
-    }
-    case D3D12_FEATURE_D3D12_OPTIONS1: {
-      if (DataSize != sizeof(D3D12_FEATURE_DATA_D3D12_OPTIONS1))
-        return FAIL(E_INVALIDARG);
-      auto *out = reinterpret_cast<D3D12_FEATURE_DATA_D3D12_OPTIONS1 *>(pFeatureData);
-      out->WaveOps = TRUE;
-      out->WaveLaneCountMin = simd_width_;
-      out->WaveLaneCountMax = simd_width_;
-      out->TotalLaneCount = total_lanes_;
-      // If CheckFeatureSupport succeeds this value will always be true.
-      out->ExpandedComputeResourceStates = TRUE;
-      // with shader model 6.6 this promises 64-bit atomics on buffers, which the shader compiler builds from locks
-      out->Int64ShaderOps = TRUE;
-      return S_OK;
-    }
-    case D3D12_FEATURE_D3D12_OPTIONS12: {
-      if (DataSize != sizeof(D3D12_FEATURE_DATA_D3D12_OPTIONS12))
-        return FAIL(E_INVALIDARG);
-      auto *out = reinterpret_cast<D3D12_FEATURE_DATA_D3D12_OPTIONS12 *>(pFeatureData);
-      // a format list's casts Metal has no view of are views of the texture's blocks and twins (MakeTwins)
-      out->RelaxedFormatCastingSupported = TRUE;
-      // ID3D12Device10's layouts and ID3D12GraphicsCommandList7::Barrier
-      out->EnhancedBarriersSupported = TRUE;
-      out->MSPrimitivesPipelineStatisticIncludesCulledPrimitives = D3D12_TRI_STATE_FALSE;
-      return S_OK;
-    }
-    case D3D12_FEATURE_D3D12_OPTIONS4: {
-      if (DataSize != sizeof(D3D12_FEATURE_DATA_D3D12_OPTIONS4))
-        return FAIL(E_INVALIDARG);
-      auto *out = reinterpret_cast<D3D12_FEATURE_DATA_D3D12_OPTIONS4 *>(pFeatureData);
-      out->MSAA64KBAlignedTextureSupported = TRUE;
-      out->Native16BitShaderOpsSupported = TRUE;
-      // TODO(d3d12): revise when d3d12 shared resource is implemented
-      out->SharedResourceCompatibilityTier = D3D12_SHARED_RESOURCE_COMPATIBILITY_TIER_0;
-      return S_OK;
-    }
-    case D3D12_FEATURE_D3D12_OPTIONS5: {
-      if (DataSize != sizeof(D3D12_FEATURE_DATA_D3D12_OPTIONS5))
-        return FAIL(E_INVALIDARG);
-      auto *out = reinterpret_cast<D3D12_FEATURE_DATA_D3D12_OPTIONS5 *>(pFeatureData);
-      out->SRVOnlyTiledResourceTier3 = FALSE;
-      out->RenderPassesTier = D3D12_RENDER_PASS_TIER_0;
-      // MULLION_D3D12_RAYTRACING=0: none, for an application whose ray tracing is its own choice (DXR spec,
-      // "Ray tracing is a feature an application checks for"); its pipelines link every shader and compile longest.
-      // the device then reaches 12_1: 12_2 has ray tracing tier 1.1, so an application that asks for 12_2 is refused
-      static const bool rays = env::getEnvVar("MULLION_D3D12_RAYTRACING") != "0";
-      // Metal feature set tables: address-driven acceleration structure builds require Apple9 or later.
-      const bool supported = GetMTLDevice().supportsFamily(WMTGPUFamilyApple9);
-      out->RaytracingTier = rays && supported ? D3D12_RAYTRACING_TIER_1_1 : D3D12_RAYTRACING_TIER_NOT_SUPPORTED;
-      return S_OK;
-    }
-    case D3D12_FEATURE_D3D12_OPTIONS7: {
-      if (DataSize != sizeof(D3D12_FEATURE_DATA_D3D12_OPTIONS7))
-        return FAIL(E_INVALIDARG);
-      auto *out = reinterpret_cast<D3D12_FEATURE_DATA_D3D12_OPTIONS7 *>(pFeatureData);
-      out->MeshShaderTier = D3D12_MESH_SHADER_TIER_1;
-      // 1.0 would need the first mip and slice of a paired texture's view in the shader
-      out->SamplerFeedbackTier =
-          report_emulated_features ? D3D12_SAMPLER_FEEDBACK_TIER_1_0 : D3D12_SAMPLER_FEEDBACK_TIER_NOT_SUPPORTED;
-      return S_OK;
-    }
-    case D3D12_FEATURE_SHADER_CACHE: {
-      if (DataSize != sizeof(D3D12_FEATURE_DATA_SHADER_CACHE))
-        return FAIL(E_INVALIDARG);
-      auto *out = reinterpret_cast<D3D12_FEATURE_DATA_SHADER_CACHE *>(pFeatureData);
-      out->SupportFlags = D3D12_SHADER_CACHE_SUPPORT_SINGLE_PSO | D3D12_SHADER_CACHE_SUPPORT_LIBRARY |
-                          D3D12_SHADER_CACHE_SUPPORT_AUTOMATIC_INPROC_CACHE |
-                          D3D12_SHADER_CACHE_SUPPORT_AUTOMATIC_DISK_CACHE;
-      return S_OK;
-    }
+        out.MinPrecisionSupport = D3D12_SHADER_MIN_PRECISION_SUPPORT_16_BIT;
+        // placement sparse resources carry tier 4: reserved 3D textures (whose tiles GetResourceTiling reports, Metal's
+        // slabs a texel deep rather than D3D11.3's standard 3D shapes, 5.9.4) and reserved 2D arrays with packed mips
+        // (a packed tail per slice). d3d12.tiledResources = False reports none, and the feature level is then 11_1 at most
+        static const bool tiled = Config::getInstance().getOption<bool>("d3d12.tiledResources", true);
+        out.TiledResourcesTier =
+            sparse_page_size_ && tiled ? D3D12_TILED_RESOURCES_TIER(4) : D3D12_TILED_RESOURCES_TIER_NOT_SUPPORTED;
+        out.ResourceBindingTier = D3D12_RESOURCE_BINDING_TIER_3;
+        out.PSSpecifiedStencilRefSupported = TRUE;
+        out.TypedUAVLoadAdditionalFormats = TRUE;
+        out.ROVsSupported = TRUE;
+        // emulated: the mesh stage grows triangles, degenerate ones too, and the pixel shader takes the pixels they
+        // overlap and knows those inside (airconv)
+        out.ConservativeRasterizationTier = report_emulated_features
+                                                ? D3D12_CONSERVATIVE_RASTERIZATION_TIER_3
+                                                : D3D12_CONSERVATIVE_RASTERIZATION_TIER_NOT_SUPPORTED;
+        out.MaxGPUVirtualAddressBitsPerResource = 48;
+        out.StandardSwizzle64KBSupported = FALSE;
+        out.CrossNodeSharingTier = D3D12_CROSS_NODE_SHARING_TIER_NOT_SUPPORTED;
+        out.CrossAdapterRowMajorTextureSupported = FALSE;
+        out.VPAndRTArrayIndexFromAnyShaderFeedingRasterizerSupportedWithoutGSEmulation = TRUE;
+        out.ResourceHeapTier = D3D12_RESOURCE_HEAP_TIER_2;
+      });
+    case D3D12_FEATURE_D3D12_OPTIONS16:
+      return CheckFeature<D3D12_FEATURE_DATA_D3D12_OPTIONS16>(pFeatureData, DataSize, [](auto &out) {
+        out.GPUUploadHeapSupported = TRUE;
+        out.DynamicDepthBiasSupported = TRUE;
+      });
+    case D3D12_FEATURE_D3D12_OPTIONS2:
+      return CheckFeature<D3D12_FEATURE_DATA_D3D12_OPTIONS2>(pFeatureData, DataSize, [&](auto &out) {
+        // Metal's on Apple10, the pixel shader's elsewhere (d3d12_command_list.cpp, DepthBoundsSamples)
+        out.DepthBoundsTestSupported = TRUE;
+        // every Apple GPU family places samples where a render pass says (Metal feature set tables), one pattern for
+        // all pixels
+        out.ProgrammableSamplePositionsTier = report_emulated_features
+                                                  ? D3D12_PROGRAMMABLE_SAMPLE_POSITIONS_TIER_1
+                                                  : D3D12_PROGRAMMABLE_SAMPLE_POSITIONS_TIER_NOT_SUPPORTED;
+      });
+    case D3D12_FEATURE_D3D12_OPTIONS3:
+      return CheckFeature<D3D12_FEATURE_DATA_D3D12_OPTIONS3>(pFeatureData, DataSize, [&](auto &out) {
+        // a fully typed format's casts would cost every texture of the format its lossless compression where a view of
+        // another layout needs Metal's format view (PopulateWMTTextureInfo): there its typeless family casts as D3D12
+        // has always let it. Apple10's GPUs cast without the usage
+        out.CastingFullyTypedFormatSupported = GetMTLDevice().supportsFamily(WMTGPUFamilyApple10);
+        // Metal 4's shading language reads barycentrics and inputs at each vertex (SM50_SHADER_METAL_400), which
+        // GetAttributeAtVertex needs: winemetal draws a triangle to see that the inputs it reads are the vertices'
+        // (macOS 27.2 on an Apple M4 reads others, tests/native/vertex_value)
+        out.BarycentricsSupported = GetMTLDevice().supportsFamily(WMTGPUFamilyMetal4) &&
+                                    GetMTLDevice().supportsShaderBarycentricCoordinates();
+        out.CopyQueueTimestampQueriesSupported = FALSE;
+        // by draw-level looping (MTLD3D12GraphicsCommandList::EachView), on every GPU
+        out.ViewInstancingTier = D3D12_VIEW_INSTANCING_TIER_1;
+        // a list's own copies, after the work before them whatever the marker mode (WriteImmediate); bundles record none
+        out.WriteBufferImmediateSupportFlags = D3D12_COMMAND_LIST_SUPPORT_FLAG_DIRECT |
+                                               D3D12_COMMAND_LIST_SUPPORT_FLAG_COMPUTE |
+                                               D3D12_COMMAND_LIST_SUPPORT_FLAG_COPY;
+      });
+    case D3D12_FEATURE_D3D12_OPTIONS1:
+      return CheckFeature<D3D12_FEATURE_DATA_D3D12_OPTIONS1>(pFeatureData, DataSize, [&](auto &out) {
+        out.WaveOps = TRUE;
+        out.WaveLaneCountMin = simd_width_;
+        out.WaveLaneCountMax = simd_width_;
+        out.TotalLaneCount = total_lanes_;
+        // If CheckFeatureSupport succeeds this value will always be true.
+        out.ExpandedComputeResourceStates = TRUE;
+        // with shader model 6.6 this promises 64-bit atomics on buffers, which the shader compiler builds from locks
+        out.Int64ShaderOps = TRUE;
+      });
+    case D3D12_FEATURE_D3D12_OPTIONS12:
+      return CheckFeature<D3D12_FEATURE_DATA_D3D12_OPTIONS12>(pFeatureData, DataSize, [](auto &out) {
+        // a format list's casts Metal has no view of are views of the texture's blocks and twins (MakeTwins)
+        out.RelaxedFormatCastingSupported = TRUE;
+        // ID3D12Device10's layouts and ID3D12GraphicsCommandList7::Barrier
+        out.EnhancedBarriersSupported = TRUE;
+        out.MSPrimitivesPipelineStatisticIncludesCulledPrimitives = D3D12_TRI_STATE_FALSE;
+      });
+    case D3D12_FEATURE_D3D12_OPTIONS4:
+      return CheckFeature<D3D12_FEATURE_DATA_D3D12_OPTIONS4>(pFeatureData, DataSize, [](auto &out) {
+        out.MSAA64KBAlignedTextureSupported = TRUE;
+        out.Native16BitShaderOpsSupported = TRUE;
+        // TODO(d3d12): revise when d3d12 shared resource is implemented
+        out.SharedResourceCompatibilityTier = D3D12_SHARED_RESOURCE_COMPATIBILITY_TIER_0;
+      });
+    case D3D12_FEATURE_D3D12_OPTIONS5:
+      return CheckFeature<D3D12_FEATURE_DATA_D3D12_OPTIONS5>(pFeatureData, DataSize, [&](auto &out) {
+        out.SRVOnlyTiledResourceTier3 = FALSE;
+        out.RenderPassesTier = D3D12_RENDER_PASS_TIER_0;
+        // MULLION_D3D12_RAYTRACING=0: none, for an application whose ray tracing is its own choice (DXR spec,
+        // "Ray tracing is a feature an application checks for"); its pipelines link every shader and compile longest.
+        // the device then reaches 12_1: 12_2 has ray tracing tier 1.1, so an application that asks for 12_2 is refused
+        static const bool rays = env::getEnvVar("MULLION_D3D12_RAYTRACING") != "0";
+        // Metal feature set tables: address-driven acceleration structure builds require Apple9 or later.
+        const bool supported = GetMTLDevice().supportsFamily(WMTGPUFamilyApple9);
+        out.RaytracingTier = rays && supported ? D3D12_RAYTRACING_TIER_1_1 : D3D12_RAYTRACING_TIER_NOT_SUPPORTED;
+      });
+    case D3D12_FEATURE_D3D12_OPTIONS7:
+      return CheckFeature<D3D12_FEATURE_DATA_D3D12_OPTIONS7>(pFeatureData, DataSize, [&](auto &out) {
+        out.MeshShaderTier = D3D12_MESH_SHADER_TIER_1;
+        // 1.0 would need the first mip and slice of a paired texture's view in the shader
+        out.SamplerFeedbackTier =
+            report_emulated_features ? D3D12_SAMPLER_FEEDBACK_TIER_1_0 : D3D12_SAMPLER_FEEDBACK_TIER_NOT_SUPPORTED;
+      });
+    case D3D12_FEATURE_SHADER_CACHE:
+      return CheckFeature<D3D12_FEATURE_DATA_SHADER_CACHE>(pFeatureData, DataSize, [](auto &out) {
+        out.SupportFlags = D3D12_SHADER_CACHE_SUPPORT_SINGLE_PSO | D3D12_SHADER_CACHE_SUPPORT_LIBRARY |
+                           D3D12_SHADER_CACHE_SUPPORT_AUTOMATIC_INPROC_CACHE |
+                           D3D12_SHADER_CACHE_SUPPORT_AUTOMATIC_DISK_CACHE;
+      });
     case sdk::D3D12_FEATURE_PREDICATION:
     case sdk::D3D12_FEATURE_HARDWARE_COPY:
       // these reserved queries return E_NOTIMPL on Windows (vkd3d-proton, test_misc_agility_sdk_feature_checks)
@@ -1318,222 +1291,189 @@ public:
     case sdk::D3D12_FEATURE_SHADER_CACHE_ABI_SUPPORT:
       // no shader-cache ABI is a failure, not an unknown query (vkd3d-proton, test_misc_agility_sdk_feature_checks)
       return DataSize == sizeof(sdk::D3D12_FEATURE_DATA_SHADERCACHE_ABI_SUPPORT) ? FAIL(E_FAIL) : FAIL(E_INVALIDARG);
-    case sdk::D3D12_FEATURE_D3D12_OPTIONS22: {
-      if (DataSize != sizeof(sdk::D3D12_FEATURE_DATA_D3D12_OPTIONS22))
-        return FAIL(E_INVALIDARG);
-      D3D12_FEATURE_DATA_D3D12_OPTIONS7 mesh;
-      CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS7, &mesh, sizeof(mesh));
-      auto *out = reinterpret_cast<sdk::D3D12_FEATURE_DATA_D3D12_OPTIONS22 *>(pFeatureData);
-      // DirectX-Specs, Mesh Shader, DispatchMesh API: each count must be less than 64k
-      constexpr UINT mesh_limit = std::numeric_limits<UINT16>::max();
-      *out = {.ShaderExecutionReorderingActuallyReorders=FALSE, .CreateByteOffsetViewsSupported=FALSE, .Max1DDispatchSize=D3D12_CS_DISPATCH_MAX_THREAD_GROUPS_PER_DIMENSION,
-              .Max1DDispatchMeshSize=mesh.MeshShaderTier ? mesh_limit : 0u};
-      return S_OK;
-    }
-    case sdk::D3D12_FEATURE_BARRIER_LAYOUT: {
-      if (DataSize != sizeof(sdk::D3D12_FEATURE_DATA_BARRIER_LAYOUT))
-        return FAIL(E_INVALIDARG);
-      auto *out = reinterpret_cast<sdk::D3D12_FEATURE_DATA_BARRIER_LAYOUT *>(pFeatureData);
-      // queue compatibility is defined by DirectX-Specs, Enhanced Barriers, Command Queue Layout Compatibility
-      switch (uint32_t(out->Layout)) {
-      case D3D12_BARRIER_LAYOUT_RENDER_TARGET:
-      case D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE:
-      case D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_READ:
-      case D3D12_BARRIER_LAYOUT_RESOLVE_SOURCE:
-      case D3D12_BARRIER_LAYOUT_RESOLVE_DEST:
-      case D3D12_BARRIER_LAYOUT_SHADING_RATE_SOURCE:
-      case D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COMMON:
-      case D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ:
-      case D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_UNORDERED_ACCESS:
-      case D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_SHADER_RESOURCE:
-      case D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COPY_SOURCE:
-      case D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COPY_DEST:
-        out->Supported = out->CommandListType == D3D12_COMMAND_LIST_TYPE_DIRECT;
-        break;
-      case D3D12_BARRIER_LAYOUT_GENERIC_READ:
-      case D3D12_BARRIER_LAYOUT_UNORDERED_ACCESS:
-      case D3D12_BARRIER_LAYOUT_SHADER_RESOURCE:
-      case D3D12_BARRIER_LAYOUT_COPY_SOURCE:
-      case D3D12_BARRIER_LAYOUT_COPY_DEST:
-      case sdk::D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ_COMPUTE_QUEUE_ACCESSIBLE:
-        out->Supported = out->CommandListType == D3D12_COMMAND_LIST_TYPE_DIRECT ||
-                         out->CommandListType == D3D12_COMMAND_LIST_TYPE_COMPUTE;
-        break;
-      case D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COMMON:
-      case D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_GENERIC_READ:
-      case D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_UNORDERED_ACCESS:
-      case D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_SHADER_RESOURCE:
-      case D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COPY_SOURCE:
-      case D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COPY_DEST:
-        out->Supported = out->CommandListType == D3D12_COMMAND_LIST_TYPE_COMPUTE;
-        break;
-      case D3D12_BARRIER_LAYOUT_VIDEO_DECODE_READ:
-      case D3D12_BARRIER_LAYOUT_VIDEO_DECODE_WRITE:
-        out->Supported = out->CommandListType == D3D12_COMMAND_LIST_TYPE_VIDEO_DECODE;
-        break;
-      case D3D12_BARRIER_LAYOUT_VIDEO_PROCESS_READ:
-      case D3D12_BARRIER_LAYOUT_VIDEO_PROCESS_WRITE:
-        out->Supported = out->CommandListType == D3D12_COMMAND_LIST_TYPE_VIDEO_PROCESS;
-        break;
-      case D3D12_BARRIER_LAYOUT_VIDEO_ENCODE_READ:
-      case D3D12_BARRIER_LAYOUT_VIDEO_ENCODE_WRITE:
-        out->Supported = out->CommandListType == D3D12_COMMAND_LIST_TYPE_VIDEO_ENCODE;
-        break;
-      case D3D12_BARRIER_LAYOUT_VIDEO_QUEUE_COMMON:
-        out->Supported = out->CommandListType == D3D12_COMMAND_LIST_TYPE_VIDEO_DECODE ||
-                         out->CommandListType == D3D12_COMMAND_LIST_TYPE_VIDEO_PROCESS ||
-                         out->CommandListType == D3D12_COMMAND_LIST_TYPE_VIDEO_ENCODE;
-        break;
-      default:
-        out->Supported = TRUE;
-        break;
-      }
-      return S_OK;
-    }
-    case D3D12_FEATURE_FORMAT_SUPPORT: {
-      if (DataSize != sizeof(D3D12_FEATURE_DATA_FORMAT_SUPPORT))
-        return FAIL(E_INVALIDARG);
-      auto *out = reinterpret_cast<D3D12_FEATURE_DATA_FORMAT_SUPPORT *>(pFeatureData);
-      if (out->Format == DXGI_FORMAT_UNKNOWN) {
-        out->Support1 = D3D12_FORMAT_SUPPORT1_BUFFER;
-        out->Support2 = D3D12_FORMAT_SUPPORT2_NONE;
-        return S_OK;
-      }
-      if (IsSamplerFeedback(out->Format)) {
-        out->Support1 = D3D12_FORMAT_SUPPORT1_TEXTURE2D | D3D12_FORMAT_SUPPORT1_MIP;
-        out->Support2 = D3D12_FORMAT_SUPPORT2_SAMPLER_FEEDBACK;
-        return S_OK;
-      }
-      // D3D12_FORMAT_SUPPORT1 and 2 share D3D11's bit values, but for D3D11's mip generation, CPU access and sharing
-      uint32_t support1 = 0, support2 = 0;
-      HRESULT hr = MTLQueryDXGIFormatSupport(
-          GetMTLDevice(), out->Format, [this](WMTPixelFormat f) { return GetMTLPixelFormatCapability(f); }, support1,
-          support2
-      );
-      out->Support1 =
-          D3D12_FORMAT_SUPPORT1(support1 & ~(D3D11_FORMAT_SUPPORT_MIP_AUTOGEN | D3D11_FORMAT_SUPPORT_CPU_LOCKABLE));
-      out->Support2 = D3D12_FORMAT_SUPPORT2(support2 & ~D3D11_FORMAT_SUPPORT2_SHAREABLE);
-      return hr;
-    }
+    case sdk::D3D12_FEATURE_D3D12_OPTIONS22:
+      return CheckFeature<sdk::D3D12_FEATURE_DATA_D3D12_OPTIONS22>(pFeatureData, DataSize, [&](auto &out) {
+        D3D12_FEATURE_DATA_D3D12_OPTIONS7 mesh;
+        CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS7, &mesh, sizeof(mesh));
+        // DirectX-Specs, Mesh Shader, DispatchMesh API: each count must be less than 64k
+        constexpr UINT mesh_limit = std::numeric_limits<UINT16>::max();
+        out = {
+            .ShaderExecutionReorderingActuallyReorders = FALSE,
+            .CreateByteOffsetViewsSupported = FALSE,
+            .Max1DDispatchSize = D3D12_CS_DISPATCH_MAX_THREAD_GROUPS_PER_DIMENSION,
+            .Max1DDispatchMeshSize = mesh.MeshShaderTier ? mesh_limit : 0u
+        };
+      });
+    case sdk::D3D12_FEATURE_BARRIER_LAYOUT:
+      return CheckFeature<sdk::D3D12_FEATURE_DATA_BARRIER_LAYOUT>(pFeatureData, DataSize, [](auto &out) {
+        // queue compatibility is defined by DirectX-Specs, Enhanced Barriers, Command Queue Layout Compatibility
+        switch (uint32_t(out.Layout)) {
+        case D3D12_BARRIER_LAYOUT_RENDER_TARGET:
+        case D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE:
+        case D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_READ:
+        case D3D12_BARRIER_LAYOUT_RESOLVE_SOURCE:
+        case D3D12_BARRIER_LAYOUT_RESOLVE_DEST:
+        case D3D12_BARRIER_LAYOUT_SHADING_RATE_SOURCE:
+        case D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COMMON:
+        case D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ:
+        case D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_UNORDERED_ACCESS:
+        case D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_SHADER_RESOURCE:
+        case D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COPY_SOURCE:
+        case D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_COPY_DEST:
+          out.Supported = out.CommandListType == D3D12_COMMAND_LIST_TYPE_DIRECT;
+          break;
+        case D3D12_BARRIER_LAYOUT_GENERIC_READ:
+        case D3D12_BARRIER_LAYOUT_UNORDERED_ACCESS:
+        case D3D12_BARRIER_LAYOUT_SHADER_RESOURCE:
+        case D3D12_BARRIER_LAYOUT_COPY_SOURCE:
+        case D3D12_BARRIER_LAYOUT_COPY_DEST:
+        case sdk::D3D12_BARRIER_LAYOUT_DIRECT_QUEUE_GENERIC_READ_COMPUTE_QUEUE_ACCESSIBLE:
+          out.Supported = out.CommandListType == D3D12_COMMAND_LIST_TYPE_DIRECT ||
+                          out.CommandListType == D3D12_COMMAND_LIST_TYPE_COMPUTE;
+          break;
+        case D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COMMON:
+        case D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_GENERIC_READ:
+        case D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_UNORDERED_ACCESS:
+        case D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_SHADER_RESOURCE:
+        case D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COPY_SOURCE:
+        case D3D12_BARRIER_LAYOUT_COMPUTE_QUEUE_COPY_DEST:
+          out.Supported = out.CommandListType == D3D12_COMMAND_LIST_TYPE_COMPUTE;
+          break;
+        case D3D12_BARRIER_LAYOUT_VIDEO_DECODE_READ:
+        case D3D12_BARRIER_LAYOUT_VIDEO_DECODE_WRITE:
+          out.Supported = out.CommandListType == D3D12_COMMAND_LIST_TYPE_VIDEO_DECODE;
+          break;
+        case D3D12_BARRIER_LAYOUT_VIDEO_PROCESS_READ:
+        case D3D12_BARRIER_LAYOUT_VIDEO_PROCESS_WRITE:
+          out.Supported = out.CommandListType == D3D12_COMMAND_LIST_TYPE_VIDEO_PROCESS;
+          break;
+        case D3D12_BARRIER_LAYOUT_VIDEO_ENCODE_READ:
+        case D3D12_BARRIER_LAYOUT_VIDEO_ENCODE_WRITE:
+          out.Supported = out.CommandListType == D3D12_COMMAND_LIST_TYPE_VIDEO_ENCODE;
+          break;
+        case D3D12_BARRIER_LAYOUT_VIDEO_QUEUE_COMMON:
+          out.Supported = out.CommandListType == D3D12_COMMAND_LIST_TYPE_VIDEO_DECODE ||
+                          out.CommandListType == D3D12_COMMAND_LIST_TYPE_VIDEO_PROCESS ||
+                          out.CommandListType == D3D12_COMMAND_LIST_TYPE_VIDEO_ENCODE;
+          break;
+        default:
+          out.Supported = TRUE;
+          break;
+        }
+      });
+    case D3D12_FEATURE_FORMAT_SUPPORT:
+      return CheckFeature<D3D12_FEATURE_DATA_FORMAT_SUPPORT>(pFeatureData, DataSize, [&](auto &out) -> HRESULT {
+        if (out.Format == DXGI_FORMAT_UNKNOWN) {
+          out.Support1 = D3D12_FORMAT_SUPPORT1_BUFFER;
+          out.Support2 = D3D12_FORMAT_SUPPORT2_NONE;
+          return S_OK;
+        }
+        if (IsSamplerFeedback(out.Format)) {
+          out.Support1 = D3D12_FORMAT_SUPPORT1_TEXTURE2D | D3D12_FORMAT_SUPPORT1_MIP;
+          out.Support2 = D3D12_FORMAT_SUPPORT2_SAMPLER_FEEDBACK;
+          return S_OK;
+        }
+        // D3D12_FORMAT_SUPPORT1 and 2 share D3D11's bit values, but for D3D11's mip generation, CPU access and sharing
+        uint32_t support1 = 0, support2 = 0;
+        HRESULT hr = MTLQueryDXGIFormatSupport(
+            GetMTLDevice(), out.Format, [this](WMTPixelFormat f) { return GetMTLPixelFormatCapability(f); }, support1,
+            support2
+        );
+        out.Support1 =
+            D3D12_FORMAT_SUPPORT1(support1 & ~(D3D11_FORMAT_SUPPORT_MIP_AUTOGEN | D3D11_FORMAT_SUPPORT_CPU_LOCKABLE));
+        out.Support2 = D3D12_FORMAT_SUPPORT2(support2 & ~D3D11_FORMAT_SUPPORT2_SHAREABLE);
+        return hr;
+      });
     // 64-bit atomics on typed resources, groupshared memory and descriptor heap resources, which the shader compiler
     // builds from locks as it does on root buffers
-    case D3D12_FEATURE_D3D12_OPTIONS9: {
-      if (NotSupported<D3D12_FEATURE_DATA_D3D12_OPTIONS9>(pFeatureData, DataSize) != S_OK)
-        return FAIL(E_INVALIDARG);
-      auto *out = reinterpret_cast<D3D12_FEATURE_DATA_D3D12_OPTIONS9 *>(pFeatureData);
-      out->AtomicInt64OnTypedResourceSupported = TRUE;
-      out->AtomicInt64OnGroupSharedSupported = TRUE;
-      return S_OK;
-    }
-    case D3D12_FEATURE_D3D12_OPTIONS11: {
-      if (NotSupported<D3D12_FEATURE_DATA_D3D12_OPTIONS11>(pFeatureData, DataSize) != S_OK)
-        return FAIL(E_INVALIDARG);
-      reinterpret_cast<D3D12_FEATURE_DATA_D3D12_OPTIONS11 *>(pFeatureData)->AtomicInt64OnDescriptorHeapResourceSupported = TRUE;
-      return S_OK;
-    }
+    case D3D12_FEATURE_D3D12_OPTIONS9:
+      return CheckFeature<D3D12_FEATURE_DATA_D3D12_OPTIONS9, true>(pFeatureData, DataSize, [](auto &out) {
+        out.AtomicInt64OnTypedResourceSupported = TRUE;
+        out.AtomicInt64OnGroupSharedSupported = TRUE;
+      });
+    case D3D12_FEATURE_D3D12_OPTIONS11:
+      return CheckFeature<D3D12_FEATURE_DATA_D3D12_OPTIONS11, true>(pFeatureData, DataSize, [](auto &out) {
+        out.AtomicInt64OnDescriptorHeapResourceSupported = TRUE;
+      });
     // variable rate shading, which pixel shaders of coarse pixels emulate: per primitive from a vertex or geometry
     // shader, and from a shading rate image of 16x16 tiles; coarse pixels of up to 2x2 (CoarseShading, airconv)
-    case D3D12_FEATURE_D3D12_OPTIONS6: {
-      if (NotSupported<D3D12_FEATURE_DATA_D3D12_OPTIONS6>(pFeatureData, DataSize) != S_OK)
-        return E_INVALIDARG;
-      auto *out = reinterpret_cast<D3D12_FEATURE_DATA_D3D12_OPTIONS6 *>(pFeatureData);
-      out->AdditionalShadingRatesSupported = FALSE;
-      out->PerPrimitiveShadingRateSupportedWithViewportIndexing = FALSE;
-      out->VariableShadingRateTier = report_emulated_features ? D3D12_VARIABLE_SHADING_RATE_TIER_2
-                                                              : D3D12_VARIABLE_SHADING_RATE_TIER_NOT_SUPPORTED;
-      out->ShadingRateImageTileSize = report_emulated_features ? 16 : 0;
-      out->BackgroundProcessingSupported = FALSE;
-      return S_OK;
-    }
+    case D3D12_FEATURE_D3D12_OPTIONS6:
+      return CheckFeature<D3D12_FEATURE_DATA_D3D12_OPTIONS6, true>(pFeatureData, DataSize, [&](auto &out) {
+        out.VariableShadingRateTier = report_emulated_features ? D3D12_VARIABLE_SHADING_RATE_TIER_2
+                                                               : D3D12_VARIABLE_SHADING_RATE_TIER_NOT_SUPPORTED;
+        out.ShadingRateImageTileSize = report_emulated_features ? 16 : 0;
+      });
     // the sum combiner; a mesh shader's SV_ShadingRate is not read
-    case D3D12_FEATURE_D3D12_OPTIONS10: {
-      if (NotSupported<D3D12_FEATURE_DATA_D3D12_OPTIONS10>(pFeatureData, DataSize) != S_OK)
-        return E_INVALIDARG;
-      reinterpret_cast<D3D12_FEATURE_DATA_D3D12_OPTIONS10 *>(pFeatureData)->VariableRateShadingSumCombinerSupported =
-          TRUE;
-      return S_OK;
-    }
-    case D3D12_FEATURE_D3D12_OPTIONS14: {
-      if (NotSupported<D3D12_FEATURE_DATA_D3D12_OPTIONS14>(pFeatureData, DataSize) != S_OK)
-        return FAIL(E_INVALIDARG);
-      auto *out = reinterpret_cast<D3D12_FEATURE_DATA_D3D12_OPTIONS14 *>(pFeatureData);
-      out->IndependentFrontAndBackStencilRefMaskSupported = TRUE;
-      // shader model 6.7's texture operations. shaders write a multisample texture's planes (MakePlanes), which a
-      // render target's samples take and give back at barriers: where Metal has 4 samples for D3D's 8, a pair is one
-      // sample there and the round trip loses one of its two values, so writable textures need 8 samples of Metal's.
-      // the compiler flags a per-sample store as an advanced texture operation too, which other shaders need alone
-      out->AdvancedTextureOpsSupported = TRUE;
-      out->WriteableMSAATexturesSupported = WriteableMSAATextures(GetMTLDevice());
-      return S_OK;
-    }
+    case D3D12_FEATURE_D3D12_OPTIONS10:
+      return CheckFeature<D3D12_FEATURE_DATA_D3D12_OPTIONS10, true>(pFeatureData, DataSize, [](auto &out) {
+        out.VariableRateShadingSumCombinerSupported = TRUE;
+      });
+    case D3D12_FEATURE_D3D12_OPTIONS14:
+      return CheckFeature<D3D12_FEATURE_DATA_D3D12_OPTIONS14, true>(pFeatureData, DataSize, [&](auto &out) {
+        out.IndependentFrontAndBackStencilRefMaskSupported = TRUE;
+        // shader model 6.7's texture operations. shaders write a multisample texture's planes (MakePlanes), which a
+        // render target's samples take and give back at barriers: where Metal has 4 samples for D3D's 8, a pair is one
+        // sample there and the round trip loses one of its two values, so writable textures need 8 samples of Metal's.
+        // the compiler flags a per-sample store as an advanced texture operation too, which other shaders need alone
+        out.AdvancedTextureOpsSupported = TRUE;
+        out.WriteableMSAATexturesSupported = WriteableMSAATextures(GetMTLDevice());
+      });
     /* capabilities with no complete path yet: D3D12 defines an all-zero answer as unsupported, or tier 0, in each */
     case D3D12_FEATURE_D3D12_OPTIONS8:
       return NotSupported<D3D12_FEATURE_DATA_D3D12_OPTIONS8>(pFeatureData, DataSize);
-    case D3D12_FEATURE_D3D12_OPTIONS13: {
-      if (DataSize != sizeof(D3D12_FEATURE_DATA_D3D12_OPTIONS13))
-        return FAIL(E_INVALIDARG);
-      auto *out = reinterpret_cast<D3D12_FEATURE_DATA_D3D12_OPTIONS13 *>(pFeatureData);
-      *out = {};
-      // the blend factor's alpha is Metal's blend color alpha (WMTBlendFactorBlendAlpha)
-      out->AlphaBlendFactorSupported = TRUE;
-      return S_OK;
-    }
+    case D3D12_FEATURE_D3D12_OPTIONS13:
+      return CheckFeature<D3D12_FEATURE_DATA_D3D12_OPTIONS13, true>(pFeatureData, DataSize, [](auto &out) {
+        // the blend factor's alpha is Metal's blend color alpha (WMTBlendFactorBlendAlpha)
+        out.AlphaBlendFactorSupported = TRUE;
+      });
     case D3D12_FEATURE_D3D12_OPTIONS15:
       return NotSupported<D3D12_FEATURE_DATA_D3D12_OPTIONS15>(pFeatureData, DataSize);
     case D3D12_FEATURE_D3D12_OPTIONS17:
       return NotSupported<D3D12_FEATURE_DATA_D3D12_OPTIONS17>(pFeatureData, DataSize);
-    case D3D12_FEATURE_D3D12_OPTIONS18: {
-      if (DataSize != sizeof(D3D12_FEATURE_DATA_D3D12_OPTIONS18))
-        return FAIL(E_INVALIDARG);
-      // tier 0: BeginRenderPass binds and clears its surfaces as the runtime does for drivers without render passes
-      reinterpret_cast<D3D12_FEATURE_DATA_D3D12_OPTIONS18 *>(pFeatureData)->RenderPassesValid = TRUE;
-      return S_OK;
-    }
+    case D3D12_FEATURE_D3D12_OPTIONS18:
+      return CheckFeature<D3D12_FEATURE_DATA_D3D12_OPTIONS18>(pFeatureData, DataSize, [](auto &out) {
+        // tier 0: BeginRenderPass binds and clears its surfaces as the runtime does for drivers without render passes
+        out.RenderPassesValid = TRUE;
+      });
     // titles ask for these (Onimusha: Way of the Sword, dttdrv/mullion#69), and so does D3DX12's CD3DX12FeatureSupport
     // when it starts (DirectX-Headers, d3dx12_check_feature_support.h). they are answered with what a driver without
     // the features reports (DirectX-Specs, VulkanOn12): SupportedSampleCountsWithNoOutputs "will report a value of 1,
     // indicating simple-sampled only, for drivers that do not support the feature", and older drivers' heap limits
-    case sdk::D3D12_FEATURE_D3D12_OPTIONS19: {
-      if (DataSize != sizeof(sdk::D3D12_FEATURE_DATA_D3D12_OPTIONS19))
-        return FAIL(E_INVALIDARG);
-      auto out = reinterpret_cast<sdk::D3D12_FEATURE_DATA_D3D12_OPTIONS19 *>(pFeatureData);
-      *out = {};
-      // a pass with no targets rasterizes one sample until its pipelines agree with it on more
-      out->SupportedSampleCountsWithNoOutputs = 0x1;
-      out->MaxSamplerDescriptorHeapSize = D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE;
-      out->MaxSamplerDescriptorHeapSizeWithStaticSamplers = D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE;
-      // "For old drivers reporting D3D12_BINDING_TIER_3, requests for heaps larger than 1,000,000 will still be sent
-      // to the driver" (VulkanOn12), and D3DX12 gives the tier 1 limit's name to the value
-      out->MaxViewDescriptorHeapSize = D3D12_MAX_SHADER_VISIBLE_DESCRIPTOR_HEAP_SIZE_TIER_1;
-      return S_OK;
-    }
+    case sdk::D3D12_FEATURE_D3D12_OPTIONS19:
+      return CheckFeature<sdk::D3D12_FEATURE_DATA_D3D12_OPTIONS19, true>(pFeatureData, DataSize, [](auto &out) {
+        // a pass with no targets rasterizes one sample until its pipelines agree with it on more
+        out.SupportedSampleCountsWithNoOutputs = 0x1;
+        out.MaxSamplerDescriptorHeapSize = D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE;
+        out.MaxSamplerDescriptorHeapSizeWithStaticSamplers = D3D12_MAX_SHADER_VISIBLE_SAMPLER_HEAP_SIZE;
+        // "For old drivers reporting D3D12_BINDING_TIER_3, requests for heaps larger than 1,000,000 will still be sent
+        // to the driver" (VulkanOn12), and D3DX12 gives the tier 1 limit's name to the value
+        out.MaxViewDescriptorHeapSize = D3D12_MAX_SHADER_VISIBLE_DESCRIPTOR_HEAP_SIZE_TIER_1;
+      });
     case sdk::D3D12_FEATURE_D3D12_OPTIONS20:
       return NotSupported<sdk::D3D12_FEATURE_DATA_D3D12_OPTIONS20>(pFeatureData, DataSize);
-    case sdk::D3D12_FEATURE_D3D12_OPTIONS21: {
-      if (DataSize != sizeof(sdk::D3D12_FEATURE_DATA_D3D12_OPTIONS21))
-        return FAIL(E_INVALIDARG);
-      // no work graphs, and command signatures have tier 1.0's arguments (no incrementing constant); shader model
-      // 6.8's comparison sampling at a bias or gradient, and its start vertex and instance locations
-      *reinterpret_cast<sdk::D3D12_FEATURE_DATA_D3D12_OPTIONS21 *>(pFeatureData) = {
-          .WorkGraphsTier=0, .ExecuteIndirectTier=sdk::D3D12_EXECUTE_INDIRECT_TIER_1_0, .SampleCmpGradientAndBiasSupported=TRUE, .ExtendedCommandInfoSupported=TRUE
-      };
-      return S_OK;
-    }
+    case sdk::D3D12_FEATURE_D3D12_OPTIONS21:
+      return CheckFeature<sdk::D3D12_FEATURE_DATA_D3D12_OPTIONS21>(pFeatureData, DataSize, [](auto &out) {
+        // no work graphs, and command signatures have tier 1.0's arguments (no incrementing constant); shader model
+        // 6.8's comparison sampling at a bias or gradient, and its start vertex and instance locations
+        out = {
+            .WorkGraphsTier = 0,
+            .ExecuteIndirectTier = sdk::D3D12_EXECUTE_INDIRECT_TIER_1_0,
+            .SampleCmpGradientAndBiasSupported = TRUE,
+            .ExtendedCommandInfoSupported = TRUE
+        };
+      });
     // normal and high are given, and a high-priority queue runs as the others do (as vkd3d-proton's does). global
     // realtime is not, and CreateCommandQueue refuses it: "Requests to create a global realtime command queue won't
     // silently downgrade the priority when it can't be supported; the request succeeds or fails as-is"
     // (D3D12_COMMAND_QUEUE_PRIORITY). only the queue types Mullion makes have a priority
-    case D3D12_FEATURE_COMMAND_QUEUE_PRIORITY: {
-      if (DataSize != sizeof(D3D12_FEATURE_DATA_COMMAND_QUEUE_PRIORITY))
-        return FAIL(E_INVALIDARG);
-      auto out = reinterpret_cast<D3D12_FEATURE_DATA_COMMAND_QUEUE_PRIORITY *>(pFeatureData);
-      auto type = out->CommandListType;
-      out->PriorityForTypeIsSupported =
-          (type == D3D12_COMMAND_LIST_TYPE_DIRECT || type == D3D12_COMMAND_LIST_TYPE_COMPUTE ||
-           type == D3D12_COMMAND_LIST_TYPE_COPY) &&
-          (out->Priority == D3D12_COMMAND_QUEUE_PRIORITY_NORMAL || out->Priority == D3D12_COMMAND_QUEUE_PRIORITY_HIGH);
-      return S_OK;
-    }
+    case D3D12_FEATURE_COMMAND_QUEUE_PRIORITY:
+      return CheckFeature<D3D12_FEATURE_DATA_COMMAND_QUEUE_PRIORITY>(pFeatureData, DataSize, [](auto &out) {
+        auto type = out.CommandListType;
+        out.PriorityForTypeIsSupported =
+            (type == D3D12_COMMAND_LIST_TYPE_DIRECT || type == D3D12_COMMAND_LIST_TYPE_COMPUTE ||
+             type == D3D12_COMMAND_LIST_TYPE_COPY) &&
+            (out.Priority == D3D12_COMMAND_QUEUE_PRIORITY_NORMAL || out.Priority == D3D12_COMMAND_QUEUE_PRIORITY_HIGH);
+      });
     case D3D12_FEATURE_EXISTING_HEAPS:
       return NotSupported<D3D12_FEATURE_DATA_EXISTING_HEAPS>(pFeatureData, DataSize);
     case D3D12_FEATURE_CROSS_NODE:
@@ -1549,19 +1489,17 @@ public:
       return NotSupportedOnNode<D3D12_FEATURE_DATA_PROTECTED_RESOURCE_SESSION_TYPE_COUNT>(pFeatureData, DataSize);
     // D3D12_FEATURE_D3D12_TIGHT_ALIGNMENT (Agility SDK 1.716): resources keep their 64 KiB placement alignment. Unity
     // 6.3 asks for it with the Agility SDK runtime and falls back to D3D11 when the query fails (PEAK, 2026-10-24)
-    case sdk::D3D12_FEATURE_D3D12_TIGHT_ALIGNMENT: {
-      if (DataSize != sizeof(UINT))
-        return E_INVALIDARG;
-      *reinterpret_cast<UINT *>(pFeatureData) = 0; // D3D12_TIGHT_ALIGNMENT_TIER_NOT_SUPPORTED
-      return S_OK;
-    }
-    case D3D12_FEATURE_PROTECTED_RESOURCE_SESSION_TYPES: {
-      if (DataSize != sizeof(D3D12_FEATURE_DATA_PROTECTED_RESOURCE_SESSION_TYPES))
-        return FAIL(E_INVALIDARG);
-      auto *in = reinterpret_cast<D3D12_FEATURE_DATA_PROTECTED_RESOURCE_SESSION_TYPES *>(pFeatureData);
-      /* there are no types, so the count asked for must be 0 */
-      return in->NodeIndex || in->Count ? FAIL(E_INVALIDARG) : S_OK;
-    }
+    case sdk::D3D12_FEATURE_D3D12_TIGHT_ALIGNMENT:
+      return CheckFeature<UINT>(pFeatureData, DataSize, [](UINT &out) {
+        out = 0; // D3D12_TIGHT_ALIGNMENT_TIER_NOT_SUPPORTED
+      });
+    case D3D12_FEATURE_PROTECTED_RESOURCE_SESSION_TYPES:
+      return CheckFeature<D3D12_FEATURE_DATA_PROTECTED_RESOURCE_SESSION_TYPES>(
+          pFeatureData, DataSize, [](const auto &in) -> HRESULT {
+            /* there are no types, so the count asked for must be 0 */
+            return in.NodeIndex || in.Count ? FAIL(E_INVALIDARG) : S_OK;
+          }
+      );
     default:
       break;
     }
@@ -1636,6 +1574,22 @@ public:
     return desc;
   }
 
+  // ID3D12Device15's TryCreate*: the view Create* makes, and E_INVALIDARG where the device refused it (the slot then
+  // holds a null view, as after Create*)
+  template <typename CreateFn, typename NullFn>
+  HRESULT
+  TryCreateView(ID3D12Resource *pResource, CreateFn &&create, NullFn &&add_null) {
+    if (!pResource) {
+      add_null(false);
+      return S_OK;
+    }
+    if (FAILED(create(*static_cast<MTLD3D12Resource *>(pResource)))) {
+      add_null(true);
+      return E_INVALIDARG;
+    }
+    return S_OK;
+  }
+
   void STDMETHODCALLTYPE
   CreateShaderResourceView(
       ID3D12Resource *pResource, const D3D12_SHADER_RESOURCE_VIEW_DESC *pDesc, D3D12_CPU_DESCRIPTOR_HANDLE Descriptor
@@ -1643,28 +1597,27 @@ public:
     TryCreateShaderResourceView(pResource, pDesc, Descriptor);
   };
 
-  // ID3D12Device15's TryCreate*: the view Create* makes, and E_INVALIDARG where the device refused it (the slot then
-  // holds a null view, as after Create*)
   HRESULT STDMETHODCALLTYPE
   TryCreateShaderResourceView(
       ID3D12Resource *pResource, const D3D12_SHADER_RESOURCE_VIEW_DESC *pDesc, D3D12_CPU_DESCRIPTOR_HANDLE Descriptor
   ) final {
-    if (!pResource || (pDesc && pDesc->ViewDimension == D3D12_SRV_DIMENSION_RAYTRACING_ACCELERATION_STRUCTURE)) {
+    if (pDesc && pDesc->ViewDimension == D3D12_SRV_DIMENSION_RAYTRACING_ACCELERATION_STRUCTURE) {
       auto [Heap, Index] = GetShaderVisibleDescriptorHeap(this, Descriptor);
-      if (pDesc && pDesc->ViewDimension == D3D12_SRV_DIMENSION_RAYTRACING_ACCELERATION_STRUCTURE)
-        Heap->AddAccelerationStructureView(Index, pDesc->RaytracingAccelerationStructure.Location);
-      else
-        Heap->AddShaderResourceView(Index, pDesc);
+      Heap->AddAccelerationStructureView(Index, pDesc->RaytracingAccelerationStructure.Location);
       return S_OK;
     }
-    auto d3d12res = static_cast<MTLD3D12Resource *>(pResource);
-    if (FAILED(d3d12res->CreateShaderResourceView(pDesc, Descriptor))) {
-      auto [Heap, Index] = GetShaderVisibleDescriptorHeap(this, Descriptor);
-      auto null_desc = RefusedViewDesc(pResource, pDesc);
-      Heap->AddShaderResourceView(Index, &null_desc);
-      return E_INVALIDARG;
-    }
-    return S_OK;
+    return TryCreateView(
+        pResource, [&](MTLD3D12Resource &res) { return res.CreateShaderResourceView(pDesc, Descriptor); },
+        [&](bool refused) {
+          auto [Heap, Index] = GetShaderVisibleDescriptorHeap(this, Descriptor);
+          if (refused) {
+            auto null_desc = RefusedViewDesc(pResource, pDesc);
+            Heap->AddShaderResourceView(Index, &null_desc);
+          } else {
+            Heap->AddShaderResourceView(Index, pDesc);
+          }
+        }
+    );
   };
 
   void STDMETHODCALLTYPE
@@ -1680,19 +1633,18 @@ public:
       ID3D12Resource *pResource, ID3D12Resource *pCounter, const D3D12_UNORDERED_ACCESS_VIEW_DESC *pDesc,
       D3D12_CPU_DESCRIPTOR_HANDLE Descriptor
   ) final {
-    if (!pResource) {
-      auto [Heap, Index] = GetShaderVisibleDescriptorHeap(this, Descriptor);
-      Heap->AddUnorderedAccessView(Index, pDesc);
-      return S_OK;
-    }
-    auto d3d12res = static_cast<MTLD3D12Resource *>(pResource);
-    if (FAILED(d3d12res->CreateUnorderedAccessView(pCounter, pDesc, Descriptor))) {
-      auto [Heap, Index] = GetShaderVisibleDescriptorHeap(this, Descriptor);
-      auto null_desc = RefusedViewDesc(pResource, pDesc);
-      Heap->AddUnorderedAccessView(Index, &null_desc);
-      return E_INVALIDARG;
-    }
-    return S_OK;
+    return TryCreateView(
+        pResource, [&](MTLD3D12Resource &res) { return res.CreateUnorderedAccessView(pCounter, pDesc, Descriptor); },
+        [&](bool refused) {
+          auto [Heap, Index] = GetShaderVisibleDescriptorHeap(this, Descriptor);
+          if (refused) {
+            auto null_desc = RefusedViewDesc(pResource, pDesc);
+            Heap->AddUnorderedAccessView(Index, &null_desc);
+          } else {
+            Heap->AddUnorderedAccessView(Index, pDesc);
+          }
+        }
+    );
   };
 
   void STDMETHODCALLTYPE
@@ -1706,18 +1658,13 @@ public:
   TryCreateRenderTargetView(
       ID3D12Resource *pResource, const D3D12_RENDER_TARGET_VIEW_DESC *pDesc, D3D12_CPU_DESCRIPTOR_HANDLE Descriptor
   ) final {
-    if (!pResource) {
-      auto [Heap, Index] = GetRenderTargetHeap(this, Descriptor);
-      Heap->AddRenderTarget(Index, nullptr);
-      return S_OK;
-    }
-    auto d3d12res = static_cast<MTLD3D12Resource *>(pResource);
-    if (FAILED(d3d12res->CreateRenderTargetView(pDesc, Descriptor))) {
-      auto [Heap, Index] = GetRenderTargetHeap(this, Descriptor);
-      Heap->AddRenderTarget(Index, nullptr);
-      return E_INVALIDARG;
-    }
-    return S_OK;
+    return TryCreateView(
+        pResource, [&](MTLD3D12Resource &res) { return res.CreateRenderTargetView(pDesc, Descriptor); },
+        [&](bool) {
+          auto [Heap, Index] = GetRenderTargetHeap(this, Descriptor);
+          Heap->AddRenderTarget(Index, nullptr);
+        }
+    );
   };
 
   void STDMETHODCALLTYPE
@@ -1731,18 +1678,13 @@ public:
   TryCreateDepthStencilView(
       ID3D12Resource *pResource, const D3D12_DEPTH_STENCIL_VIEW_DESC *pDesc, D3D12_CPU_DESCRIPTOR_HANDLE Descriptor
   ) final {
-    if (!pResource) {
-      auto [Heap, Index] = GetRenderTargetHeap(this, Descriptor);
-      Heap->AddRenderTarget(Index, nullptr);
-      return S_OK;
-    }
-    auto d3d12res = static_cast<MTLD3D12Resource *>(pResource);
-    if (FAILED(d3d12res->CreateDepthStencilView(pDesc, Descriptor))) {
-      auto [Heap, Index] = GetRenderTargetHeap(this, Descriptor);
-      Heap->AddRenderTarget(Index, nullptr);
-      return E_INVALIDARG;
-    }
-    return S_OK;
+    return TryCreateView(
+        pResource, [&](MTLD3D12Resource &res) { return res.CreateDepthStencilView(pDesc, Descriptor); },
+        [&](bool) {
+          auto [Heap, Index] = GetRenderTargetHeap(this, Descriptor);
+          Heap->AddRenderTarget(Index, nullptr);
+        }
+    );
   };
 
   void STDMETHODCALLTYPE

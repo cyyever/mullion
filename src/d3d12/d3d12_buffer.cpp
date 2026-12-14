@@ -182,111 +182,101 @@ public:
     return S_OK;
   };
 
-  HRESULT STDMETHODCALLTYPE
-  CreateShaderResourceView(const D3D12_SHADER_RESOURCE_VIEW_DESC *pDesc, D3D12_CPU_DESCRIPTOR_HANDLE Descriptor) override {
-    HRESULT hr;
-    D3D12_SHADER_RESOURCE_VIEW_DESC ViewDesc;
+  template <typename ViewDesc>
+  HRESULT
+  CreateBufferView(
+      const ViewDesc *pDesc, D3D12_CPU_DESCRIPTOR_HANDLE Descriptor, ID3D12Resource *pCounter = nullptr
+  ) {
+    constexpr bool is_uav = std::is_same_v<ViewDesc, D3D12_UNORDERED_ACCESS_VIEW_DESC>;
+    ViewDesc ViewDescVal;
     if (!pDesc) {
-      hr = ExtractEntireResourceViewDescription(desc_, ViewDesc);
+      HRESULT hr = ExtractEntireResourceViewDescription(desc_, ViewDescVal);
       if (FAILED(hr))
         return hr;
     } else {
-      ViewDesc = *pDesc;
+      ViewDescVal = *pDesc;
     }
 
-    if (ViewDesc.ViewDimension != D3D12_SRV_DIMENSION_BUFFER)
-      return FAIL(E_INVALIDARG);
+    if constexpr (is_uav) {
+      if (ViewDescVal.ViewDimension != D3D12_UAV_DIMENSION_BUFFER)
+        return FAIL(E_INVALIDARG);
+    } else {
+      if (ViewDescVal.ViewDimension != D3D12_SRV_DIMENSION_BUFFER)
+        return FAIL(E_INVALIDARG);
+    }
 
     auto [Heap, Index] = GetShaderVisibleDescriptorHeap(device_, Descriptor);
     BufferSlice Slice;
+    constexpr auto raw_flag = is_uav ? UINT(D3D12_BUFFER_UAV_FLAG_RAW) : UINT(D3D12_BUFFER_SRV_FLAG_RAW);
 
-    if (ViewDesc.Format == DXGI_FORMAT_UNKNOWN || ViewDesc.Buffer.Flags & D3D12_BUFFER_SRV_FLAG_RAW) {
-      UINT Stride = (ViewDesc.Buffer.Flags & D3D12_BUFFER_SRV_FLAG_RAW) ? 4 : ViewDesc.Buffer.StructureByteStride;
-      Slice.firstElement = ViewDesc.Buffer.FirstElement;
-      Slice.elementCount = ViewDesc.Buffer.NumElements;
-      Slice.byteOffset = ViewDesc.Buffer.FirstElement * Stride;
-      Slice.byteLength = ViewBytes(ViewDesc.Buffer.NumElements, Stride);
-      return Heap->AddShaderResourceView(Index, *buffer, Slice);
+    if (ViewDescVal.Format == DXGI_FORMAT_UNKNOWN || (ViewDescVal.Buffer.Flags & raw_flag)) {
+      UINT Stride = (ViewDescVal.Buffer.Flags & raw_flag) ? 4 : ViewDescVal.Buffer.StructureByteStride;
+      Slice.firstElement = ViewDescVal.Buffer.FirstElement;
+      Slice.elementCount = ViewDescVal.Buffer.NumElements;
+      Slice.byteOffset = ViewDescVal.Buffer.FirstElement * Stride;
+      Slice.byteLength = ViewBytes(ViewDescVal.Buffer.NumElements, Stride);
+      if constexpr (is_uav) {
+        if (!pCounter)
+          return Heap->AddUnorderedAccessView(Index, *buffer, Slice, nullptr, 0);
+        auto Counter = static_cast<MTLD3D12Buffer *>(pCounter);
+        return Heap->AddUnorderedAccessView(
+            Index, *buffer, Slice, Counter->buffer.ptr(), ViewDescVal.Buffer.CounterOffsetInBytes
+        );
+      } else {
+        return Heap->AddShaderResourceView(Index, *buffer, Slice);
+      }
     }
 
     MTL_DXGI_FORMAT_DESC Format;
-    if (FAILED(MTLQueryDXGIFormat(device_->GetMTLDevice(), ViewDesc.Format, Format)) ||
+    if (FAILED(MTLQueryDXGIFormat(device_->GetMTLDevice(), ViewDescVal.Format, Format)) ||
         (Format.Flag & MTL_DXGI_FORMAT_VIDEO_PLANAR)) {
-      ERR("D3D12Buffer::CreateShaderResourceView: not an ordinary or packed format: ", ViewDesc.Format);
+      ERR(is_uav ? "D3D12Buffer::CreateUnorderedAccessView" : "D3D12Buffer::CreateShaderResourceView",
+          ": not an ordinary or packed format: ", ViewDescVal.Format);
       return E_FAIL;
     }
-    D3D12_FEATURE_DATA_FORMAT_SUPPORT support{.Format=ViewDesc.Format};
+    if constexpr (is_uav) {
+      // R32G32B32 has no typed unordered access (Format support for Direct3D Feature Level 11.0 hardware)
+      if (Format.Flag & MTL_DXGI_FORMAT_EMULATED_RGB32)
+        return FAIL(E_INVALIDARG);
+    }
+    D3D12_FEATURE_DATA_FORMAT_SUPPORT support{.Format = ViewDescVal.Format};
+    constexpr UINT required_support =
+        is_uav ? (D3D12_FORMAT_SUPPORT1_BUFFER | D3D12_FORMAT_SUPPORT1_TYPED_UNORDERED_ACCESS_VIEW)
+               : D3D12_FORMAT_SUPPORT1_BUFFER;
     if (FAILED(device_->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof(support))) ||
-        !(support.Support1 & D3D12_FORMAT_SUPPORT1_BUFFER))
+        (support.Support1 & required_support) != required_support)
       return FAIL(E_INVALIDARG);
-    BufferViewDescriptor view_descriptor{.format=Format.BufferPixelFormat};
-    Slice.firstElement = ViewDesc.Buffer.FirstElement * (Format.BytesPerTexel / MTLGetTexelSize(Format.BufferPixelFormat));
-    Slice.elementCount = ViewDesc.Buffer.NumElements |
-                         (Format.Flag & MTL_DXGI_FORMAT_EMULATED_RGB32 ? SM50_TEXEL_BUFFER_METADATA_RGB32 : 0);
-    Slice.byteOffset = ViewDesc.Buffer.FirstElement * Format.BytesPerTexel;
-    Slice.byteLength = ViewBytes(ViewDesc.Buffer.NumElements, Format.BytesPerTexel);
+
+    BufferViewDescriptor view_descriptor{.format = Format.BufferPixelFormat, .write = is_uav};
+    if constexpr (is_uav) {
+      Slice.firstElement = ViewDescVal.Buffer.FirstElement;
+      Slice.elementCount = ViewDescVal.Buffer.NumElements;
+    } else {
+      Slice.firstElement =
+          ViewDescVal.Buffer.FirstElement * (Format.BytesPerTexel / MTLGetTexelSize(Format.BufferPixelFormat));
+      Slice.elementCount = ViewDescVal.Buffer.NumElements |
+                           (Format.Flag & MTL_DXGI_FORMAT_EMULATED_RGB32 ? SM50_TEXEL_BUFFER_METADATA_RGB32 : 0);
+    }
+    Slice.byteOffset = ViewDescVal.Buffer.FirstElement * Format.BytesPerTexel;
+    Slice.byteLength = ViewBytes(ViewDescVal.Buffer.NumElements, Format.BytesPerTexel);
 
     auto view = buffer->createView(view_descriptor);
-    return Heap->AddShaderResourceView(Index, *buffer, view, Slice);
+    if constexpr (is_uav)
+      return Heap->AddUnorderedAccessView(Index, *buffer, view, Slice);
+    else
+      return Heap->AddShaderResourceView(Index, *buffer, view, Slice);
+  }
+
+  HRESULT STDMETHODCALLTYPE
+  CreateShaderResourceView(const D3D12_SHADER_RESOURCE_VIEW_DESC *pDesc, D3D12_CPU_DESCRIPTOR_HANDLE Descriptor) override {
+    return CreateBufferView(pDesc, Descriptor);
   };
 
   HRESULT STDMETHODCALLTYPE
   CreateUnorderedAccessView(
       ID3D12Resource *pCounter, const D3D12_UNORDERED_ACCESS_VIEW_DESC *pDesc, D3D12_CPU_DESCRIPTOR_HANDLE Descriptor
   ) override {
-    HRESULT hr;
-    D3D12_UNORDERED_ACCESS_VIEW_DESC ViewDesc;
-    if (!pDesc) {
-      hr = ExtractEntireResourceViewDescription(desc_, ViewDesc);
-      if (FAILED(hr))
-        return hr;
-    } else {
-      ViewDesc = *pDesc;
-    }
-
-    if (ViewDesc.ViewDimension != D3D12_UAV_DIMENSION_BUFFER)
-      return FAIL(E_INVALIDARG);
-
-    auto [Heap, Index] = GetShaderVisibleDescriptorHeap(device_, Descriptor);
-    BufferSlice Slice;
-
-    if (ViewDesc.Format == DXGI_FORMAT_UNKNOWN || ViewDesc.Buffer.Flags & D3D12_BUFFER_UAV_FLAG_RAW) {
-      UINT Stride = (ViewDesc.Buffer.Flags & D3D12_BUFFER_UAV_FLAG_RAW) ? 4 : ViewDesc.Buffer.StructureByteStride;
-      Slice.firstElement = ViewDesc.Buffer.FirstElement;
-      Slice.elementCount = ViewDesc.Buffer.NumElements;
-      Slice.byteOffset = ViewDesc.Buffer.FirstElement * Stride;
-      Slice.byteLength = ViewBytes(ViewDesc.Buffer.NumElements, Stride);
-      if (!pCounter)
-        return Heap->AddUnorderedAccessView(Index, *buffer, Slice, nullptr, 0);
-
-      auto Counter = static_cast<MTLD3D12Buffer *>(pCounter);
-      return Heap->AddUnorderedAccessView(
-          Index, *buffer, Slice, Counter->buffer.ptr(), ViewDesc.Buffer.CounterOffsetInBytes
-      );
-    }
-
-    MTL_DXGI_FORMAT_DESC Format;
-    if (FAILED(MTLQueryDXGIFormat(device_->GetMTLDevice(), ViewDesc.Format, Format)) ||
-        (Format.Flag & MTL_DXGI_FORMAT_VIDEO_PLANAR)) {
-      ERR("D3D12Buffer::CreateUnorderedAccessView: not an ordinary or packed format: ", ViewDesc.Format);
-      return E_FAIL;
-    }
-    // R32G32B32 has no typed unordered access (Format support for Direct3D Feature Level 11.0 hardware)
-    if (Format.Flag & MTL_DXGI_FORMAT_EMULATED_RGB32)
-      return FAIL(E_INVALIDARG);
-    D3D12_FEATURE_DATA_FORMAT_SUPPORT support{.Format=ViewDesc.Format};
-    if (FAILED(device_->CheckFeatureSupport(D3D12_FEATURE_FORMAT_SUPPORT, &support, sizeof(support))) ||
-        !(support.Support1 & D3D12_FORMAT_SUPPORT1_BUFFER) ||
-        !(support.Support1 & D3D12_FORMAT_SUPPORT1_TYPED_UNORDERED_ACCESS_VIEW))
-      return FAIL(E_INVALIDARG);
-    BufferViewDescriptor view_descriptor{.format=Format.BufferPixelFormat, .write=true};
-    Slice.firstElement = ViewDesc.Buffer.FirstElement;
-    Slice.elementCount = ViewDesc.Buffer.NumElements;
-    Slice.byteOffset = ViewDesc.Buffer.FirstElement * Format.BytesPerTexel;
-    Slice.byteLength = ViewBytes(ViewDesc.Buffer.NumElements, Format.BytesPerTexel);
-
-    auto view = buffer->createView(view_descriptor);
-    return Heap->AddUnorderedAccessView(Index, *buffer, view, Slice);
+    return CreateBufferView(pDesc, Descriptor, pCounter);
   };
 
   HRESULT STDMETHODCALLTYPE

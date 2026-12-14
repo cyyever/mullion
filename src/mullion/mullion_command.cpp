@@ -44,32 +44,17 @@ EmulatedCommandContext::EmulatedCommandContext(WMT::Device device, InternalComma
   CREATE_PIPELINE(clear_texture_buffer_float);
 
 
-  auto gs_draw_arguments_marshal_vs = library.newFunction("gs_draw_arguments_marshal");
-  {
-    WMTRenderPipelineInfo gs_marshal_pipeline;
-    WMT::InitializeRenderPipelineInfo(gs_marshal_pipeline);
-    gs_marshal_pipeline.vertex_function = gs_draw_arguments_marshal_vs;
-    gs_marshal_pipeline.rasterization_enabled = false;
-    gs_draw_arguments_marshal = device.newRenderPipelineState(gs_marshal_pipeline, error);
-  }
-
-  auto draw_auto_arguments_marshal_vs = library.newFunction("draw_auto_arguments_marshal");
-  {
-    WMTRenderPipelineInfo draw_auto_marshal_pipeline;
-    WMT::InitializeRenderPipelineInfo(draw_auto_marshal_pipeline);
-    draw_auto_marshal_pipeline.vertex_function = draw_auto_arguments_marshal_vs;
-    draw_auto_marshal_pipeline.rasterization_enabled = false;
-    draw_auto_arguments_marshal = device.newRenderPipelineState(draw_auto_marshal_pipeline, error);
-  }
-
-  auto ts_draw_arguments_marshal_vs = library.newFunction("ts_draw_arguments_marshal");
-  {
-    WMTRenderPipelineInfo ts_marshal_pipeline;
-    WMT::InitializeRenderPipelineInfo(ts_marshal_pipeline);
-    ts_marshal_pipeline.vertex_function = ts_draw_arguments_marshal_vs;
-    ts_marshal_pipeline.rasterization_enabled = false;
-    ts_draw_arguments_marshal = device.newRenderPipelineState(ts_marshal_pipeline, error);
-  }
+  auto make_marshal_pipeline = [&](const char *name) {
+    auto vs = library.newFunction(name);
+    WMTRenderPipelineInfo info;
+    WMT::InitializeRenderPipelineInfo(info);
+    info.vertex_function = vs;
+    info.rasterization_enabled = false;
+    return device.newRenderPipelineState(info, error);
+  };
+  gs_draw_arguments_marshal = make_marshal_pipeline("gs_draw_arguments_marshal");
+  draw_auto_arguments_marshal = make_marshal_pipeline("draw_auto_arguments_marshal");
+  ts_draw_arguments_marshal = make_marshal_pipeline("ts_draw_arguments_marshal");
 }
 
 WMT::RenderPipelineState InternalCommandLibrary::PipelineStatistics(bool scan) {

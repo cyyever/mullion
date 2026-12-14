@@ -496,30 +496,20 @@ public:
       ArgumentEncodingContext &enc, WMT::Texture texture, const D3D11_UNORDERED_ACCESS_VIEW_DESC &desc,
       const std::array<Value, 4> &value
   ) {
-    constexpr bool floats = std::is_same_v<Value, float>;
     auto &cmd = enc.emulated_cmd;
     switch (desc.ViewDimension) {
     default:
       break;
     case D3D11_UAV_DIMENSION_TEXTURE1D:
     case D3D11_UAV_DIMENSION_TEXTURE2D:
-      if constexpr (floats)
-        cmd.ClearTexture2DFloat(texture, value);
-      else
-        cmd.ClearTexture2DUint(texture, value);
+      cmd.ClearTexture2D(texture, value);
       break;
     case D3D11_UAV_DIMENSION_TEXTURE1DARRAY:
     case D3D11_UAV_DIMENSION_TEXTURE2DARRAY:
-      if constexpr (floats)
-        cmd.ClearTexture2DArrayFloat(texture, value);
-      else
-        cmd.ClearTexture2DArrayUint(texture, value);
+      cmd.ClearTexture2DArray(texture, value);
       break;
     case D3D11_UAV_DIMENSION_TEXTURE3D:
-      if constexpr (floats)
-        cmd.ClearTexture3DFloat(texture, value, desc.Texture3D.FirstWSlice, desc.Texture3D.WSize);
-      else
-        cmd.ClearTexture3DUint(texture, value, desc.Texture3D.FirstWSlice, desc.Texture3D.WSize);
+      cmd.ClearTexture3D(texture, value, desc.Texture3D.FirstWSlice, desc.Texture3D.WSize);
       break;
     }
   }
@@ -552,10 +542,10 @@ public:
             format = desc.Format](ArgumentEncodingContext &enc) {
         if (is_raw || format == DXGI_FORMAT_UNKNOWN) {
           auto [buffer_alloc, offset] = enc.access(buffer, slice.byteOffset, slice.byteLength, ResourceAccess::Write);
-          enc.emulated_cmd.ClearBufferUint(buffer_alloc->buffer(), slice.byteOffset + offset, slice.byteLength >> 2, value);
+          enc.emulated_cmd.ClearBuffer(buffer_alloc->buffer(), slice.byteOffset + offset, slice.byteLength >> 2, value);
         } else {
           auto [view, first] = enc.accessView(buffer, viewId, ResourceAccess::Write, slice.firstElement);
-          enc.emulated_cmd.ClearTextureBufferUint(
+          enc.emulated_cmd.ClearTextureBuffer(
               view.texture, first, slice.elementCount, ClearUAV<ArgumentEncodingContext>::clearColor(value, typed)
           );
         }
@@ -625,10 +615,10 @@ public:
             format = desc.Format](ArgumentEncodingContext &enc) {
         if (is_raw || format == DXGI_FORMAT_UNKNOWN) {
           auto [buffer_alloc, offset] = enc.access(buffer, slice.byteOffset, slice.byteLength, ResourceAccess::Write);
-          enc.emulated_cmd.ClearBufferFloat(buffer_alloc->buffer(), slice.byteOffset + offset, slice.byteLength >> 2, value);
+          enc.emulated_cmd.ClearBuffer(buffer_alloc->buffer(), slice.byteOffset + offset, slice.byteLength >> 2, value);
         } else {
           auto [view, first] = enc.accessView(buffer, viewId, ResourceAccess::Write, slice.firstElement);
-          enc.emulated_cmd.ClearTextureBufferFloat(view.texture, first, slice.elementCount, value);
+          enc.emulated_cmd.ClearTextureBuffer(view.texture, first, slice.elementCount, value);
         }
       });
     else

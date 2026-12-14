@@ -56,19 +56,17 @@ inline bool IsSupportedVideoDecoderProfile(const GUID &guid, uint32_t *codec_out
   return false;
 }
 
-class D3D11VideoDecoderOutputView final : public ComObject<ID3D11VideoDecoderOutputView> {
+template <typename Interface, typename... ExtraIIDs>
+class D3D11VideoDeviceChild : public ComObject<Interface> {
 public:
-  D3D11VideoDecoderOutputView(
-      ID3D11Device *device, ID3D11Texture2D *texture, const D3D11_VIDEO_DECODER_OUTPUT_VIEW_DESC &desc
-  )
-      : device_(device), texture_(texture), desc_(desc) {}
+  explicit D3D11VideoDeviceChild(ID3D11Device *device) : device_(device) {}
 
   HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **ppvObject) final {
     if (!ppvObject)
       return E_POINTER;
     *ppvObject = nullptr;
-    if (riid == __uuidof(IUnknown) || riid == __uuidof(ID3D11DeviceChild) || riid == __uuidof(ID3D11View) ||
-        riid == __uuidof(ID3D11VideoDecoderOutputView)) {
+    if (riid == __uuidof(IUnknown) || riid == __uuidof(ID3D11DeviceChild) || riid == __uuidof(Interface) ||
+        ((riid == __uuidof(ExtraIIDs)) || ...)) {
       *ppvObject = ref(this);
       return S_OK;
     }
@@ -92,33 +90,52 @@ public:
     return private_data_.setInterface(guid, pData);
   }
 
+protected:
+  Com<ID3D11Device> device_;
+
+private:
+  ComPrivateData private_data_;
+};
+
+template <typename Interface, typename Desc>
+class D3D11VideoView final : public D3D11VideoDeviceChild<Interface, ID3D11View> {
+public:
+  D3D11VideoView(ID3D11Device *device, ID3D11Texture2D *texture, const Desc &desc)
+      : D3D11VideoDeviceChild<Interface, ID3D11View>(device), texture_(texture), desc_(desc) {}
+
   void STDMETHODCALLTYPE GetResource(ID3D11Resource **ppResource) final {
     if (ppResource)
       *ppResource = texture_.ref();
   }
 
-  void STDMETHODCALLTYPE GetDesc(D3D11_VIDEO_DECODER_OUTPUT_VIEW_DESC *pDesc) final {
+  void STDMETHODCALLTYPE GetDesc(Desc *pDesc) final {
     if (pDesc)
       *pDesc = desc_;
   }
 
   ID3D11Texture2D *GetTexture() const { return texture_.ptr(); }
-  UINT GetArraySlice() const { return desc_.Texture2D.ArraySlice; }
+  UINT GetArraySlice() const {
+    if constexpr (std::is_same_v<Desc, D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC>)
+      return desc_.ViewDimension == D3D11_VPOV_DIMENSION_TEXTURE2DARRAY ? desc_.Texture2DArray.FirstArraySlice : 0;
+    else
+      return desc_.Texture2D.ArraySlice;
+  }
 
 private:
-  Com<ID3D11Device> device_;
   Com<ID3D11Texture2D> texture_;
-  D3D11_VIDEO_DECODER_OUTPUT_VIEW_DESC desc_;
-  ComPrivateData private_data_;
+  Desc desc_;
 };
 
-class D3D11VideoDecoder final : public ComObject<ID3D11VideoDecoder> {
+using D3D11VideoDecoderOutputView =
+    D3D11VideoView<ID3D11VideoDecoderOutputView, D3D11_VIDEO_DECODER_OUTPUT_VIEW_DESC>;
+
+class D3D11VideoDecoder final : public D3D11VideoDeviceChild<ID3D11VideoDecoder> {
 public:
   D3D11VideoDecoder(
       ID3D11Device *device, ResourceInitializer *initializer, const D3D11_VIDEO_DECODER_DESC &desc,
       const D3D11_VIDEO_DECODER_CONFIG &config, obj_handle_t vt_decoder
   )
-      : device_(device), initializer_(initializer), desc_(desc), config_(config), vt_decoder_(vt_decoder) {
+      : D3D11VideoDeviceChild(device), initializer_(initializer), desc_(desc), config_(config), vt_decoder_(vt_decoder) {
     pic_params_buf_.resize(4096);
     qmatrix_buf_.resize(1024);
     slice_buf_.resize(65536);
@@ -128,34 +145,6 @@ public:
   ~D3D11VideoDecoder() final {
     if (vt_decoder_)
       WMTVideoDecoderDestroy(vt_decoder_);
-  }
-
-  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **ppvObject) final {
-    if (!ppvObject)
-      return E_POINTER;
-    *ppvObject = nullptr;
-    if (riid == __uuidof(IUnknown) || riid == __uuidof(ID3D11DeviceChild) || riid == __uuidof(ID3D11VideoDecoder)) {
-      *ppvObject = ref(this);
-      return S_OK;
-    }
-    return E_NOINTERFACE;
-  }
-
-  void STDMETHODCALLTYPE GetDevice(ID3D11Device **ppDevice) final {
-    if (ppDevice)
-      *ppDevice = device_.ref();
-  }
-
-  HRESULT STDMETHODCALLTYPE GetPrivateData(REFGUID guid, UINT *pDataSize, void *pData) final {
-    return private_data_.getData(guid, pDataSize, pData);
-  }
-
-  HRESULT STDMETHODCALLTYPE SetPrivateData(REFGUID guid, UINT DataSize, const void *pData) final {
-    return private_data_.setData(guid, DataSize, pData);
-  }
-
-  HRESULT STDMETHODCALLTYPE SetPrivateDataInterface(REFGUID guid, const IUnknown *pData) final {
-    return private_data_.setInterface(guid, pData);
   }
 
   HRESULT STDMETHODCALLTYPE
@@ -334,12 +323,10 @@ public:
   }
 
 private:
-  Com<ID3D11Device> device_;
   ResourceInitializer *initializer_ = nullptr;
   D3D11_VIDEO_DECODER_DESC desc_;
   D3D11_VIDEO_DECODER_CONFIG config_;
   obj_handle_t vt_decoder_ = 0;
-  ComPrivateData private_data_;
 
   Com<D3D11VideoDecoderOutputView> current_view_;
   std::vector<uint8_t> pic_params_buf_;
@@ -368,140 +355,16 @@ inline bool IsSupportedVideoProcessorFormat(DXGI_FORMAT format) {
   }
 }
 
-class D3D11VideoProcessorInputView final : public ComObject<ID3D11VideoProcessorInputView> {
-public:
-  D3D11VideoProcessorInputView(
-      ID3D11Device *device, ID3D11Texture2D *texture, const D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC &desc
-  )
-      : device_(device), texture_(texture), desc_(desc) {}
+using D3D11VideoProcessorInputView =
+    D3D11VideoView<ID3D11VideoProcessorInputView, D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC>;
+using D3D11VideoProcessorOutputView =
+    D3D11VideoView<ID3D11VideoProcessorOutputView, D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC>;
 
-  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **ppvObject) final {
-    if (!ppvObject)
-      return E_POINTER;
-    *ppvObject = nullptr;
-    if (riid == __uuidof(IUnknown) || riid == __uuidof(ID3D11DeviceChild) || riid == __uuidof(ID3D11View) ||
-        riid == __uuidof(ID3D11VideoProcessorInputView)) {
-      *ppvObject = ref(this);
-      return S_OK;
-    }
-    return E_NOINTERFACE;
-  }
-
-  void STDMETHODCALLTYPE GetDevice(ID3D11Device **ppDevice) final {
-    if (ppDevice)
-      *ppDevice = device_.ref();
-  }
-  HRESULT STDMETHODCALLTYPE GetPrivateData(REFGUID guid, UINT *pDataSize, void *pData) final {
-    return private_data_.getData(guid, pDataSize, pData);
-  }
-  HRESULT STDMETHODCALLTYPE SetPrivateData(REFGUID guid, UINT DataSize, const void *pData) final {
-    return private_data_.setData(guid, DataSize, pData);
-  }
-  HRESULT STDMETHODCALLTYPE SetPrivateDataInterface(REFGUID guid, const IUnknown *pData) final {
-    return private_data_.setInterface(guid, pData);
-  }
-  void STDMETHODCALLTYPE GetResource(ID3D11Resource **ppResource) final {
-    if (ppResource)
-      *ppResource = texture_.ref();
-  }
-  void STDMETHODCALLTYPE GetDesc(D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC *pDesc) final {
-    if (pDesc)
-      *pDesc = desc_;
-  }
-
-  ID3D11Texture2D *GetTexture() const { return texture_.ptr(); }
-  UINT GetArraySlice() const { return desc_.Texture2D.ArraySlice; }
-
-private:
-  Com<ID3D11Device> device_;
-  Com<ID3D11Texture2D> texture_;
-  D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC desc_;
-  ComPrivateData private_data_;
-};
-
-class D3D11VideoProcessorOutputView final : public ComObject<ID3D11VideoProcessorOutputView> {
-public:
-  D3D11VideoProcessorOutputView(
-      ID3D11Device *device, ID3D11Texture2D *texture, const D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC &desc
-  )
-      : device_(device), texture_(texture), desc_(desc) {}
-
-  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **ppvObject) final {
-    if (!ppvObject)
-      return E_POINTER;
-    *ppvObject = nullptr;
-    if (riid == __uuidof(IUnknown) || riid == __uuidof(ID3D11DeviceChild) || riid == __uuidof(ID3D11View) ||
-        riid == __uuidof(ID3D11VideoProcessorOutputView)) {
-      *ppvObject = ref(this);
-      return S_OK;
-    }
-    return E_NOINTERFACE;
-  }
-
-  void STDMETHODCALLTYPE GetDevice(ID3D11Device **ppDevice) final {
-    if (ppDevice)
-      *ppDevice = device_.ref();
-  }
-  HRESULT STDMETHODCALLTYPE GetPrivateData(REFGUID guid, UINT *pDataSize, void *pData) final {
-    return private_data_.getData(guid, pDataSize, pData);
-  }
-  HRESULT STDMETHODCALLTYPE SetPrivateData(REFGUID guid, UINT DataSize, const void *pData) final {
-    return private_data_.setData(guid, DataSize, pData);
-  }
-  HRESULT STDMETHODCALLTYPE SetPrivateDataInterface(REFGUID guid, const IUnknown *pData) final {
-    return private_data_.setInterface(guid, pData);
-  }
-  void STDMETHODCALLTYPE GetResource(ID3D11Resource **ppResource) final {
-    if (ppResource)
-      *ppResource = texture_.ref();
-  }
-  void STDMETHODCALLTYPE GetDesc(D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC *pDesc) final {
-    if (pDesc)
-      *pDesc = desc_;
-  }
-
-  ID3D11Texture2D *GetTexture() const { return texture_.ptr(); }
-  UINT GetArraySlice() const {
-    return desc_.ViewDimension == D3D11_VPOV_DIMENSION_TEXTURE2DARRAY ? desc_.Texture2DArray.FirstArraySlice : 0;
-  }
-
-private:
-  Com<ID3D11Device> device_;
-  Com<ID3D11Texture2D> texture_;
-  D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC desc_;
-  ComPrivateData private_data_;
-};
-
-class D3D11VideoProcessorEnumerator final : public ComObject<ID3D11VideoProcessorEnumerator1> {
+class D3D11VideoProcessorEnumerator final
+    : public D3D11VideoDeviceChild<ID3D11VideoProcessorEnumerator1, ID3D11VideoProcessorEnumerator> {
 public:
   D3D11VideoProcessorEnumerator(ID3D11Device *device, const D3D11_VIDEO_PROCESSOR_CONTENT_DESC &desc)
-      : device_(device), desc_(desc) {}
-
-  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **ppvObject) final {
-    if (!ppvObject)
-      return E_POINTER;
-    *ppvObject = nullptr;
-    if (riid == __uuidof(IUnknown) || riid == __uuidof(ID3D11DeviceChild) ||
-        riid == __uuidof(ID3D11VideoProcessorEnumerator) || riid == __uuidof(ID3D11VideoProcessorEnumerator1)) {
-      *ppvObject = ref(this);
-      return S_OK;
-    }
-    return E_NOINTERFACE;
-  }
-
-  void STDMETHODCALLTYPE GetDevice(ID3D11Device **ppDevice) final {
-    if (ppDevice)
-      *ppDevice = device_.ref();
-  }
-  HRESULT STDMETHODCALLTYPE GetPrivateData(REFGUID guid, UINT *pDataSize, void *pData) final {
-    return private_data_.getData(guid, pDataSize, pData);
-  }
-  HRESULT STDMETHODCALLTYPE SetPrivateData(REFGUID guid, UINT DataSize, const void *pData) final {
-    return private_data_.setData(guid, DataSize, pData);
-  }
-  HRESULT STDMETHODCALLTYPE SetPrivateDataInterface(REFGUID guid, const IUnknown *pData) final {
-    return private_data_.setInterface(guid, pData);
-  }
+      : D3D11VideoDeviceChild(device), desc_(desc) {}
 
   HRESULT STDMETHODCALLTYPE GetVideoProcessorContentDesc(D3D11_VIDEO_PROCESSOR_CONTENT_DESC *pContentDesc) final {
     if (!pContentDesc)
@@ -575,43 +438,16 @@ public:
   const D3D11_VIDEO_PROCESSOR_CONTENT_DESC &ContentDesc() const { return desc_; }
 
 private:
-  Com<ID3D11Device> device_;
   D3D11_VIDEO_PROCESSOR_CONTENT_DESC desc_;
-  ComPrivateData private_data_;
 };
 
-class D3D11VideoProcessor final : public ComObject<ID3D11VideoProcessor> {
+class D3D11VideoProcessor final : public D3D11VideoDeviceChild<ID3D11VideoProcessor> {
 public:
   D3D11VideoProcessor(
       ID3D11Device *device, obj_handle_t mtl_device, ResourceInitializer *initializer,
       const D3D11_VIDEO_PROCESSOR_CONTENT_DESC &desc
   )
-      : device_(device), mtl_device_(mtl_device), initializer_(initializer), desc_(desc) {}
-
-  HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void **ppvObject) final {
-    if (!ppvObject)
-      return E_POINTER;
-    *ppvObject = nullptr;
-    if (riid == __uuidof(IUnknown) || riid == __uuidof(ID3D11DeviceChild) || riid == __uuidof(ID3D11VideoProcessor)) {
-      *ppvObject = ref(this);
-      return S_OK;
-    }
-    return E_NOINTERFACE;
-  }
-
-  void STDMETHODCALLTYPE GetDevice(ID3D11Device **ppDevice) final {
-    if (ppDevice)
-      *ppDevice = device_.ref();
-  }
-  HRESULT STDMETHODCALLTYPE GetPrivateData(REFGUID guid, UINT *pDataSize, void *pData) final {
-    return private_data_.getData(guid, pDataSize, pData);
-  }
-  HRESULT STDMETHODCALLTYPE SetPrivateData(REFGUID guid, UINT DataSize, const void *pData) final {
-    return private_data_.setData(guid, DataSize, pData);
-  }
-  HRESULT STDMETHODCALLTYPE SetPrivateDataInterface(REFGUID guid, const IUnknown *pData) final {
-    return private_data_.setInterface(guid, pData);
-  }
+      : D3D11VideoDeviceChild(device), mtl_device_(mtl_device), initializer_(initializer), desc_(desc) {}
 
   void STDMETHODCALLTYPE GetContentDesc(D3D11_VIDEO_PROCESSOR_CONTENT_DESC *pDesc) final {
     if (pDesc)
@@ -772,11 +608,9 @@ public:
   }
 
 private:
-  Com<ID3D11Device> device_;
   obj_handle_t mtl_device_ = 0;
   ResourceInitializer *initializer_ = nullptr;
   D3D11_VIDEO_PROCESSOR_CONTENT_DESC desc_;
-  ComPrivateData private_data_;
 
   D3D11_VIDEO_PROCESSOR_COLOR_SPACE stream_cs_{};
   D3D11_VIDEO_PROCESSOR_COLOR_SPACE output_cs_{};
