@@ -81,6 +81,7 @@ struct Probe {
   ComPtr<ID3D11RasterizerState> rasters[4];
   ComPtr<ID3D11Texture2D> targets[4];
   ComPtr<ID3D11RenderTargetView> rtvs[4];
+  ComPtr<ID3D11ShaderResourceView> target_srvs[4];
   ComPtr<ID3D11Query> occlusion[500];
   ComPtr<ID3D11Query> timestamps[3][200], timestamp_disjoint[3];
   ComPtr<ID3D11DeviceContext> deferred[8];
@@ -94,6 +95,7 @@ struct Probe {
 } p;
 
 static ComPtr<ID3D11DepthStencilView> msaa_dsv;
+static ComPtr<ID3D11DepthStencilView> unity_dsv;
 
 // msaa_resolve's frame: the 4x target drawn and resolved, then discarded with its depth where `discard`
 static void
@@ -224,6 +226,7 @@ setup() {
     CHECK(p.device->CreateRasterizerState(&raster, &p.rasters[i]));
     p.targets[i] = make_texture(1280, 720, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE);
     CHECK(p.device->CreateRenderTargetView(p.targets[i].Get(), nullptr, &p.rtvs[i]));
+    CHECK(p.device->CreateShaderResourceView(p.targets[i].Get(), nullptr, &p.target_srvs[i]));
   }
   for (auto &query : p.occlusion) {
     D3D11_QUERY_DESC desc{D3D11_QUERY_OCCLUSION};
@@ -770,6 +773,104 @@ scenes() {
              c()->OMSetBlendState(p.blends[i / 10 % 4].Get(), factor, ~0u);
            c()->Draw(4, 0);
          }
+       }},
+      {.name = "unity_frame",
+       .description = "a Unity D3D11-shaped frame: 400-draw depth shadow pass, 800 opaque draws across 4 deferred "
+                      "contexts, 4 ping-pong post passes and 300 blended UI quads",
+       .init =
+           [] {
+             for (UINT k = 0; k < 4; k++)
+               if (!p.deferred[k])
+                 CHECK(p.device->CreateDeferredContext(0, &p.deferred[k]));
+             D3D11_TEXTURE2D_DESC depth{
+                 .Width = 1280,
+                 .Height = 720,
+                 .MipLevels = 1,
+                 .ArraySize = 1,
+                 .Format = DXGI_FORMAT_D32_FLOAT,
+                 .SampleDesc = {.Count = 1, .Quality = 0},
+                 .Usage = D3D11_USAGE_DEFAULT,
+                 .BindFlags = D3D11_BIND_DEPTH_STENCIL,
+             };
+             ComPtr<ID3D11Texture2D> depth_tex;
+             CHECK(p.device->CreateTexture2D(&depth, nullptr, &depth_tex));
+             CHECK(p.device->CreateDepthStencilView(depth_tex.Get(), nullptr, &unity_dsv));
+           },
+       .frame =
+           [c](UINT) {
+             float clear[4] = {0.1f, 0.2f, 0.3f, 1};
+             float factor[4] = {1, 1, 1, 1};
+             ID3D11ShaderResourceView *none = nullptr;
+             D3D11_VIEWPORT vp720{.TopLeftX = 0, .TopLeftY = 0, .Width = 1280, .Height = 720, .MinDepth = 0, .MaxDepth = 1};
+             D3D11_VIEWPORT vp1080{.TopLeftX = 0, .TopLeftY = 0, .Width = 1920, .Height = 1080, .MinDepth = 0, .MaxDepth = 1};
+         // Shadow pass (depth-only, 400 draws with dynamic CB updates).
+         c()->PSSetShaderResources(0, 1, &none);
+         c()->OMSetRenderTargets(0, nullptr, p.dsv.Get());
+         c()->ClearDepthStencilView(p.dsv.Get(), D3D11_CLEAR_DEPTH, 1, 0);
+         c()->RSSetViewports(1, &vp1080);
+         c()->VSSetShader(p.vs.Get(), nullptr, 0);
+         c()->PSSetShader(nullptr, nullptr, 0);
+         c()->VSSetConstantBuffers(0, 1, p.dynamic_cb.GetAddressOf());
+         for (UINT i = 0; i < 400; i++) {
+           D3D11_MAPPED_SUBRESOURCE mapped;
+           c()->Map(p.dynamic_cb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
+           draw_constants(static_cast<float *>(mapped.pData), i);
+           c()->Unmap(p.dynamic_cb.Get(), 0);
+           c()->Draw(4, 0);
+         }
+         // Opaque pass into target 0 via 4 deferred contexts (200 draws each, Unity ClientWorkerJobs shape).
+         c()->OMSetRenderTargets(1, p.rtvs[0].GetAddressOf(), unity_dsv.Get());
+         c()->ClearRenderTargetView(p.rtvs[0].Get(), clear);
+         c()->ClearDepthStencilView(unity_dsv.Get(), D3D11_CLEAR_DEPTH, 1, 0);
+         for (UINT k = 0; k < 4; k++) {
+           auto *d = p.deferred[k].Get();
+           d->OMSetRenderTargets(1, p.rtvs[0].GetAddressOf(), unity_dsv.Get());
+           d->RSSetViewports(1, &vp720);
+           d->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
+           d->VSSetShader(p.vs.Get(), nullptr, 0);
+           d->PSSetSamplers(0, 1, p.sampler.GetAddressOf());
+           for (UINT i = 0; i < 200; i++) {
+             UINT idx = k * 200 + i;
+             d->VSSetConstantBuffers(0, 1, p.cbs[idx % 64].GetAddressOf());
+             d->PSSetConstantBuffers(0, 1, p.cbs[idx % 64].GetAddressOf());
+             d->PSSetShader(idx % 4 ? p.ps_tex.Get() : p.ps[idx % 8].Get(), nullptr, 0);
+             d->PSSetShaderResources(0, 1, p.srvs[idx % 16].GetAddressOf());
+             d->Draw(4, 0);
+           }
+           ComPtr<ID3D11CommandList> list;
+           CHECK(d->FinishCommandList(FALSE, &list));
+           c()->ExecuteCommandList(list.Get(), TRUE);
+         }
+         // 4 ping-pong post-processing passes sampling the previous target.
+         c()->RSSetViewports(1, &vp720);
+         c()->PSSetShader(p.ps_tex.Get(), nullptr, 0);
+         c()->PSSetSamplers(0, 1, p.sampler.GetAddressOf());
+         for (UINT pass = 0; pass < 4; pass++) {
+           UINT src = pass % 2;
+           UINT dst = (pass + 1) % 2;
+           c()->PSSetShaderResources(0, 1, &none);
+           c()->OMSetRenderTargets(1, p.rtvs[dst].GetAddressOf(), nullptr);
+           c()->PSSetShaderResources(0, 1, p.target_srvs[src].GetAddressOf());
+           c()->VSSetConstantBuffers(0, 1, p.cbs[pass].GetAddressOf());
+           c()->Draw(4, 0);
+         }
+         // Composite + 300 blended UI quads into main target.
+         c()->PSSetShaderResources(0, 1, &none);
+         c()->OMSetRenderTargets(1, p.rtv.GetAddressOf(), p.dsv.Get());
+         c()->RSSetViewports(1, &vp1080);
+         c()->PSSetShaderResources(0, 1, p.target_srvs[0].GetAddressOf());
+         c()->Draw(4, 0);
+         c()->OMSetBlendState(p.blends[1].Get(), factor, ~0u);
+         c()->VSSetConstantBuffers(0, 1, p.dynamic_cb.GetAddressOf());
+         for (UINT i = 0; i < 300; i++) {
+           D3D11_MAPPED_SUBRESOURCE mapped;
+           c()->Map(p.dynamic_cb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
+           draw_constants(static_cast<float *>(mapped.pData), i);
+           c()->Unmap(p.dynamic_cb.Get(), 0);
+           c()->PSSetShaderResources(0, 1, p.srvs[i % 16].GetAddressOf());
+           c()->Draw(4, 0);
+         }
+         c()->OMSetBlendState(nullptr, factor, ~0u);
        }},
   };
 }

@@ -151,6 +151,85 @@ class UnityTests(unittest.TestCase):
         with patch("builtins.print"):
             unity.compare(self.out / "old", self.out / "new", 10)
 
+    def test_benchmark_metrics_and_blank_frame(self):
+        self.metadata["scene"] = "Assets/Example.unity"
+        self.results([(unity.BENCHMARK, "Passed")])
+        (self.out / "frame-ms.txt").write_text("10\n" * 600)
+        (self.out / "frame-metrics.json").write_text(json.dumps({
+            "warmup_max_ms": 42.5,
+            "cpu_main_ms": [2.0, 3.0, 4.0],
+            "cpu_render_ms": [1.0, 2.0, 3.0],
+            "gpu_ms": [5.0, 6.0, 7.0],
+            "frame_capture": {"sha256": "abc", "nonzero_ratio": 0.0, "mean_luma": 0.0},
+        }))
+        with self.assertRaisesRegex(ValueError, "blank"):
+            unity.report(self.out, "d3d11", self.metadata)
+        (self.out / "frame-metrics.json").write_text(json.dumps({
+            "warmup_max_ms": 42.5,
+            "cpu_main_ms": [2.0, 3.0, 4.0],
+            "cpu_render_ms": [1.0, 2.0, 3.0],
+            "gpu_ms": [5.0, 6.0, 7.0],
+            "frame_capture": {"sha256": "abc", "nonzero_ratio": 0.75, "mean_luma": 0.4},
+        }))
+        summary = unity.report(self.out, "d3d11", self.metadata)
+        self.assertEqual(summary["warmup_max_ms"], 42.5)
+        self.assertEqual(summary["frame_timing"]["cpu_render_ms"]["p50"], 2.0)
+        self.assertEqual(summary["frame_timing"]["gpu_ms"]["p99"], 7.0)
+        self.assertEqual(summary["frame_capture"]["sha256"], "abc")
+
+    def test_log_device_lost_and_shader_errors(self):
+        log = ("GfxDevice: creating device client; kGfxThreadingModeClientWorkerJobs\n"
+               "Version: Direct3D 11.0 [level 11.1]\n"
+               "Shader error in 'Custom/Test': failed\n"
+               "DXGI_ERROR_DEVICE_REMOVED\n")
+        info = unity.graphics_log(log)
+        self.assertEqual((info["device_lost"], info["shader_errors"]), (1, 1))
+
+    def test_compare_allow_mode_diff(self):
+        self.metadata["scene"] = "Assets/Example.unity"
+        self.results([(unity.BENCHMARK, "Passed")], api="Direct3D11")
+        (self.out / "frame-ms.txt").write_text("10\n" * 600)
+        old = self.save("d3d11")
+        suite = ET.Element("test-suite", result="Passed", total="1", unity="6000.1.17f1", renderer="GPU",
+                           graphics="Direct3D12", scripting="Mono2x", threading="NativeGraphicsJobsSplitThreading",
+                           resolution="1280x720")
+        ET.SubElement(suite, "test-case", fullname=unity.BENCHMARK, result="Passed")
+        ET.ElementTree(suite).write(self.out / "results.xml")
+        (self.out / "frame-ms.txt").write_text("8\n" * 600)
+        new_dir = self.out / "d3d12"
+        new_dir.mkdir()
+        summary = unity.report(self.out, "d3d12", self.metadata)
+        (new_dir / "summary.json").write_text(json.dumps(dict(summary, fallbacks=[])))
+        (self.out / "results.xml").rename(new_dir / "results.xml")
+        with self.assertRaisesRegex(ValueError, "api changed"):
+            unity.compare(old, new_dir, None)
+        with patch("builtins.print"):
+            unity.compare(old, new_dir, 5, allow_mode_diff=True)
+
+    def test_benchmark_repeats_aggregates_median(self):
+        meta = dict(self.metadata, scene="Assets/Example.unity")
+        (self.out / "player.json").write_text(json.dumps(meta))
+        (self.out / "Tests.exe").touch()
+        args = SimpleNamespace(player=self.out, out=self.out / "rep", api="d3d11", jobs=None, expect_threading=None,
+                               seconds=10, fail_on_fallback=False, repeats=3)
+        values = iter([10.0, 14.0, 12.0])
+
+        def finish(command, env, seconds, log):
+            val = next(values)
+            log.write_text("Version: Direct3D 11.0\nGfxDevice: creating device client; kGfxThreadingModeClientWorkerJobs\n")
+            self.results([(unity.BENCHMARK, "Passed")], api="Direct3D11")
+            (self.out / "results.xml").rename(log.parent / "results.xml")
+            (log.parent / "frame-ms.txt").write_text(f"{val}\n" * 600)
+            return 0
+
+        runtime = SimpleNamespace(session=lambda _: nullcontext(([], "wine", {})), finish=finish, faults=lambda _: [])
+        with patch("builtins.print"):
+            unity.execute(args, runtime)
+        summary = json.loads((args.out / "summary.json").read_text())
+        self.assertEqual(summary["repeats"], 3)
+        self.assertEqual(summary["frame_ms"]["p50"], 12.0)
+        self.assertEqual(summary["frame_ms_spread"]["p50"], {"min": 10.0, "max": 14.0})
+
 
 if __name__ == "__main__":
     unittest.main()
