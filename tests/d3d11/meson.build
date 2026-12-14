@@ -15,7 +15,7 @@ foreach name : ['blending', 'block_values', 'clear_values', 'clear_coalesce', 'c
                   dependencies : d3d11_test_deps + d3d11_test_links.get(name, []),
                   cpp_args : d3d11_test_args.get(name, [])),
        env : ['MULLION_SHADER_CACHE=0'],
-       suite : name in ['shared_fence', 'fence_reached', 'fence_event_handles'] ? ['unity'] : [],
+       suite : name in ['shared_fence', 'fence_reached', 'fence_event_handles', 'deferred_release', 'deferred_finish_null', 'commandlist_state', 'constant_updates', 'dynamic_generations', 'target_reuse'] ? ['unity'] : [],
        timeout : 600)
 endforeach
 # the bias d3d11.samplerLodBias adds: none, a positive and a negative one

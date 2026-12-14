@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,8 @@ APIS = {"d3d11": "Direct3D11", "d3d12": "Direct3D12"}
 JOBS = {"legacy": "LegacyJobified", "native": "NativeGraphicsJobs", "split": "NativeGraphicsJobsSplitThreading"}
 BENCHMARK = "MullionSceneBenchmark.FrameTimes"
 FALLBACK = re.compile(r"kGfxThreadingMode(\w+) is not supported on (.+?)\. Reverting to kGfxThreadingMode(\w+)")
+DEVICE_LOST = re.compile(r"(?:DXGI_ERROR_DEVICE_(?:REMOVED|RESET)|D3D1[12] device (?:removed|lost)|d3d11: failed to lock)", re.IGNORECASE)
+SHADER_ERROR = re.compile(r"(?:^Shader error in |^WARNING: Shader Unsupported:|Failed to compile shader)", re.MULTILINE)
 
 
 def revision():
@@ -99,7 +102,16 @@ def graphics_log(text):
     versions = re.findall(r"Version:\s*Direct3D\s*(11|12)\b", text)
     modes = re.findall(r"GfxDevice: creating device[^\n]*?kGfxThreadingMode(\w+)", text)
     return dict(api="d3d" + versions[-1] if versions else None, mode=modes[-1] if modes else None,
-                fallbacks=[dict(requested=a, backend=b, selected=c) for a, b, c in FALLBACK.findall(text)])
+                fallbacks=[dict(requested=a, backend=b, selected=c) for a, b, c in FALLBACK.findall(text)],
+                device_lost=len(DEVICE_LOST.findall(text)),
+                shader_errors=len(SHADER_ERROR.findall(text)))
+
+
+def percentiles(values):
+    ordered = sorted(values)
+    if not ordered or not all(math.isfinite(value) and value > 0 for value in ordered):
+        raise ValueError("Expected positive, finite timing samples")
+    return {f"p{p}": ordered[math.ceil(p * len(ordered) / 100) - 1] for p in (50, 95, 99)}
 
 
 def report(out, api, metadata):
@@ -121,27 +133,37 @@ def report(out, api, metadata):
     if metadata["scene"]:
         if len(cases) != 1 or cases[0].get("fullname") != BENCHMARK:
             raise ValueError("Expected only the scene benchmark")
-        samples = sorted(float(line) for line in (out / "frame-ms.txt").read_text().splitlines())
-        if len(samples) != 600 or not all(math.isfinite(value) and value > 0 for value in samples):
+        samples = [float(line) for line in (out / "frame-ms.txt").read_text().splitlines()]
+        if len(samples) != 600:
             raise ValueError("Expected 600 positive, finite frame intervals")
-        summary.update(frames=len(samples), warmup=120,
-                       frame_ms={f"p{p}": samples[math.ceil(p * len(samples) / 100) - 1] for p in (50, 95, 99)})
+        summary.update(frames=len(samples), warmup=120, frame_ms=percentiles(samples))
+        metrics_path = out / "frame-metrics.json"
+        if metrics_path.is_file():
+            metrics = json.loads(metrics_path.read_text())
+            warmup_max = metrics.get("warmup_max_ms")
+            if warmup_max is not None:
+                if not math.isfinite(warmup_max) or warmup_max <= 0:
+                    raise ValueError("Invalid warmup_max_ms")
+                summary["warmup_max_ms"] = warmup_max
+            timing = {}
+            for key in ("cpu_main_ms", "cpu_render_ms", "gpu_ms"):
+                series = metrics.get(key) or []
+                if series:
+                    timing[key] = percentiles([float(v) for v in series])
+            if timing:
+                summary["frame_timing"] = timing
+            capture = metrics.get("frame_capture")
+            if capture is not None:
+                nonzero = float(capture.get("nonzero_ratio", 0.0))
+                if not math.isfinite(nonzero) or nonzero <= 0:
+                    raise ValueError("Captured benchmark frame is blank (nonzero_ratio <= 0)")
+                summary["frame_capture"] = capture
     else:
         summary.update(cases=len(cases), passed=counts["Passed"], skipped=counts["Skipped"])
     return summary
 
 
-def execute(args, run):
-    player = args.player.resolve()
-    metadata = json.loads((player / "player.json").read_text())
-    if not (player / "Tests.exe").is_file():
-        sys.exit(f"No Tests.exe in {player}")
-    if metadata.get("build_api") and metadata["build_api"] != args.api:
-        sys.exit(f"Player built specifically for {metadata['build_api']}")
-    out = args.out.resolve()
-    args.benchmark = bool(metadata["scene"])
-    if args.benchmark and (args.validate or args.validate_shaders):
-        sys.exit("Disable validation for timing runs")
+def execute_once(args, run, player, metadata, out):
     out.mkdir(parents=True, exist_ok=False)
     log = out / "player.log"
     with run.session(args) as (_, wine, base):
@@ -162,6 +184,10 @@ def execute(args, run):
     summary = report(out, args.api, metadata)
     startup = graphics_log(text)
     summary["fallbacks"] = startup["fallbacks"]
+    summary["device_lost"] = startup["device_lost"]
+    summary["shader_errors"] = startup["shader_errors"]
+    if startup["device_lost"]:
+        sys.exit(f"Graphics device lost ({startup['device_lost']}). See {log}")
     if startup["api"] and startup["api"] != args.api:
         sys.exit(f"Player log reports {startup['api']}, expected {args.api}")
     expected = JOBS[args.jobs] if args.jobs else args.expect_threading
@@ -170,19 +196,69 @@ def execute(args, run):
     if args.fail_on_fallback and summary["fallbacks"]:
         sys.exit(f"Graphics Jobs fallback detected {summary['fallbacks']}")
     (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    return summary
+
+
+def execute(args, run):
+    player = args.player.resolve()
+    metadata = json.loads((player / "player.json").read_text())
+    if not (player / "Tests.exe").is_file():
+        sys.exit(f"No Tests.exe in {player}")
+    if metadata.get("build_api") and metadata["build_api"] != args.api:
+        sys.exit(f"Player built specifically for {metadata['build_api']}")
+    out = args.out.resolve()
+    args.benchmark = bool(metadata["scene"])
+    if args.benchmark and (getattr(args, "validate", False) or getattr(args, "validate_shaders", False)):
+        sys.exit("Disable validation for timing runs")
+    repeats = getattr(args, "repeats", 1)
+    if repeats < 1:
+        sys.exit("--repeats must be at least 1")
+    if repeats > 1 and not args.benchmark:
+        sys.exit("--repeats is only supported for benchmark runs")
+    if repeats == 1:
+        summary = execute_once(args, run, player, metadata, out)
+        print(json.dumps(summary))
+        return
+    out.mkdir(parents=True, exist_ok=False)
+    runs = [execute_once(args, run, player, metadata, out / f"iter-{i}") for i in range(1, repeats + 1)]
+    summary = dict(runs[0])
+    summary["repeats"] = repeats
+    summary["frame_ms"] = {p: statistics.median(r["frame_ms"][p] for r in runs) for p in ("p50", "p95", "p99")}
+    summary["frame_ms_spread"] = {p: {"min": min(r["frame_ms"][p] for r in runs),
+                                      "max": max(r["frame_ms"][p] for r in runs)} for p in ("p50", "p95", "p99")}
+    if all("frame_timing" in r for r in runs):
+        summary["frame_timing"] = {
+            metric: {p: statistics.median(r["frame_timing"][metric][p] for r in runs) for p in ("p50", "p95", "p99")}
+            for metric in runs[0]["frame_timing"] if all(metric in r["frame_timing"] for r in runs)
+        }
+    (out / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
     print(json.dumps(summary))
 
 
-def compare(before, after, limit):
+def compare(before, after, limit, allow_mode_diff=False):
     baseline, candidate = [json.loads((path / "summary.json").read_text()) for path in (before, after)]
-    for key in ("graphics_commit", "project", "test_filter", "scene", "unity", "scripting", "api", "renderer", "resolution", "threading"):
+    invariant = ("graphics_commit", "project", "test_filter", "scene", "unity", "renderer", "resolution")
+    if not allow_mode_diff:
+        invariant += ("scripting", "api", "threading")
+    for key in invariant:
         if baseline[key] != candidate[key]:
             raise ValueError(f"{key} changed from {baseline[key]} to {candidate[key]}")
-    if candidate["fallbacks"] and candidate["fallbacks"] != baseline["fallbacks"]:
+    if allow_mode_diff:
+        diffs = [f"{k}: {baseline[k]} -> {candidate[k]}" for k in ("api", "threading", "scripting")
+                 if baseline[k] != candidate[k]]
+        if diffs:
+            print("Mode comparison", ", ".join(diffs))
+    elif candidate["fallbacks"] and candidate["fallbacks"] != baseline["fallbacks"]:
         raise ValueError(f"New Graphics Jobs fallback {candidate['fallbacks']}")
     if baseline["scene"]:
         change = {p: 100 * (candidate["frame_ms"][p] - old) / old for p, old in baseline["frame_ms"].items()}
         print("Frame time change", " ".join(f"{p} {value:+.2f}%" for p, value in change.items()))
+        b_timing = baseline.get("frame_timing") or {}
+        c_timing = candidate.get("frame_timing") or {}
+        for metric in ("cpu_main_ms", "cpu_render_ms", "gpu_ms"):
+            if metric in b_timing and metric in c_timing:
+                delta = {p: 100 * (c_timing[metric][p] - old) / old for p, old in b_timing[metric].items()}
+                print(metric, " ".join(f"{p} {value:+.2f}%" for p, value in delta.items()))
         if limit is not None and max(change.values()) > limit:
             raise ValueError(f"Frame time regression exceeds {limit}%")
     else:
@@ -208,6 +284,8 @@ def main():
     comparison.add_argument("before", type=Path)
     comparison.add_argument("after", type=Path)
     comparison.add_argument("--max-regression", type=float, help="fail if any frame time percentile rises by more than this percent")
+    comparison.add_argument("--allow-mode-diff", action="store_true",
+                            help="allow api, threading and scripting differences (e.g. D3D11 vs D3D12 or Legacy vs Split)")
     editor = actions.add_parser("build", help="build a Windows x64 test Player in a new directory")
     editor.add_argument("project")
     editor.add_argument("--editor", required=True, type=Path, help="Unity Editor executable with Windows Build Support")
@@ -230,6 +308,7 @@ def main():
     threading.add_argument("--expect-threading", help="require a specific SystemInfo.renderingThreadingMode")
     threading.add_argument("--jobs", choices=JOBS, help="request and verify a Graphics Jobs mode in a development Player")
     player.add_argument("--fail-on-fallback", action="store_true", help="reject an explicit Graphics Jobs fallback")
+    player.add_argument("--repeats", type=int, default=1, help="repeat a benchmark run N times and aggregate medians")
     player.add_argument("--seconds", type=int, default=900)
     args = parser.parse_args()
     if args.action == "inventory":
@@ -245,13 +324,14 @@ def main():
         for log in args.logs:
             info = graphics_log(log.read_text(errors="replace"))
             print(log.name, json.dumps(info))
-            if not info["api"] or not info["mode"] or info["fallbacks"] or (args.api and info["api"] != args.api):
+            if (not info["api"] or not info["mode"] or info["fallbacks"] or info["device_lost"]
+                    or (args.api and info["api"] != args.api)):
                 failed = True
         sys.exit(int(failed))
     elif args.action == "compare":
         if args.max_regression is not None and (not math.isfinite(args.max_regression) or args.max_regression < 0):
             parser.error("--max-regression must be a nonnegative finite percentage")
-        compare(args.before, args.after, args.max_regression)
+        compare(args.before, args.after, args.max_regression, allow_mode_diff=args.allow_mode_diff)
     elif args.action == "build":
         build(args)
     elif sys.platform != "darwin":

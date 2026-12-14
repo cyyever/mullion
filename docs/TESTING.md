@@ -304,14 +304,17 @@ explicit job fallback or a mismatch with the optional `--api`.
 For frame timing, set `SCENE` to an inventory path relative to the project such as `Assets/...unity`. Pick a
 self-contained scene with an active camera, verify its graphics tests first, then build with `--scene "$SCENE"`
 in place of `--filter`. This selects only Mullion's timing test on that Unity scene. Run the same Player on both
-builds with the same API. It requests a 1280×720 window with VSync off, warms up for 120 frames and saves 600
-wall-clock frame intervals in `frame-ms.txt`. The summary gives nearest-rank p50, p95 and p99. These include the
-test runner and scheduling overhead. Use GPU instrumentation for GPU time.
+builds with the same API. It requests a 1280×720 window with VSync off, warms up for 120 frames (recording the
+warm-up maximum frame interval), saves 600 wall-clock frame intervals in `frame-ms.txt`, records `FrameTimingManager`
+CPU/GPU breakdowns and a post-run screenshot hash in `frame-metrics.json` (failing on a blank frame). Use
+`--repeats N` to run multiple iterations and aggregate medians and spread.
 
 `python3 tests/engines/unity.py compare BEFORE AFTER` checks that previously passing cases still pass, or reports
-frame time changes between two timing runs. Add `--max-regression 5` to fail on an increase above 5% in any
-percentile. The comparison rejects changed APIs, threading modes and workloads. Repeat and alternate runs before
-drawing conclusions. `python3 tests/engines/test_unity.py` checks the runner using local fixtures.
+frame time (and CPU/GPU breakdown) changes between two timing runs. Add `--max-regression 5` to fail on an increase
+above 5% in any percentile. By default, the comparison rejects changed APIs, threading modes and scripting backends;
+pass `--allow-mode-diff` to compare across APIs or threading modes (such as D3D11 `ClientWorkerJobs` vs D3D12 `Split`).
+Repeat and alternate runs before drawing conclusions. `python3 tests/engines/test_unity.py` checks the runner using
+local fixtures.
 
 ## 11. What a pull request reports
 
