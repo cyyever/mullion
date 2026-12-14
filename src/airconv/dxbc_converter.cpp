@@ -2394,14 +2394,28 @@ struct Compilation {
   sm50_error_t *ppError;
   std::unique_ptr<SM50ErrorInternal> error = std::make_unique<SM50ErrorInternal>();
   llvm::raw_svector_ostream out{error->buf};
-  llvm::LLVMContext context;
+  std::unique_ptr<llvm::LLVMContext> owned_context;
+  std::optional<mullion::dxbc::ScopedPreParsedDxil> pre_parsed;
   std::unique_ptr<llvm::Module> module;
 
-  explicit Compilation(sm50_error_t *ppError) : ppError(ppError) {
+  explicit Compilation(sm50_error_t *ppError, mullion::dxbc::SM50ShaderInternal *primary = nullptr) : ppError(ppError) {
     if (ppError)
       *ppError = nullptr;
-    module = std::make_unique<llvm::Module>("shader.air", context);
+    if (primary) {
+      if (auto parsed = primary->cached_dxil.take()) {
+        owned_context = std::move(parsed->context);
+        pre_parsed.emplace(primary, std::move(parsed->module));
+      }
+    }
+    if (!owned_context)
+      owned_context = std::make_unique<llvm::LLVMContext>();
+    module = std::make_unique<llvm::Module>("shader.air", *owned_context);
     mullion::initializeModule(*module);
+  }
+
+  llvm::LLVMContext &
+  context() noexcept {
+    return *owned_context;
   }
 
   int
@@ -2445,7 +2459,7 @@ AIRCONV_API int SM50CompileRayDispatcher(
     return c.Fail();
   }
   if (auto err = mullion::dxbc::convert_ray_dispatcher(
-          c.context, *c.module, Dispatcher, llvm::ArrayRef(pShaders, ShaderCount), Table, MetalVersion
+          c.context(), *c.module, Dispatcher, llvm::ArrayRef(pShaders, ShaderCount), Table, MetalVersion
       ))
     return c.Fail(std::move(err));
   // Metal says of ill-formed IR only "Failed to materializeAll"
@@ -2558,7 +2572,7 @@ AIRCONV_API int SM50Compile(
   using namespace llvm;
   using namespace mullion;
 
-  Compilation c(ppError);
+  Compilation c(ppError, static_cast<mullion::dxbc::SM50ShaderInternal *>(pShader));
   if (!ppBitcode) {
     c.out << "ppBitcode can not be null";
     return c.Fail();
@@ -2574,7 +2588,7 @@ AIRCONV_API int SM50Compile(
 
   auto &shader_info = ((mullion::dxbc::SM50ShaderInternal *)pShader)->shader_info;
 
-  if (auto err = mullion::dxbc::convertDXBC(pShader, FunctionName, c.context, *c.module, pArgs)) {
+  if (auto err = mullion::dxbc::convertDXBC(pShader, FunctionName, c.context(), *c.module, pArgs)) {
     int result = SM50_COMPILE_FAILED;
     llvm::handleAllErrors(std::move(err), [&](const llvm::ErrorInfoBase &error) {
       if (error.convertToErrorCode() == std::errc::no_such_file_or_directory)
@@ -2599,7 +2613,7 @@ AIRCONV_API int SM50CompileTessellationPipelineHull(
   using namespace llvm;
   using namespace mullion;
 
-  Compilation c(ppError);
+  Compilation c(ppError, static_cast<dxbc::SM50ShaderInternal *>(pHullShader));
   if (!ppBitcode) {
     c.out << "ppBitcode can not be null";
     return c.Fail();
@@ -2609,7 +2623,7 @@ AIRCONV_API int SM50CompileTessellationPipelineHull(
     ((mullion::dxbc::SM50ShaderInternal *)pHullShader)->shader_info;
 
   if (auto err = mullion::dxbc::convert_dxbc_vertex_hull_shader(
-          *(dxbc::SM50ShaderInternal *)pVertexShader, *(dxbc::SM50ShaderInternal *)pHullShader, FunctionName, c.context,
+          *(dxbc::SM50ShaderInternal *)pVertexShader, *(dxbc::SM50ShaderInternal *)pHullShader, FunctionName, c.context(),
           *c.module, pHullShaderArgs
       ))
     return c.Fail(std::move(err));
@@ -2630,7 +2644,7 @@ AIRCONV_API int SM50CompileTessellationPipelineDomain(
   using namespace llvm;
   using namespace mullion;
 
-  Compilation c(ppError);
+  Compilation c(ppError, static_cast<dxbc::SM50ShaderInternal *>(pDomainShader));
   if (!ppBitcode) {
     c.out << "ppBitcode can not be null";
     return c.Fail();
@@ -2656,11 +2670,11 @@ AIRCONV_API int SM50CompileTessellationPipelineDomain(
 
   if (auto err = pGeometryShader ? mullion::dxbc::convert_dxbc_geometry_shader(
                                        pGeometryShader, FunctionName, (dxbc::SM50ShaderInternal *)pDomainShader,
-                                       c.context, *c.module, pDomainShaderArgs, (dxbc::SM50ShaderInternal *)pHullShader
+                                       c.context(), *c.module, pDomainShaderArgs, (dxbc::SM50ShaderInternal *)pHullShader
                                    )
                                  : mullion::dxbc::convert_dxbc_tesselator_domain_shader(
                                        *(dxbc::SM50ShaderInternal *)pDomainShader, FunctionName,
-                                       *(dxbc::SM50ShaderInternal *)pHullShader, c.context, *c.module, pDomainShaderArgs
+                                       *(dxbc::SM50ShaderInternal *)pHullShader, c.context(), *c.module, pDomainShaderArgs
                                    ))
     return c.Fail(std::move(err));
 
@@ -2680,7 +2694,7 @@ AIRCONV_API int SM50CompileGeometryPipelineVertex(
   using namespace llvm;
   using namespace mullion;
 
-  Compilation c(ppError);
+  Compilation c(ppError, static_cast<dxbc::SM50ShaderInternal *>(pVertexShader));
   if (!ppBitcode) {
     c.out << "ppBitcode can not be null";
     return c.Fail();
@@ -2691,7 +2705,7 @@ AIRCONV_API int SM50CompileGeometryPipelineVertex(
 
   if (auto err = mullion::dxbc::convert_dxbc_vertex_for_geometry_shader(
           *(dxbc::SM50ShaderInternal *)pVertexShader, FunctionName, (dxbc::SM50ShaderInternal *)pGeometryShader,
-          c.context, *c.module, pVertexShaderArgs
+          c.context(), *c.module, pVertexShaderArgs
       ))
     return c.Fail(std::move(err));
 
@@ -2710,7 +2724,7 @@ AIRCONV_API int SM50CompileGeometryPipelineGeometry(
   using namespace llvm;
   using namespace mullion;
 
-  Compilation c(ppError);
+  Compilation c(ppError, static_cast<dxbc::SM50ShaderInternal *>(pGeometryShader ? pGeometryShader : pVertexShader));
   if (!ppBitcode) {
     c.out << "ppBitcode can not be null";
     return c.Fail();
@@ -2728,14 +2742,14 @@ AIRCONV_API int SM50CompileGeometryPipelineGeometry(
   if (auto err =
           pGeometryShader ? mullion::dxbc::convert_dxbc_geometry_shader(
                                 (dxbc::SM50ShaderInternal *)pGeometryShader, FunctionName,
-                                (dxbc::SM50ShaderInternal *)pVertexShader, c.context, *c.module, pGeometryShaderArgs
+                                (dxbc::SM50ShaderInternal *)pVertexShader, c.context(), *c.module, pGeometryShaderArgs
                             )
           : pass_through
               ? mullion::dxbc::convert_pass_through_geometry_shader(
-                    *(dxbc::SM50ShaderInternal *)pVertexShader, FunctionName, c.context, *c.module, pGeometryShaderArgs
+                    *(dxbc::SM50ShaderInternal *)pVertexShader, FunctionName, c.context(), *c.module, pGeometryShaderArgs
                 )
               : mullion::dxbc::convert_null_geometry_shader(
-                    *(dxbc::SM50ShaderInternal *)pVertexShader, FunctionName, c.context, *c.module, direct
+                    *(dxbc::SM50ShaderInternal *)pVertexShader, FunctionName, c.context(), *c.module, direct
                 ))
     return c.Fail(std::move(err));
 

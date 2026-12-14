@@ -1255,9 +1255,9 @@ read_dxil(
   shader.dxil.assign((const char *)&header[2] + header[4], header[5]);
 
   auto &info = shader.shader_info;
-  LLVMContext context;
+  auto parsed_context = std::make_unique<LLVMContext>();
 
-  auto module = parse(shader.dxil, context);
+  auto module = parse(shader.dxil, *parsed_context);
   if (!module)
     return module.takeError();
   auto &M = **module;
@@ -1665,6 +1665,10 @@ read_dxil(
   end->target = BasicBlockReturn{};
   if (!patch_constant) {
     start->target = BasicBlockDXIL{.shader=&shader, .function=entry.function->getName().str(), .next=end};
+    if (!library)
+      shader.cached_dxil.store(std::make_unique<SM50ShaderInternal::ParsedDxil>(
+          SM50ShaderInternal::ParsedDxil{.context = std::move(parsed_context), .module = std::move(*module)}
+      ));
     return Error::success();
   }
   auto last = phase(phase(start, shader.output_control_point_count, entry.function), 1, patch_constant);
@@ -1673,7 +1677,36 @@ read_dxil(
     last->target = BasicBlockHullShaderWriteOutput{.instance_count=shader.output_control_point_count, .epilogue=end};
   else
     last->target = BasicBlockUnconditionalBranch{end};
+  if (!library)
+    shader.cached_dxil.store(std::make_unique<SM50ShaderInternal::ParsedDxil>(
+        SM50ShaderInternal::ParsedDxil{.context = std::move(parsed_context), .module = std::move(*module)}
+    ));
   return Error::success();
+}
+
+namespace {
+thread_local SM50ShaderInternal *tls_pre_parsed_shader = nullptr;
+thread_local std::unique_ptr<llvm::Module> tls_pre_parsed_module;
+
+std::unique_ptr<llvm::Module>
+take_pre_parsed_dxil(SM50ShaderInternal *shader, llvm::LLVMContext &ctx) noexcept {
+  if (tls_pre_parsed_shader == shader && tls_pre_parsed_module && &tls_pre_parsed_module->getContext() == &ctx) {
+    tls_pre_parsed_shader = nullptr;
+    return std::move(tls_pre_parsed_module);
+  }
+  return nullptr;
+}
+} // namespace
+
+ScopedPreParsedDxil::ScopedPreParsedDxil(SM50ShaderInternal *shader, std::unique_ptr<llvm::Module> module) noexcept :
+    prev_shader_(tls_pre_parsed_shader), prev_module_(std::move(tls_pre_parsed_module)) {
+  tls_pre_parsed_shader = shader;
+  tls_pre_parsed_module = std::move(module);
+}
+
+ScopedPreParsedDxil::~ScopedPreParsedDxil() {
+  tls_pre_parsed_shader = prev_shader_;
+  tls_pre_parsed_module = std::move(prev_module_);
 }
 
 llvm::Expected<llvm::BasicBlock *>
@@ -1693,7 +1726,8 @@ convert_dxil(
                   ctx.simd_width
               )
     );
-  auto module = linked ? Expected<std::unique_ptr<Module>>(std::move(linked)) : parse(shader.dxil, ctx.llvm);
+  auto pre_parsed = linked ? std::move(linked) : take_pre_parsed_dxil(&shader, ctx.llvm);
+  auto module = pre_parsed ? Expected<std::unique_ptr<Module>>(std::move(pre_parsed)) : parse(shader.dxil, ctx.llvm);
   if (!module)
     return module.takeError();
   auto entry = read_entry(**module, function); // the signatures, which outlive the module

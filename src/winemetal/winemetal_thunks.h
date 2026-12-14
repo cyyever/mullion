@@ -184,6 +184,14 @@ struct unixcall_mtldevice_newlibrary {
   obj_handle_t ret_library;
 };
 
+struct unixcall_mtldevice_newfunctionfromdata {
+  obj_handle_t device;
+  obj_handle_t data;
+  struct WMTConstMemoryPointer name;
+  obj_handle_t ret_error;
+  obj_handle_t ret_function;
+};
+
 struct unixcall_mtldevice_newlibrarywithsource {
   obj_handle_t device;
   struct WMTConstMemoryPointer source;

@@ -54,18 +54,10 @@ public:
     WMT::Reference<WMT::DispatchData> lib_data = shader_->find_cached_variant(variant_digest_);
 
     while (lib_data != nullptr) {
-      auto library = device_->GetMTLDevice().newLibrary(lib_data, err);
+      function_ = device_->GetMTLDevice().newFunction(lib_data, func_name.c_str(), err);
 
-      if (err || !library) {
-        ERR("Failed to create MTLLibrary from cache: ", err.description().getUTF8String());
-        lib_data = nullptr;
-        break;
-      }
-
-      function_ = library.newFunction(func_name.c_str());
-
-      if (function_ == nullptr) {
-        ERR("Failed to create MTLFunction from cache: ", func_name);
+      if (err || !function_) {
+        ERR("Failed to create MTLFunction from cache: ", err ? err.description().getUTF8String() : func_name);
         lib_data = nullptr;
         break;
       }
@@ -81,23 +73,16 @@ public:
 
       SM50GetCompiledBitcode(compile_result, &bitcode);
       lib_data = WMT::MakeDispatchData(bitcode.Data, bitcode.Size);
-      auto library = device_->GetMTLDevice().newLibrary(lib_data, err);
+      SM50DestroyBitcode(compile_result);
+      function_ = device_->GetMTLDevice().newFunction(lib_data, func_name.c_str(), err);
 
-      if (err) {
-        ERR("Failed to create MTLLibrary: ", err.description().getUTF8String());
+      if (err || !function_) {
+        ERR("Failed to create MTLFunction: ", err ? err.description().getUTF8String() : func_name);
         shader_->dump();
         return this;
       }
 
       shader_->update_cached_variant(variant_digest_, lib_data);
-
-      SM50DestroyBitcode(compile_result);
-      function_ = library.newFunction(func_name.c_str());
-
-      if (function_ == nullptr) {
-        ERR("Failed to create MTLFunction: ", func_name);
-        shader_->dump();
-      }
     }
 
     return this;

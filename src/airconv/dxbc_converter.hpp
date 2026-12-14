@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cstdint>
 #include <flat_map>
@@ -638,6 +639,26 @@ public:
   // a pixel shader that outputs depth (MTL_PIXEL_SHADER_REFLECTION's DepthOutput)
   bool ps_depth_output = false;
   std::string dxil; // bitcode of a DXIL shader, empty for DXBC
+  // Single-consumer handoff of the lowered DXIL module from SM50Initialize (read_dxil)
+  // to the first SM50Compile, avoiding a second bitcode deserialization and lowering pass.
+  struct ParsedDxil {
+    std::unique_ptr<llvm::LLVMContext> context;
+    std::unique_ptr<llvm::Module> module;
+  };
+  struct AtomicParsedDxil {
+    std::atomic<ParsedDxil *> ptr{nullptr};
+    AtomicParsedDxil() = default;
+    AtomicParsedDxil(const AtomicParsedDxil &) = delete;
+    AtomicParsedDxil &operator=(const AtomicParsedDxil &) = delete;
+    ~AtomicParsedDxil() { delete ptr.exchange(nullptr, std::memory_order_acq_rel); }
+    void store(std::unique_ptr<ParsedDxil> value) noexcept {
+      delete ptr.exchange(value.release(), std::memory_order_acq_rel);
+    }
+    [[nodiscard]] std::unique_ptr<ParsedDxil> take() noexcept {
+      return std::unique_ptr<ParsedDxil>(ptr.exchange(nullptr, std::memory_order_acq_rel));
+    }
+  };
+  AtomicParsedDxil cached_dxil;
   // a DXIL library's ray tracing shaders, by their functions' names
   struct RayShader {
     std::string name;
@@ -736,6 +757,19 @@ llvm::Error read_dxil(
   const void *part, SM50ShaderInternal &shader, microsoft::CSignatureParser &inputParser,
   microsoft::CSignatureParser5 &outputParser, microsoft::CSignatureParser &patchParser
 );
+
+// Thread-local RAII handoff of a pre-parsed DXIL module owned by the current Compilation's LLVMContext.
+class ScopedPreParsedDxil {
+  SM50ShaderInternal *prev_shader_ = nullptr;
+  std::unique_ptr<llvm::Module> prev_module_;
+
+public:
+  ScopedPreParsedDxil() = default;
+  ScopedPreParsedDxil(SM50ShaderInternal *shader, std::unique_ptr<llvm::Module> module) noexcept;
+  ScopedPreParsedDxil(const ScopedPreParsedDxil &) = delete;
+  ScopedPreParsedDxil &operator=(const ScopedPreParsedDxil &) = delete;
+  ~ScopedPreParsedDxil();
+};
 
 // `linked`: the function's module, already read, with whatever was linked into it, and that module's resources
 llvm::Expected<llvm::BasicBlock *>

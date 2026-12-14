@@ -612,6 +612,9 @@ enum WMTAttributeFormat : uint32_t {
 };
 
 WINEMETAL_API obj_handle_t MTLDevice_newLibrary(obj_handle_t device, obj_handle_t data, obj_handle_t *err_out);
+WINEMETAL_API obj_handle_t MTLDevice_newFunctionFromData(
+    obj_handle_t device, obj_handle_t data, const char *name, obj_handle_t *err_out
+);
 
 WINEMETAL_API obj_handle_t MTLLibrary_newFunction(obj_handle_t library, const char *name);
 

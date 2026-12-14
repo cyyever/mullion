@@ -44,6 +44,7 @@
       (obj_handle_t device, enum WMTPixelFormat format), (device, format),                                             \
       [(id<MTLDevice>)params->handle minimumLinearTextureAlignmentForPixelFormat:to_metal_pixel_format(params->arg)])  \
   X(MTLDevice_newLibrary)                                                                                              \
+  X(MTLDevice_newFunctionFromData)                                                                                     \
   X(MTLLibrary_newFunction)                                                                                            \
   G(NSString_lengthOfBytesUsingEncoding, uint64_t, obj_uint64_uint64_ret,                                              \
       (obj_handle_t str, enum WMTStringEncoding encoding), (.handle = str, .arg = (uint64_t)(encoding)),               \

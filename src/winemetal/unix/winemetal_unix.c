@@ -391,6 +391,24 @@ CREATES(_MTLDevice_newLibrary)(void *obj) {
 }
 
 static NTSTATUS
+CREATES(_MTLDevice_newFunctionFromData)(void *obj) {
+  struct unixcall_mtldevice_newfunctionfromdata *params = obj;
+  id<MTLDevice> device = (id<MTLDevice>)params->device;
+  NSError *err = NULL;
+  id<MTLLibrary> library = [device newLibraryWithData:(dispatch_data_t)params->data error:&err];
+  if (library) {
+    NSString *name = [[NSString alloc] initWithCString:(const char *)params->name.ptr encoding:NSUTF8StringEncoding];
+    params->ret_function = (obj_handle_t)[library newFunctionWithName:name];
+    [name release];
+    [library release];
+  } else {
+    params->ret_function = 0;
+  }
+  params->ret_error = (obj_handle_t)[err retain];
+  return STATUS_SUCCESS;
+}
+
+static NTSTATUS
 CREATES(_MTLLibrary_newFunction)(void *obj) {
   struct unixcall_generic_obj_uint64_obj_ret *params = obj;
   id<MTLLibrary> library = (id<MTLLibrary>)params->handle;

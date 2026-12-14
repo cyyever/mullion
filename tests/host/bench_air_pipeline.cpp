@@ -119,7 +119,38 @@ main(int argc, char **argv) {
   std::println("mode=compile-mt shaders={} total_bytes={} wall_median_ms={:.3f} cpu_median_ms={:.3f} rounds={}",
                shaders.size(), total_bytes, median(wall_mt), median(cpu_mt), rounds);
 
-  for (auto &s : shaders)
+  // Cold init + first compile (exercises DXIL single-consumer handoff from SM50Initialize -> SM50Compile)
+  for (auto &s : shaders) {
     SM50Destroy(s.handle);
+    s.handle = nullptr;
+  }
+  std::vector<double> wall_cold, cpu_cold;
+  wall_cold.reserve(rounds);
+  cpu_cold.reserve(rounds);
+  for (int r = 0; r < rounds; ++r) {
+    auto c0 = std::clock();
+    auto t0 = std::chrono::steady_clock::now();
+    size_t bytes = 0;
+    for (auto &s : shaders) {
+      sm50_shader_t handle = nullptr;
+      sm50_error_t error = nullptr;
+      if (SM50Initialize(s.bytes.data(), s.bytes.size(), &handle, nullptr, &error)) {
+        std::println(stderr, "{}: {}", s.name, error ? SM50GetErrorMessageString(error) : "SM50Initialize failed");
+        if (error)
+          SM50FreeError(error);
+        return 1;
+      }
+      bytes += compileOnce(handle, SM50_SHADER_METAL_400);
+      SM50Destroy(handle);
+    }
+    wall_cold.push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    cpu_cold.push_back(1000.0 * (std::clock() - c0) / CLOCKS_PER_SEC);
+    if (bytes != total_bytes) {
+      std::println(stderr, "cold non-deterministic output size: {} vs {}", bytes, total_bytes);
+      return 1;
+    }
+  }
+  std::println("mode=init+compile-cold shaders={} total_bytes={} wall_median_ms={:.3f} cpu_median_ms={:.3f} rounds={}",
+               shaders.size(), total_bytes, median(wall_cold), median(cpu_cold), rounds);
   return 0;
 }

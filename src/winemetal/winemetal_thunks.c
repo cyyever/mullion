@@ -542,6 +542,22 @@ MTLDevice_newLibrary(
   return params.ret_library;
 }
 
+WINEMETAL_API obj_handle_t
+MTLDevice_newFunctionFromData(
+    obj_handle_t device, obj_handle_t data, const char *name, obj_handle_t *err_out
+) {
+  struct unixcall_mtldevice_newfunctionfromdata params;
+  params.device = device;
+  params.data = data;
+  WMT_MEMPTR_SET(params.name, name);
+  params.ret_error = 0;
+  params.ret_function = 0;
+  UNIX_CALL(WMTUnix_MTLDevice_newFunctionFromData, &params);
+  if (err_out)
+    *err_out = params.ret_error;
+  return params.ret_function;
+}
+
 WMT_THUNK(obj_handle_t, MTLLibrary_newFunction, obj_uint64_obj_ret, (obj_handle_t library, const char *name), .handle = library, .arg = PtrToUInt64(name))
 
 WINEMETAL_API obj_handle_t

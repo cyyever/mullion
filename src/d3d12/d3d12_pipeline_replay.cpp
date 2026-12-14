@@ -7,8 +7,11 @@
 #include "util_env.hpp"
 #include <atomic>
 #include <cstring>
+#include <memory>
+#include <shared_mutex>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 // every pipeline a program creates is written to its shader cache with everything it is
 // made of (its description, shaders and root signature), and the first device of a later run fills archive gaps on
@@ -21,6 +24,7 @@ struct Recorder {
   WMT::CacheWriter writer;
   mullion::mutex mutex;
   std::unordered_set<Sha1Digest> keys;
+  std::unordered_set<Sha1Digest> shaders;
   uint32_t part = 0;
   std::vector<Sha1Digest> current;
 };
@@ -29,7 +33,8 @@ namespace {
 
 constexpr char kRecordMagic[] = "REPLAYPS";
 constexpr char kListMagic[] = "REPLAYLS";
-constexpr uint32_t kFormat = 1;
+constexpr char kShaderMagic[] = "REPLAYSH";
+constexpr uint32_t kFormat = 2;
 // a list part holds this many keys: each new pipeline writes the part it lands in again, not the whole list
 constexpr uint32_t kPart = 256;
 
@@ -50,6 +55,52 @@ PartKey(uint32_t part) {
   h.update(part);
   return h.final();
 }
+
+Sha1Digest
+ShaderKey(const Sha1Digest &shader) {
+  Sha1HashState h;
+  h.update(kShaderMagic, sizeof(kShaderMagic));
+  h.update(shader);
+  return h.final();
+}
+
+struct ReplayCache {
+  mullion::shared_mutex shader_mutex;
+  std::unordered_map<Sha1Digest, std::shared_ptr<const std::string>> shaders;
+  mullion::shared_mutex rootsig_mutex;
+  std::unordered_map<Sha1Digest, Com<ID3D12RootSignature>> root_signatures;
+
+  std::shared_ptr<const std::string>
+  GetShader(WMT::CacheReader &reader, const Sha1Digest &digest) {
+    {
+      std::shared_lock lock(shader_mutex);
+      if (auto it = shaders.find(digest); it != shaders.end())
+        return it->second;
+    }
+    auto stored = reader.get(ShaderKey(digest));
+    if (!stored)
+      return nullptr;
+    auto bytes = std::make_shared<std::string>(stored.getBytes(nullptr, 0), '\0');
+    stored.getBytes(bytes->data(), bytes->size());
+    std::unique_lock lock(shader_mutex);
+    return shaders.try_emplace(digest, std::move(bytes)).first->second;
+  }
+
+  Com<ID3D12RootSignature>
+  GetRootSignature(MTLD3D12Device *device, const void *blob, size_t size) {
+    auto digest = Sha1HashState::compute(blob, size);
+    {
+      std::shared_lock lock(rootsig_mutex);
+      if (auto it = root_signatures.find(digest); it != root_signatures.end())
+        return it->second;
+    }
+    Com<ID3D12RootSignature> created;
+    if (FAILED(device->CreateRootSignature(0, blob, size, __uuidof(ID3D12RootSignature), (void **)&created)))
+      return nullptr;
+    std::unique_lock lock(rootsig_mutex);
+    return root_signatures.try_emplace(digest, created).first->second;
+  }
+};
 
 struct Writer {
   std::string bytes;
@@ -85,11 +136,11 @@ struct Reader {
     at += sizeof(T);
     return value;
   }
-  // into `keep`, which outlives the description that points into it
+  // zero-copy view directly into the record buffer, which outlives Make()
   const char *
-  blob(std::deque<std::string> &keep, size_t *size = nullptr) {
+  blob(size_t *size = nullptr) {
     auto length = get<uint64_t>();
-    if (!ok || uint64_t(end - at) < length) {
+    if (!ok || std::cmp_less(end - at, length)) {
       ok = false;
       return nullptr;
     }
@@ -97,14 +148,16 @@ struct Reader {
       *size = length;
     if (!length)
       return nullptr;
-    auto data = keep.emplace_back(at, length).data();
+    const char *data = at;
     at += length;
     return data;
   }
 };
 
 std::string
-Serialize(const PipelineStateStream &stream, MTLD3D12RootSignature *signature) {
+Serialize(
+    const PipelineStateStream &stream, MTLD3D12RootSignature *signature, Recorder &recorder, WMT::CacheWriter &writer
+) {
   Writer w;
   w.put(kFormat);
   bool compute = stream.desc_cs.CS.pShaderBytecode;
@@ -114,13 +167,32 @@ Serialize(const PipelineStateStream &stream, MTLD3D12RootSignature *signature) {
   // a signature the shaders embed is theirs to give again
   bool embedded = compute ? !stream.desc_cs.pRootSignature : !stream.desc_graphics.pRootSignature;
   w.blob(embedded ? nullptr : blob, blob_size);
+
+  // Deduplicate raw shader bytecodes into REPLAYSH entries keyed by ShaderDigest.
+  auto put_shader = [&](D3D12_SHADER_BYTECODE code) {
+    const bool present = code.pShaderBytecode && code.BytecodeLength;
+    w.put(uint8_t(present));
+    if (!present)
+      return;
+    const size_t length = ShaderContainerLength(code.pShaderBytecode, code.BytecodeLength);
+    auto digest = ShaderDigest(code.pShaderBytecode, length);
+    w.put(digest);
+    bool write_shader = false;
+    {
+      std::scoped_lock lock(recorder.mutex);
+      write_shader = recorder.shaders.insert(digest).second;
+    }
+    if (write_shader)
+      writer.set(ShaderKey(digest), WMT::MakeDispatchData(reinterpret_cast<uintptr_t>(code.pShaderBytecode), length));
+  };
+
   if (compute) {
     auto desc = stream.desc_cs;
     desc.pRootSignature = nullptr;
     desc.CS = {};
     desc.CachedPSO = {};
     w.put(desc);
-    w.blob(stream.desc_cs.CS.pShaderBytecode, stream.desc_cs.CS.BytecodeLength);
+    put_shader(stream.desc_cs.CS);
     return std::move(w.bytes);
   }
   auto &g = stream.desc_graphics;
@@ -133,7 +205,7 @@ Serialize(const PipelineStateStream &stream, MTLD3D12RootSignature *signature) {
   desc.CachedPSO = {};
   w.put(desc);
   for (auto code : {g.VS, g.PS, g.DS, g.HS, g.GS, stream.desc_as, stream.desc_ms})
-    w.blob(code.pShaderBytecode, code.BytecodeLength);
+    put_shader(code);
   for (UINT i = 0; i < g.StreamOutput.NumEntries; i++) {
     auto entry = g.StreamOutput.pSODeclaration[i];
     w.text(entry.SemanticName);
@@ -154,28 +226,58 @@ Serialize(const PipelineStateStream &stream, MTLD3D12RootSignature *signature) {
   return std::move(w.bytes);
 }
 
-// a recorded pipeline, made again: false when the record is not whole or not of this build's format
+// a recorded pipeline, made again: false when the record is not whole or not of a supported format.
+// Legacy format 1 records (inline shader blobs) are read seamlessly and migrated in place to format 2.
 bool
-Make(MTLD3D12Device *device, const std::string &bytes) {
-  Reader r{bytes.data(), bytes.data() + bytes.size()};
-  std::deque<std::string> keep;
-  if (r.get<uint32_t>() != kFormat || !r.ok)
+Make(
+    MTLD3D12Device *device, WMT::CacheReader &reader, ReplayCache &replay_cache, const Sha1Digest &key,
+    const std::string &bytes
+) {
+  Reader r{.at = bytes.data(), .end = bytes.data() + bytes.size()};
+  const auto format = r.get<uint32_t>();
+  if ((format != 1 && format != kFormat) || !r.ok)
     return false;
   bool compute = r.get<uint8_t>();
   size_t signature_size = 0;
-  auto signature_blob = r.blob(keep, &signature_size);
+  const char *signature_blob = r.blob(&signature_size);
   if (!r.ok)
     return false;
   Com<ID3D12RootSignature> signature;
-  if (signature_blob &&
-      FAILED(device->CreateRootSignature(0, signature_blob, signature_size, __uuidof(ID3D12RootSignature),
-                                         (void **)&signature)))
+  if (signature_blob && !(signature = replay_cache.GetRootSignature(device, signature_blob, signature_size)))
     return false;
   PipelineStateStream stream{};
+  std::vector<std::shared_ptr<const std::string>> kept_shaders;
   auto code = [&](D3D12_SHADER_BYTECODE &into) {
-    size_t size = 0;
-    into.pShaderBytecode = r.blob(keep, &size);
-    into.BytecodeLength = size;
+    if (format == 1) {
+      size_t size = 0;
+      into.pShaderBytecode = r.blob(&size);
+      into.BytecodeLength = size;
+      return;
+    }
+    if (!r.get<uint8_t>()) {
+      into = {};
+      return;
+    }
+    auto digest = r.get<Sha1Digest>();
+    if (!r.ok)
+      return;
+    auto shader_bytes = replay_cache.GetShader(reader, digest);
+    if (!shader_bytes) {
+      r.ok = false;
+      return;
+    }
+    into.pShaderBytecode = shader_bytes->data();
+    into.BytecodeLength = shader_bytes->size();
+    kept_shaders.push_back(std::move(shader_bytes));
+  };
+  auto migrate_if_legacy = [&] {
+    if (format != 1 || !device->recorder || !device->recorder->writer)
+      return;
+    auto writer = device->recorder->writer;
+    auto upgraded = Serialize(stream, static_cast<MTLD3D12RootSignature *>(signature.ptr()), *device->recorder, writer);
+    auto digest = Sha1HashState::compute(upgraded.data(), upgraded.size());
+    upgraded.append(reinterpret_cast<const char *>(digest.data), sizeof(digest));
+    writer.set(RecordKey(key), WMT::MakeDispatchData(upgraded.data(), upgraded.size()));
   };
   if (compute) {
     stream.desc_cs = r.get<D3D12_COMPUTE_PIPELINE_STATE_DESC>();
@@ -188,18 +290,22 @@ Make(MTLD3D12Device *device, const std::string &bytes) {
       code(*into);
     std::vector<D3D12_SO_DECLARATION_ENTRY> outputs(g.StreamOutput.NumEntries);
     for (auto &entry : outputs) {
-      auto name = r.blob(keep);
+      const char *name = r.blob();
       entry = r.get<D3D12_SO_DECLARATION_ENTRY>();
       entry.SemanticName = name;
     }
     g.StreamOutput.pSODeclaration = outputs.data();
     size_t strides_size = 0;
-    g.StreamOutput.pBufferStrides = (const UINT *)r.blob(keep, &strides_size);
+    const char *strides_raw = r.blob(&strides_size);
     if (strides_size != g.StreamOutput.NumStrides * sizeof(UINT))
       return false;
+    std::vector<UINT> strides(g.StreamOutput.NumStrides);
+    if (strides_size)
+      memcpy(strides.data(), strides_raw, strides_size);
+    g.StreamOutput.pBufferStrides = strides.empty() ? nullptr : strides.data();
     std::vector<D3D12_INPUT_ELEMENT_DESC> elements(g.InputLayout.NumElements);
     for (auto &element : elements) {
-      auto name = r.blob(keep);
+      const char *name = r.blob();
       element = r.get<D3D12_INPUT_ELEMENT_DESC>();
       element.SemanticName = name;
     }
@@ -210,6 +316,7 @@ Make(MTLD3D12Device *device, const std::string &bytes) {
     g.pRootSignature = signature.ptr();
     if (!r.ok || r.at != r.end)
       return false;
+    migrate_if_legacy();
     Com<ID3D12PipelineState> made;
     if (FAILED(stream.Create(device, __uuidof(ID3D12PipelineState), (void **)&made)) || !made)
       return false;
@@ -218,6 +325,7 @@ Make(MTLD3D12Device *device, const std::string &bytes) {
   }
   if (!r.ok || r.at != r.end)
     return false;
+  migrate_if_legacy();
   Com<ID3D12PipelineState> made;
   if (FAILED(stream.Create(device, __uuidof(ID3D12PipelineState), (void **)&made)) || !made)
     return false;
@@ -233,16 +341,16 @@ Record(MTLD3D12Device *device, const PipelineStateStream &stream, ID3D12RootSign
   auto &recorder = *device->recorder;
   auto writer = recorder.writer;
   {
-    std::lock_guard lock(recorder.mutex);
+    std::scoped_lock lock(recorder.mutex);
     if (!recorder.keys.insert(key).second)
       return;
   }
-  auto bytes = Serialize(stream, static_cast<MTLD3D12RootSignature *>(signature));
+  auto bytes = Serialize(stream, static_cast<MTLD3D12RootSignature *>(signature), recorder, writer);
   auto digest = Sha1HashState::compute(bytes.data(), bytes.size());
   bytes.append(reinterpret_cast<const char *>(digest.data), sizeof(digest));
   // the record before the list that names it, in the writer's order
   writer.set(RecordKey(key), WMT::MakeDispatchData(bytes.data(), bytes.size()));
-  std::lock_guard lock(recorder.mutex);
+  std::scoped_lock lock(recorder.mutex);
   recorder.current.push_back(key);
   writer.set(PartKey(recorder.part),
              WMT::MakeDispatchData(recorder.current.data(), recorder.current.size() * sizeof(Sha1Digest)));
@@ -297,6 +405,7 @@ Prebuild(MTLD3D12Device *device) {
   auto next = std::make_shared<std::atomic<size_t>>(0);
   auto made = std::make_shared<std::atomic<size_t>>(0), failed = std::make_shared<std::atomic<size_t>>(0);
   auto running = std::make_shared<std::atomic<int>>(threads);
+  auto replay_cache = std::make_shared<ReplayCache>();
   WARN("pipeline replay: checking ", keys->size(), " recorded pipelines on ", threads, " threads");
   Com<MTLD3D12Device> held = device;
   for (int i = 0; i < threads; i++) {
@@ -328,7 +437,7 @@ Prebuild(MTLD3D12Device *device) {
             size_t body = bytes.size() - sizeof(Sha1Digest);
             if (!memcmp(Sha1HashState::compute(bytes.data(), body).data, bytes.data() + body, sizeof(Sha1Digest))) {
               bytes.resize(body);
-              ok = Make(held.ptr(), bytes);
+              ok = Make(held.ptr(), reader, *replay_cache, key, bytes);
             }
           }
         }

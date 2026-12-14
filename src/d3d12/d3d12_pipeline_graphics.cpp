@@ -530,8 +530,7 @@ CompileFunction(
   if (auto function = made())
     return function;
   auto load = [&](const WMT::Reference<WMT::DispatchData> &data, WMT::Reference<WMT::Error> &error) {
-    auto library = device->GetMTLDevice().newLibrary(data, error);
-    auto function = library ? library.newFunction(name) : WMT::Reference<WMT::Function>{};
+    auto function = device->GetMTLDevice().newFunction(data, name, error);
     return function ? share(std::move(function), data) : function;
   };
   WMT::Reference<WMT::DispatchData> stored;

@@ -1378,6 +1378,11 @@ public:
     return Reference<Library>(MTLDevice_newLibrary(handle, data, error.out()));
   }
 
+  Reference<Function>
+  newFunction(DispatchData data, const char *name, Reference<Error> &error) {
+    return Reference<Function>(MTLDevice_newFunctionFromData(handle, data, name, error.out()));
+  }
+
   Reference<Library>
   newLibraryWithSource(std::string_view view, Reference<Error> &error) {
     return Reference<Library>(MTLDevice_newLibraryWithSource(handle, view.data(), view.length(), error.out()));
