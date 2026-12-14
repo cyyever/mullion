@@ -3,12 +3,20 @@
 #import <Metal/Metal.h>
 #include "../winemetal.h"
 
-static inline void
-wmt_fill_render_pass_color_attachments(MTLRenderPassDescriptor *descriptor, const struct WMTRenderPassInfo *info) {
-  MTLRenderPassColorAttachmentDescriptorArray *colorAttachments = descriptor.colorAttachments;
+struct WMTColorAttachmentMasks {
+  uint8_t colors;
+  uint8_t resolves;
+};
+
+static inline struct WMTColorAttachmentMasks
+wmt_fill_render_pass_color_attachments(
+    MTLRenderPassColorAttachmentDescriptorArray *colorAttachments, const struct WMTRenderPassInfo *info
+) {
+  struct WMTColorAttachmentMasks used = {0, 0};
   for (unsigned i = 0; i < 8; i++) {
     if (!info->colors[i].texture)
       continue;
+    used.colors |= (uint8_t)(1u << i);
     MTLRenderPassColorAttachmentDescriptor *att = colorAttachments[i];
     att.texture = (id<MTLTexture>)info->colors[i].texture;
     att.level = info->colors[i].level;
@@ -23,10 +31,12 @@ wmt_fill_render_pass_color_attachments(MTLRenderPassDescriptor *descriptor, cons
       );
     }
     if (info->colors[i].resolve_texture) {
+      used.resolves |= (uint8_t)(1u << i);
       att.resolveTexture = (id<MTLTexture>)info->colors[i].resolve_texture;
       att.resolveLevel = info->colors[i].resolve_level;
       att.resolveSlice = info->colors[i].resolve_slice;
       att.resolveDepthPlane = info->colors[i].resolve_depth_plane;
     }
   }
+  return used;
 }

@@ -82,7 +82,8 @@ main(int argc, char **argv) {
     info.colors[3].clear_color = {0.9, 0.8, 0.7, 0.6};
 
     MTLRenderPassDescriptor *fast = [[[MTLRenderPassDescriptor alloc] init] autorelease];
-    wmt_fill_render_pass_color_attachments(fast, &info);
+    auto used = wmt_fill_render_pass_color_attachments(fast.colorAttachments, &info);
+    CHECK(used.colors == 0x09 && used.resolves == 0);
 
     CHECK(fast.colorAttachments[0].texture == rt0);
     CHECK(fast.colorAttachments[0].level == 1);
@@ -110,7 +111,8 @@ main(int argc, char **argv) {
     msaaInfo.colors[0].resolve_level = 0;
 
     MTLRenderPassDescriptor *msaaPass = [[[MTLRenderPassDescriptor alloc] init] autorelease];
-    wmt_fill_render_pass_color_attachments(msaaPass, &msaaInfo);
+    used = wmt_fill_render_pass_color_attachments(msaaPass.colorAttachments, &msaaInfo);
+    CHECK(used.colors == 1 && used.resolves == 1);
     CHECK(msaaPass.colorAttachments[0].texture == msaa);
     CHECK(msaaPass.colorAttachments[0].resolveTexture == rt0);
     CHECK(msaaPass.colorAttachments[0].resolveLevel == 0);
@@ -149,14 +151,27 @@ main(int argc, char **argv) {
       for (int i = 0; i < N; i++) {
         @autoreleasepool {
           MTLRenderPassDescriptor *d = [[MTLRenderPassDescriptor alloc] init];
-          wmt_fill_render_pass_color_attachments(d, &single);
+          wmt_fill_render_pass_color_attachments(d.colorAttachments, &single);
           [d release];
         }
       }
       auto t2 = std::chrono::steady_clock::now();
+      MTLRenderPassDescriptor *tls = [[MTLRenderPassDescriptor alloc] init];
+      MTLRenderPassColorAttachmentDescriptorArray *tlsColors = tls.colorAttachments;
+      for (int i = 0; i < N; i++) {
+        MTLRenderPassColorAttachmentDescriptor *att = tlsColors[0];
+        att.texture = rt0;
+        att.loadAction = MTLLoadActionLoad;
+        att.storeAction = MTLStoreActionStore;
+        att.texture = nil;
+      }
+      auto t3 = std::chrono::steady_clock::now();
+      [tls release];
       double legacy_ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
       double fast_ms = std::chrono::duration<double, std::milli>(t2 - t1).count();
-      std::printf("legacy=%.2f ms  fast=%.2f ms  speedup=%.2fx\n", legacy_ms, fast_ms, legacy_ms / fast_ms);
+      double tls_ms = std::chrono::duration<double, std::milli>(t3 - t2).count();
+      std::printf("legacy=%.2f ms  fast=%.2f ms (%.2fx)  tls-reuse=%.2f ms (%.2fx vs legacy)\n",
+                  legacy_ms, fast_ms, legacy_ms / fast_ms, tls_ms, legacy_ms / tls_ms);
     }
 
     std::puts("passed");

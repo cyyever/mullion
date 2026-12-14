@@ -170,7 +170,7 @@ public:
   mach_port_t machPort;
   // made with Metal's format view (WMTTextureUsagePixelFormatView)
   bool formatView;
-  small_vector<GenericAccessTracker, 1> fenceTrackers;
+  InlineFenceTrackers fenceTrackers;
 
 private:
   TextureAllocation(
