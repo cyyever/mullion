@@ -24,6 +24,7 @@
 #include "llvm/IR/DerivedTypes.h"
 #include <algorithm>
 #include <optional>
+#include <flat_set>
 #include <set>
 #include <cmath>
 #include <cassert>
@@ -405,14 +406,14 @@ public:
   llvm::Value *SparseBufferMappings = nullptr;
 
   // the table ranges whose descriptors root signature 1.1 says are static, by range type (BufferDescriptor::Bounded)
-  std::set<std::pair<D3D12_DESCRIPTOR_RANGE_TYPE, RangeId>> Unbounded;
+  std::flat_set<std::pair<D3D12_DESCRIPTOR_RANGE_TYPE, RangeId>> Unbounded;
 
-  std::map<RangeId, std::pair<ConstantBufferInfo, uint64_t>> ConstantBuffers;
+  std::flat_map<RangeId, std::pair<ConstantBufferInfo, uint64_t>> ConstantBuffers;
   // root constants specialized on (SM50_SHADER_ROOT_CONSTANTS), by the constant buffer range they are read as
-  std::map<RangeId, llvm::GlobalVariable *> SpecializedConstants;
-  std::map<RangeId, std::pair<SamplerInfo, uint64_t>> Samplers;
-  std::map<RangeId, std::pair<ShaderResourceViewInfo, uint64_t>> SRVs;
-  std::map<RangeId, std::pair<UnorderedAccessViewInfo, uint64_t>> UAVs;
+  std::flat_map<RangeId, llvm::GlobalVariable *> SpecializedConstants;
+  std::flat_map<RangeId, std::pair<SamplerInfo, uint64_t>> Samplers;
+  std::flat_map<RangeId, std::pair<ShaderResourceViewInfo, uint64_t>> SRVs;
+  std::flat_map<RangeId, std::pair<UnorderedAccessViewInfo, uint64_t>> UAVs;
 };
 
 std::unique_ptr<BindingMap>
@@ -531,7 +532,7 @@ setup_binding_rootsig(
         };
         switch (range.RangeType) {
         case D3D12_DESCRIPTOR_RANGE_TYPE_SRV: {
-          for (auto &[_, srv] : shader_info.srvMap) {
+          for (auto [_, srv] : shader_info.srvMap) {
             if (srv.range.space != range.RegisterSpace)
               continue;
             if (range_contained(srv.range, range)) {
@@ -546,7 +547,7 @@ setup_binding_rootsig(
           break;
         }
         case D3D12_DESCRIPTOR_RANGE_TYPE_UAV:
-          for (auto &[_, uav] : shader_info.uavMap) {
+          for (auto [_, uav] : shader_info.uavMap) {
             if (uav.range.space != range.RegisterSpace)
               continue;
             if (range_contained(uav.range, range)) {
@@ -562,7 +563,7 @@ setup_binding_rootsig(
           }
           break;
         case D3D12_DESCRIPTOR_RANGE_TYPE_CBV:
-          for (auto &[_, cbuf] : shader_info.cbufferMap) {
+          for (auto [_, cbuf] : shader_info.cbufferMap) {
             if (cbuf.range.space != range.RegisterSpace)
               continue;
             if (range_contained(cbuf.range, range)) {
@@ -576,7 +577,7 @@ setup_binding_rootsig(
           }
           break;
         case D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER:
-          for (auto &[_, sampler] : shader_info.samplerMap) {
+          for (auto [_, sampler] : shader_info.samplerMap) {
             if (sampler.range.space != range.RegisterSpace)
               continue;
             if (range_contained(sampler.range, range)) {
@@ -613,7 +614,7 @@ setup_binding_rootsig(
       auto specialized = specialized_root_constants;
       bool specialize = specialized && !local && shader_type == D3D10_SB_PIXEL_SHADER && specialized->parameter == i &&
                         specialized->count == constants.Num32BitValues && specialized->values;
-      for (auto &[_, cbuf] : shader_info.cbufferMap) {
+      for (auto [_, cbuf] : shader_info.cbufferMap) {
         if (cbuf.range.lower_bound == constants.ShaderRegister && cbuf.range.space == constants.RegisterSpace) {
           auto range_id = cbuf.range.range_id;
           binding_map->ConstantBuffers[range_id] = {cbuf, (~0u - 1)};
@@ -645,7 +646,7 @@ setup_binding_rootsig(
       );
       if (!check_visibility(Parameter.ShaderVisibility))
         break;
-      for (auto &[_, cbuf] : shader_info.cbufferMap) {
+      for (auto [_, cbuf] : shader_info.cbufferMap) {
         if (cbuf.range.lower_bound == descriptor.ShaderRegister && cbuf.range.space == descriptor.RegisterSpace) {
           auto range_id = cbuf.range.range_id;
           binding_map->ConstantBuffers[range_id] = {cbuf, ~0u};
@@ -661,7 +662,7 @@ setup_binding_rootsig(
       );
       if (!check_visibility(Parameter.ShaderVisibility))
         break;
-      for (auto &[_, srv] : shader_info.srvMap) {
+      for (auto [_, srv] : shader_info.srvMap) {
         if (srv.range.lower_bound == descriptor.ShaderRegister && srv.range.space == descriptor.RegisterSpace) {
           assert(srv.resource_type == shader::common::ResourceType::NonApplicable);
           auto range_id = srv.range.range_id;
@@ -676,7 +677,7 @@ setup_binding_rootsig(
       auto descriptor_index = builder.Size();
       std::optional<uint32_t> raster_order_group;
       if (check_visibility(Parameter.ShaderVisibility))
-        for (auto &[_, uav] : shader_info.uavMap) {
+        for (auto [_, uav] : shader_info.uavMap) {
           if (uav.range.lower_bound == descriptor.ShaderRegister && uav.range.space == descriptor.RegisterSpace) {
             assert(uav.resource_type == shader::common::ResourceType::NonApplicable);
             auto range_id = uav.range.range_id;
@@ -698,7 +699,7 @@ setup_binding_rootsig(
   // directly indexed heaps, declared after the parameters as the root signature lays them out (ResourceHeapQword,
   // SamplerHeapQword). a heap-space range (SM 6.6 createHandleFromHeap) covers its heap from descriptor 0
   auto bind_heap = [&](auto &binding, auto &ranges, uint32_t heap_index) {
-    for (auto &[_, info] : ranges)
+    for (auto [_, info] : ranges)
       if (info.range.space == kDescriptorHeapSpace) {
         binding[info.range.range_id] = {info, 0};
         binding[info.range.range_id].first.arg_index = heap_index;
@@ -708,7 +709,7 @@ setup_binding_rootsig(
   // headers' enumeration stops before
   constexpr uint32_t kResourceHeapDirectlyIndexed = 0x400, kSamplerHeapDirectlyIndexed = 0x800;
   if (root_sig.Flags & kResourceHeapDirectlyIndexed) {
-    auto ordered = std::ranges::any_of(shader_info.uavMap, [&](auto &entry) {
+    auto ordered = std::ranges::any_of(shader_info.uavMap, [&](const auto &entry) {
       return entry.second.range.space == kDescriptorHeapSpace && entry.second.rasterizer_order;
     });
     auto heap_index = builder.DefineBuffer(
@@ -749,8 +750,8 @@ setup_binding_rootsig(
     }
     binding_map->RootArgumentsType = llvm::StructType::get(module.getContext(), fields);
     auto move = [&](auto &ranges) {
-      std::erase_if(ranges, [&](auto &range) { return range.second.first.arg_index >= parameter_fields; });
-      for (auto &[_, range] : ranges)
+      std::erase_if(ranges, [&](const auto &range) { return range.second.first.arg_index >= parameter_fields; });
+      for (auto [_, range] : ranges)
         range.first.arg_index = moved[range.first.arg_index];
     };
     move(binding_map->ConstantBuffers);
@@ -785,7 +786,7 @@ setup_binding_rootsig(
             D3D12_DECODE_FILTER_REDUCTION(State.Filter) == D3D12_FILTER_REDUCTION_TYPE_MAXIMUM
     );
 
-    for (auto &[_, sampler] : shader_info.samplerMap) {
+    for (auto [_, sampler] : shader_info.samplerMap) {
       if (sampler.range.space != State.RegisterSpace)
         continue;
       if (sampler.range.lower_bound != State.ShaderRegister)

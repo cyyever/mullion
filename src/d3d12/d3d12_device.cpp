@@ -40,6 +40,7 @@
 #include <bit>
 #include <bitset>
 #include <chrono>
+#include <flat_map>
 #include <map>
 #include <iomanip>
 #include <limits>
@@ -292,7 +293,7 @@ class MTLD3D12DeviceImpl : public MTLD3D12Object<ComObject<MTLD3D12Device, ID3DD
   WMT::Reference<WMT::Heap> spare_tile_;
   // SparseTailHolds' answers, by texture type, pixel format, size, mips and page size
   mullion::mutex sparse_tails_lock_;
-  std::map<std::array<uint64_t, 7>, std::pair<bool, std::pair<uint64_t, uint64_t>>> sparse_tails_;
+  std::flat_map<std::array<uint64_t, 7>, std::pair<bool, std::pair<uint64_t, uint64_t>>> sparse_tails_;
   // allocations were added or removed since the set was last committed (CommitResidency)
   bool residency_dirty_ = false;
   // the allocations added to the set since it was last committed, each kept until then: making a resource takes only

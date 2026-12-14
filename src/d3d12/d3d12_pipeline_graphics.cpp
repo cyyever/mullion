@@ -38,6 +38,7 @@
 #include <fstream>
 #include <mutex>
 #include <array>
+#include <flat_map>
 #include <map>
 #include <unordered_set>
 #include <deque>
@@ -621,7 +622,7 @@ protected:
     std::variant<WMTRenderPipelineInfo, WMTMeshRenderPipelineInfo> info;
     std::vector<WMT::Reference<WMT::Function>> functions;
     // by RenderTargets' key and the formats of the pass's targets the pipeline does not write, two to a word
-    std::map<std::array<uint64_t, 5>, WMT::Reference<WMT::RenderPipelineState>> variants;
+    std::flat_map<std::array<uint64_t, 5>, WMT::Reference<WMT::RenderPipelineState>> variants;
     // the geometry shader that counts pipeline statistics, made when first used
     std::function<WMT::Reference<WMT::Function>()> statistics_geometry_shader;
     WMT::Reference<WMT::Function> statistics_gs;
@@ -637,7 +638,7 @@ protected:
       bool statistics, bool late, bool coarse, uint32_t blends, bool depth, bool bare
   )>
       pixel_shader_;
-  std::unordered_map<uint32_t, WMT::Reference<WMT::Function>> pixel_shaders_;
+  std::flat_map<uint32_t, WMT::Reference<WMT::Function>> pixel_shaders_;
   // the targets the pixel shader blends itself (ShaderBlend)
   uint32_t blend_mask_ = 0;
   // the formats of the description's render targets and depth stencil view, which a pass's views may differ from
@@ -719,7 +720,7 @@ protected:
   bool statistics_geometry_ = false;
   mullion::mutex topology_mutex_;
   // by topology and stream output's counting pass
-  std::unordered_map<uint32_t, WMT::Reference<WMT::RenderPipelineState>> topology_variants_;
+  std::flat_map<uint32_t, WMT::Reference<WMT::RenderPipelineState>> topology_variants_;
   // a geometry pipeline's variants (GeometryPipeline) by [strip][counting], but for `pso`, and which of them were
   // attempted: one that could not be made is not made again for every draw
   WMT::Reference<WMT::RenderPipelineState> geometry_variants_[2][2];

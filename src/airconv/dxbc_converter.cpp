@@ -149,7 +149,7 @@ void setup_tgsm(
   const ShaderInfo &shader_info, io_binding_map &resource_map,
   air::AirType &types, llvm::Module &module
 ) {
-  for (auto &[id, tgsm] : shader_info.tgsmMap) {
+  for (auto [id, tgsm] : shader_info.tgsmMap) {
     auto type = llvm::ArrayType::get(types._int, tgsm.size_in_uint);
     auto *tgsm_h = new llvm::GlobalVariable(
       module, type, false, llvm::GlobalValue::InternalLinkage,
@@ -208,7 +208,7 @@ void setup_temp_register(
     auto &phase_temp = resource_map.phases.back();
     phase_temp.temp = alloca_registers(builder, types._int, types._float, 4 * phase.tempRegisterCount);
 
-    for (auto &[idx, info] : phase.indexableTempRegisterCounts) {
+    for (auto [idx, info] : phase.indexableTempRegisterCounts) {
       auto &[numRegisters, mask] = info;
       auto channel_count = std::bit_width(mask);
       auto type_int_vec = llvm::ArrayType::get(types._int, numRegisters * channel_count);
@@ -221,7 +221,7 @@ void setup_temp_register(
       };
     }
   }
-  for (auto &[idx, info] : shader_info.indexableTempRegisterCounts) {
+  for (auto [idx, info] : shader_info.indexableTempRegisterCounts) {
     auto &[numRegisters, mask] = info;
     auto channel_count = std::bit_width(mask);
     auto type_int_vec = llvm::ArrayType::get(types._int, numRegisters * channel_count);
@@ -635,7 +635,7 @@ llvm::Error convert_dxbc_pixel_shader(
       func_signature.UseLateFragmentTests();
   }
   SM50_SHADER_METAL_VERSION metal_version = SM50_SHADER_METAL_400;
-  if (std::ranges::any_of(shader_info->uavMap, [](auto &uav) {
+  if (std::ranges::any_of(shader_info->uavMap, [](const auto &uav) {
         return uav.second.written && uav.second.resource_type != shader::common::ResourceType::NonApplicable;
       }))
     metal_version = SM50_SHADER_METAL_320;
@@ -731,7 +731,7 @@ llvm::Error convert_dxbc_pixel_shader(
   // input, once for each covered sample, each run given the pixel's coverage, and under multisampling keeps a run's
   // writes after its discard. the run of the first covered sample is the
   // shader's, unless the shader runs per sample itself, which its own sample index tells
-  bool writes = std::ranges::any_of(shader_info->uavMap, [](auto &uav) {
+  bool writes = std::ranges::any_of(shader_info->uavMap, [](const auto &uav) {
     return uav.second.written || uav.second.with_counter;
   });
   uint32_t sample = ~0u, coverage = ~0u;
@@ -1399,7 +1399,7 @@ llvm::Error convert_dxbc_compute_shader(
   // Apple's compiler aborts on a device-coherent texture access in Metal 4's AIR, and
   // builds the same module as Metal 3.2's (#238): a kernel that reads or writes a globally coherent texture says
   // Metal 3.2. decided before any code is made, since code takes the forms of its module's version
-  if (metal_version == SM50_SHADER_METAL_400 && std::ranges::any_of(shader_info->uavMap, [](auto &uav) {
+  if (metal_version == SM50_SHADER_METAL_400 && std::ranges::any_of(shader_info->uavMap, [](const auto &uav) {
         return uav.second.global_coherent && (uav.second.read || uav.second.written) &&
                uav.second.resource_type != shader::common::ResourceType::NonApplicable;
       }))
@@ -1985,7 +1985,7 @@ static int SM50InitializeUncached(
   uint64_t binding_srv_hi_mask = 0;
   uint64_t binding_srv_lo_mask = 0;
 
-  for (auto &[range_id, cbv] : shader_info->cbufferMap) {
+  for (auto [range_id, cbv] : shader_info->cbufferMap) {
     // TODO: abstract SM 5.0 binding
     cbv.arg_index = binding_table_cbuffer.DefineBuffer(
       "cb" + std::to_string(range_id), AddressSpace::constant,
@@ -2005,7 +2005,7 @@ static int SM50InitializeUncached(
     });
     binding_cbuffer_mask |= (1 << range_id);
   }
-  for (auto &[range_id, sampler] : shader_info->samplerMap) {
+  for (auto [range_id, sampler] : shader_info->samplerMap) {
     // TODO: abstract SM 5.0 binding
     auto attr_index = GetArgumentIndex(SM50BindingType::Sampler, range_id);
     sampler.arg_index =
@@ -2023,7 +2023,7 @@ static int SM50InitializeUncached(
     });
     binding_sampler_mask |= (1 << range_id);
   }
-  for (auto &[range_id, srv] : shader_info->srvMap) {
+  for (auto [range_id, srv] : shader_info->srvMap) {
     auto attr_index = GetArgumentIndex(SM50BindingType::SRV, range_id);
     if (srv.resource_type != ResourceType::NonApplicable) {
       // TODO: abstract SM 5.0 binding
@@ -2087,7 +2087,7 @@ static int SM50InitializeUncached(
       binding_srv_lo_mask |= (1ULL << range_id);
     }
   }
-  for (auto &[range_id, uav] : shader_info->uavMap) {
+  for (auto [range_id, uav] : shader_info->uavMap) {
     auto access =
       uav.written ? (uav.read ? MemoryAccess::read_write : MemoryAccess::write)
                   : MemoryAccess::read;

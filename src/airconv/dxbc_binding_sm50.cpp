@@ -158,10 +158,10 @@ public:
   llvm::StructType *ConstantBufferTableType = nullptr;
   llvm::StructType *BindingTableType = nullptr;
 
-  std::map<RangeId, ConstantBufferInfo> ConstantBuffers;
-  std::map<RangeId, SamplerInfo> Samplers;
-  std::map<RangeId, ShaderResourceViewInfo> SRVs;
-  std::map<RangeId, UnorderedAccessViewInfo> UAVs;
+  std::flat_map<RangeId, ConstantBufferInfo> ConstantBuffers;
+  std::flat_map<RangeId, SamplerInfo> Samplers;
+  std::flat_map<RangeId, ShaderResourceViewInfo> SRVs;
+  std::flat_map<RangeId, UnorderedAccessViewInfo> UAVs;
 };
 
 std::unique_ptr<BindingMap>

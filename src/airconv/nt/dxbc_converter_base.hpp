@@ -30,6 +30,7 @@
 #include "air_builder.hpp"
 #include "dxbc_binding_map.hpp"
 #include <bit>
+#include <flat_map>
 #include <ranges>
 #include "ftl.hpp"
 
@@ -556,11 +557,11 @@ public:
   struct KnownSampler {
     bool Anisotropic, Biased;
   };
-  std::map<llvm::Value *, KnownSampler> KnownSamplers;
-  std::map<llvm::Value *, llvm::Value *> SamplerBiases;
+  std::flat_map<llvm::Value *, KnownSampler> KnownSamplers;
+  std::flat_map<llvm::Value *, llvm::Value *> SamplerBiases;
   // a static sampler's reduction, known when the pipeline is made, by its metadata: whether it is a minimum or
   // maximum filter (MinMaxFilter)
-  std::map<llvm::Value *, bool> KnownReductions;
+  std::flat_map<llvm::Value *, uint8_t> KnownReductions;
   void
   NoteSampler(const SamplerDescriptor &Descriptor) {
     if (Descriptor.Anisotropic && Descriptor.Biased)

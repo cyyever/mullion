@@ -44,6 +44,7 @@
 #include <format>
 #include <map>
 #include <optional>
+#include <flat_set>
 #include <set>
 
 namespace mullion::dxbc {
@@ -566,7 +567,7 @@ lower_heap_handles(Module &M) {
         next[cls] = std::max(next[cls], md_uint(cast<MDNode>(op.get())->getOperand(0)) + 1);
       }
 
-  std::map<std::tuple<uint32_t, uint64_t, uint64_t>, uint64_t> ranges;
+  std::flat_map<std::tuple<uint32_t, uint64_t, uint64_t>, uint64_t> ranges;
   for (auto user : make_early_inc_range(from_heap->users())) {
     auto call = cast<CallInst>(user);
     for (auto use : make_early_inc_range(call->users())) {
@@ -1142,7 +1143,7 @@ link_libraries(Module &M, StringRef entry, ArrayRef<SM50ShaderInternal *> librar
   auto &context = M.getContext();
   auto i32 = Type::getInt32Ty(context);
   auto missing = [&]() -> Function * {
-    std::set<Function *> seen;
+    std::flat_set<Function *> seen;
     std::vector<Function *> functions{M.getFunction(entry)};
     for (size_t i = 0; i < functions.size(); i++) {
       auto F = functions[i];
@@ -1284,7 +1285,7 @@ read_dxil(
       {Coverage, D3D11_SB_OPERAND_TYPE_INPUT_COVERAGE_MASK},
       {InnerCoverage, D3D11_SB_OPERAND_TYPE_INNER_COVERAGE},
   };
-  std::set<uint32_t> used_ops, evaluated_barycentrics;
+  std::flat_set<uint32_t> used_ops, evaluated_barycentrics;
   for (auto &F : M) {
     if (!F.getName().starts_with("dx.op."))
       continue;
@@ -1382,7 +1383,7 @@ read_dxil(
   // shader's patch constants are declared in its patch-constant phase)
   using Key =
       std::tuple<D3D10_SB_OPCODE_TYPE, D3D10_SB_OPERAND_TYPE, uint32_t, D3D10_SB_NAME, uint32_t, uint32_t, uint32_t>;
-  std::map<Key, uint32_t> declarations;
+  std::flat_map<Key, uint32_t> declarations;
   auto rows = [&](auto &elements, auto &parser, auto opcode_of, D3D10_SB_OPERAND_TYPE type, uint32_t phase = ~0u) {
     for (unsigned id = 0; id < elements.size(); id++) {
       auto &e = elements[id];
@@ -1447,7 +1448,7 @@ read_dxil(
         entry.patch, patchParser, [](D3D10_SB_NAME) { return D3D10_SB_OPCODE_DCL_INPUT; },
         D3D11_SB_OPERAND_TYPE_INPUT_PATCH_CONSTANT
     );
-  for (auto &[key, mask] : declarations) {
+  for (auto [key, mask] : declarations) {
     auto [opcode, type, row, name, id, interpolation, phase] = key;
     declare(opcode, type, row, mask, name, interpolation, phase);
   }
@@ -2175,7 +2176,7 @@ convert_dxil(
   bool staged_positions = false, culls = false;
   uint32_t cull_distances = 0;
   if (shader.shader_type == D3D12_SB_MESH_SHADER) {
-    std::map<std::pair<llvm::BasicBlock *, Value *>, uint32_t> groups;
+    std::flat_map<std::pair<llvm::BasicBlock *, Value *>, uint32_t> groups;
     std::vector<uint32_t> stored;
     for (auto call : calls) {
       if (opcode(call) != StoreVertexOutput || shader.mesh_outputs[0][constant(arg(call, 1))].semantic != SemanticPosition)
@@ -5785,7 +5786,7 @@ convert_ray_dispatcher(
   llvm::IRBuilder<> builder(llvm::BasicBlock::Create(context, "entry", function));
   auto other = llvm::BasicBlock::Create(context, "other", function);
   auto cases = builder.CreateSwitch(slot, other);
-  std::set<uint32_t> direct;
+  std::flat_set<uint32_t> direct;
   for (auto &shader : shaders) {
     llvm::StringRef name(shader.name, strnlen(shader.name, sizeof(shader.name)));
     if (name.empty() || name.size() == sizeof(shader.name))

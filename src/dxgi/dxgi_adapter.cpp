@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <limits>
+#include <flat_map>
 #include <map>
 #include <mutex>
 #include "com/com_guid.hpp"
@@ -62,7 +63,7 @@ struct DeviceIdentity {
 static DeviceIdentity
 IdentityOf(WMT::Device device) {
   static mullion::mutex mutex;
-  static std::map<uint64_t, DeviceIdentity> identities;
+  static std::flat_map<uint64_t, DeviceIdentity> identities;
   std::scoped_lock lock(mutex);
   auto [known, added] = identities.try_emplace(device.registryID());
   if (added) {

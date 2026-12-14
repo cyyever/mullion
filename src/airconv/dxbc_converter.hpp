@@ -3,6 +3,7 @@
 #include <array>
 #include <bit>
 #include <cstdint>
+#include <flat_map>
 #include <map>
 #include <optional>
 #include <string>
@@ -84,7 +85,7 @@ struct ThreadgroupBufferInfo {
 
 struct PhaseInfo {
   uint32_t tempRegisterCount = 0;
-  std::map<
+  std::flat_map<
     uint32_t, std::pair<uint32_t /* count */, uint32_t /* mask */>>
     indexableTempRegisterCounts;
 };
@@ -92,13 +93,13 @@ struct PhaseInfo {
 class ShaderInfo {
 public:
   std::vector<std::array<uint32_t, 4>> immConstantBufferData;
-  std::map<uint32_t, ShaderResourceViewInfo> srvMap;
-  std::map<uint32_t, UnorderedAccessViewInfo> uavMap;
-  std::map<uint32_t, ConstantBufferInfo> cbufferMap;
-  std::map<uint32_t, SamplerInfo> samplerMap;
-  std::map<uint32_t, ThreadgroupBufferInfo> tgsmMap;
+  std::flat_map<uint32_t, ShaderResourceViewInfo> srvMap;
+  std::flat_map<uint32_t, UnorderedAccessViewInfo> uavMap;
+  std::flat_map<uint32_t, ConstantBufferInfo> cbufferMap;
+  std::flat_map<uint32_t, SamplerInfo> samplerMap;
+  std::flat_map<uint32_t, ThreadgroupBufferInfo> tgsmMap;
   uint32_t tempRegisterCount = 0;
-  std::map<
+  std::flat_map<
     uint32_t, std::pair<uint32_t /* count */, uint32_t /* mask */>>
     indexableTempRegisterCounts;
   air::ArgumentBufferBuilder binding_table_cbuffer;

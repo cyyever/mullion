@@ -40,6 +40,7 @@
 
 #include "airconv_context.hpp"
 #include "shader_common.hpp"
+#include <flat_set>
 
 #include "air_msad.h"
 #include "air_denorm.h"
@@ -213,7 +214,7 @@ IsRegisterVarying(const MDNode *Output) {
 // the indices of a mesh function's vertex or primitive data (`Kind`: air.mesh_vertex_data, air.mesh_primitive_data)
 // that are register varyings
 static void
-MeshRegisterVaryings(const MDNode *Node, StringRef Kind, std::set<uint64_t> &Indices, unsigned Depth = 0) {
+MeshRegisterVaryings(const MDNode *Node, StringRef Kind, std::flat_set<uint64_t> &Indices, unsigned Depth = 0) {
   if (!Node || Depth > 8)
     return;
   if (Node->getNumOperands() > 1)
@@ -249,14 +250,14 @@ ContractOutsidePosition(llvm::Module &M) {
         continue;
       bool Vertex = Kind == StringRef("air.vertex");
       // a vertex function's outputs are its return value's fields, in its first list's order
-      std::set<unsigned> FreeFields;
+      std::flat_set<unsigned> FreeFields;
       auto Outputs = Vertex && Node->getNumOperands() > 1 ? dyn_cast_or_null<MDNode>(Node->getOperand(1).get()) : nullptr;
       for (unsigned i = 0; Outputs && i < Outputs->getNumOperands(); i++)
         if (auto Output = dyn_cast_or_null<MDNode>(Outputs->getOperand(i).get()); Output && Output->getNumOperands() &&
             isa<MDString>(Output->getOperand(0)) && cast<MDString>(Output->getOperand(0))->getString() == "air.vertex_output" &&
             IsRegisterVarying(Output))
           FreeFields.insert(i);
-      std::set<uint64_t> FreeVertexData, FreePrimitiveData;
+      std::flat_set<uint64_t> FreeVertexData, FreePrimitiveData;
       MeshRegisterVaryings(Node, "air.mesh_vertex_data", FreeVertexData);
       MeshRegisterVaryings(Node, "air.mesh_primitive_data", FreePrimitiveData);
 
@@ -270,7 +271,7 @@ ContractOutsidePosition(llvm::Module &M) {
         else if (auto Return = dyn_cast<ReturnInst>(&I); Return && Return->getReturnValue()) {
           // each field the last insertvalue into it gives, of a whole struct an earlier one is not seen through
           Value *Aggregate = Return->getReturnValue();
-          std::set<unsigned> Given;
+          std::flat_set<unsigned> Given;
           while (auto Insert = dyn_cast<InsertValueInst>(Aggregate)) {
             unsigned Field = Insert->getIndices()[0];
             if (!Given.contains(Field) && !FreeFields.contains(Field))
