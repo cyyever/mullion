@@ -1923,14 +1923,14 @@ static int SM50InitializeUncached(
   };
 
   if (ppShader == nullptr) {
-    errorOut << "ppShader can not be null\0";
+    errorOut << "ppShader can not be null";
     return fail();
   }
 
   ResetRefused();
   CDXBCParser DXBCParser;
   if (DXBCParser.ReadDXBC(pBytecode, BytecodeSize) != S_OK) {
-    errorOut << "Invalid DXBC bytecode\0";
+    errorOut << "Invalid DXBC bytecode";
     return fail();
   }
 
@@ -1940,14 +1940,14 @@ static int SM50InitializeUncached(
   }
   UINT dxilBlobIdx = DXBCParser.FindNextMatchingBlob(DXBC_DXIL);
   if (codeBlobIdx == DXBC_BLOB_NOT_FOUND && dxilBlobIdx == DXBC_BLOB_NOT_FOUND) {
-    errorOut << "Invalid DXBC bytecode: shader blob not found\0";
+    errorOut << "Invalid DXBC bytecode: shader blob not found";
     return fail();
   }
 
   // a DXIL part is read only within its size
   if (dxilBlobIdx != DXBC_BLOB_NOT_FOUND &&
       !dxil_program_valid(DXBCParser.GetBlob(dxilBlobIdx), DXBCParser.GetBlobSize(dxilBlobIdx))) {
-    errorOut << "Invalid DXIL program header\0";
+    errorOut << "Invalid DXIL program header";
     return fail();
   }
   // DxilProgramHeader's version word has the shader's kind: a library has no signatures, only functions
@@ -1955,12 +1955,12 @@ static int SM50InitializeUncached(
                  *(const uint32_t *)DXBCParser.GetBlob(dxilBlobIdx) >> 16 == kShaderLibrary;
   CSignatureParser inputParser;
   if (!library && DXBCGetInputSignature(pBytecode, &inputParser) != S_OK) {
-    errorOut << "Invalid DXBC bytecode: input signature not found\0";
+    errorOut << "Invalid DXBC bytecode: input signature not found";
     return fail();
   }
   CSignatureParser5 outputParser;
   if (!library && DXBCGetOutputSignature(pBytecode, &outputParser) != S_OK) {
-    errorOut << "Invalid DXBC bytecode: output signature not found\0";
+    errorOut << "Invalid DXBC bytecode: output signature not found";
     return fail();
   }
 
