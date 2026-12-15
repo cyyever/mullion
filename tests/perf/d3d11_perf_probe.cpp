@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cstdio>
+#include <cstdlib>
 #include <limits>
 #include <cstring>
 #include <functional>
@@ -258,14 +259,14 @@ base_state() {
 }
 
 static void
-draw_constants(float *values, UINT i) {
+draw_constants(float *values, UINT i, float alpha = 1) {
   values[0] = -1.0f + (i % 64) / 32.0f;
   values[1] = -1.0f + (i / 64 % 64) / 32.0f;
   values[2] = values[3] = 0.02f;
   values[4] = 1;
   values[5] = (i % 256) / 256.0f;
   values[6] = 0;
-  values[7] = 1;
+  values[7] = alpha;
 }
 
 static ComPtr<ID3D11Buffer> full_cb;
@@ -314,10 +315,36 @@ targets_frame(ID3D11DeviceContext *c) {
   c->PSSetShaderResources(0, 1, &none);
 }
 
+// Read the last frame once, outside the timed loop. The probe's small quads lie on an 8x8 grid for opaque
+// geometry and a 64-column grid for UI. Sample away from edges so linear filtering cannot mix adjacent colors.
+static void
+verify_unity_frame() {
+  const D3D11_BOX box{.left = 0, .top = 1080 - 256, .front = 0, .right = 256, .bottom = 1080, .back = 1};
+  p.context->OMSetRenderTargets(0, nullptr, nullptr);
+  p.context->CopySubresourceRegion(p.staging.Get(), 0, 0, 0, 0, p.target.Get(), 0, &box);
+  D3D11_MAPPED_SUBRESOURCE mapped{};
+  CHECK(p.context->Map(p.staging.Get(), 0, D3D11_MAP_READ, 0, &mapped));
+  auto matches = [&](UINT x, UINT y, int r, int g, int b) {
+    const auto *pixel = static_cast<const BYTE *>(mapped.pData) + (y - box.top) * mapped.RowPitch + x * 4;
+    if (std::abs(pixel[0] - r) <= 2 && std::abs(pixel[1] - g) <= 2 && std::abs(pixel[2] - b) <= 2)
+      return true;
+    std::println("failed: unity_frame ({}, {}) expected RGB ({}, {}, {}), got ({}, {}, {})", x, y, r, g, b,
+                 pixel[0], pixel[1], pixel[2]);
+    return false;
+  };
+  // Four post passes and the composite halve red five times. Opaque quad 9 samples gray with green scaled
+  // by 9/64. UI quad 1 blends 50% gray tinted by its draw constants over the background.
+  const bool valid = matches(100, 900, 8, 51, 77) && matches(249, 940, 4, 18, 0) && matches(39, 1075, 68, 26, 38);
+  p.context->Unmap(p.staging.Get(), 0);
+  if (!valid)
+    std::exit(1);
+}
+
 struct Scene {
   const char *name, *description;
   std::function<void()> init;
   std::function<void(UINT)> frame;
+  void (*verify)() = nullptr;
 };
 
 static std::vector<Scene>
@@ -795,25 +822,28 @@ scenes() {
              ComPtr<ID3D11Texture2D> depth_tex;
              CHECK(p.device->CreateTexture2D(&depth, nullptr, &depth_tex));
              CHECK(p.device->CreateDepthStencilView(depth_tex.Get(), nullptr, &unity_dsv));
+             // Cover the viewport with top-left UV (0,0). Halving red makes missed passes visible on readback.
+             const float values[8] = {-1, 1, 2, -2, 0.5f, 1, 1, 1};
+             full_cb = make_buffer(sizeof(values), D3D11_BIND_CONSTANT_BUFFER, D3D11_USAGE_IMMUTABLE, 0, values);
            },
-       .frame =
-           [c](UINT) {
-             float clear[4] = {0.1f, 0.2f, 0.3f, 1};
-             float factor[4] = {1, 1, 1, 1};
-             ID3D11ShaderResourceView *none = nullptr;
-             D3D11_VIEWPORT vp720{.TopLeftX = 0, .TopLeftY = 0, .Width = 1280, .Height = 720, .MinDepth = 0, .MaxDepth = 1};
-             D3D11_VIEWPORT vp1080{.TopLeftX = 0, .TopLeftY = 0, .Width = 1920, .Height = 1080, .MinDepth = 0, .MaxDepth = 1};
+       .frame = [c](UINT) {
+         float clear[4] = {1, 0.2f, 0.3f, 1};
+         float factor[4] = {1, 1, 1, 1};
+         ID3D11ShaderResourceView *none = nullptr;
+         D3D11_VIEWPORT vp720{.TopLeftX = 0, .TopLeftY = 0, .Width = 1280, .Height = 720, .MinDepth = 0, .MaxDepth = 1};
+         D3D11_VIEWPORT vp1080{.TopLeftX = 0, .TopLeftY = 0, .Width = 1920, .Height = 1080, .MinDepth = 0, .MaxDepth = 1};
          // Shadow pass (depth-only, 400 draws with dynamic CB updates).
          c()->PSSetShaderResources(0, 1, &none);
          c()->OMSetRenderTargets(0, nullptr, p.dsv.Get());
          c()->ClearDepthStencilView(p.dsv.Get(), D3D11_CLEAR_DEPTH, 1, 0);
          c()->RSSetViewports(1, &vp1080);
+         c()->RSSetState(p.rasters[1].Get()); // Quads with either winding.
          c()->VSSetShader(p.vs.Get(), nullptr, 0);
          c()->PSSetShader(nullptr, nullptr, 0);
          c()->VSSetConstantBuffers(0, 1, p.dynamic_cb.GetAddressOf());
          for (UINT i = 0; i < 400; i++) {
            D3D11_MAPPED_SUBRESOURCE mapped;
-           c()->Map(p.dynamic_cb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
+           CHECK(c()->Map(p.dynamic_cb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));
            draw_constants(static_cast<float *>(mapped.pData), i);
            c()->Unmap(p.dynamic_cb.Get(), 0);
            c()->Draw(4, 0);
@@ -826,8 +856,10 @@ scenes() {
            auto *d = p.deferred[k].Get();
            d->OMSetRenderTargets(1, p.rtvs[0].GetAddressOf(), unity_dsv.Get());
            d->RSSetViewports(1, &vp720);
+           d->RSSetState(p.rasters[1].Get());
            d->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLESTRIP);
            d->VSSetShader(p.vs.Get(), nullptr, 0);
+           d->PSSetConstantBuffers(1, 1, p.frame_cb.GetAddressOf());
            d->PSSetSamplers(0, 1, p.sampler.GetAddressOf());
            for (UINT i = 0; i < 200; i++) {
              UINT idx = k * 200 + i;
@@ -843,6 +875,8 @@ scenes() {
          }
          // 4 ping-pong post-processing passes sampling the previous target.
          c()->RSSetViewports(1, &vp720);
+         c()->VSSetConstantBuffers(0, 1, full_cb.GetAddressOf());
+         c()->PSSetConstantBuffers(0, 1, full_cb.GetAddressOf());
          c()->PSSetShader(p.ps_tex.Get(), nullptr, 0);
          c()->PSSetSamplers(0, 1, p.sampler.GetAddressOf());
          for (UINT pass = 0; pass < 4; pass++) {
@@ -851,27 +885,28 @@ scenes() {
            c()->PSSetShaderResources(0, 1, &none);
            c()->OMSetRenderTargets(1, p.rtvs[dst].GetAddressOf(), nullptr);
            c()->PSSetShaderResources(0, 1, p.target_srvs[src].GetAddressOf());
-           c()->VSSetConstantBuffers(0, 1, p.cbs[pass].GetAddressOf());
            c()->Draw(4, 0);
          }
          // Composite + 300 blended UI quads into main target.
          c()->PSSetShaderResources(0, 1, &none);
-         c()->OMSetRenderTargets(1, p.rtv.GetAddressOf(), p.dsv.Get());
+         c()->OMSetRenderTargets(1, p.rtv.GetAddressOf(), nullptr);
          c()->RSSetViewports(1, &vp1080);
          c()->PSSetShaderResources(0, 1, p.target_srvs[0].GetAddressOf());
          c()->Draw(4, 0);
          c()->OMSetBlendState(p.blends[1].Get(), factor, ~0u);
          c()->VSSetConstantBuffers(0, 1, p.dynamic_cb.GetAddressOf());
+         c()->PSSetConstantBuffers(0, 1, p.dynamic_cb.GetAddressOf());
          for (UINT i = 0; i < 300; i++) {
            D3D11_MAPPED_SUBRESOURCE mapped;
-           c()->Map(p.dynamic_cb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped);
-           draw_constants(static_cast<float *>(mapped.pData), i);
+           CHECK(c()->Map(p.dynamic_cb.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped));
+           draw_constants(static_cast<float *>(mapped.pData), i, 0.5f);
            c()->Unmap(p.dynamic_cb.Get(), 0);
            c()->PSSetShaderResources(0, 1, p.srvs[i % 16].GetAddressOf());
            c()->Draw(4, 0);
          }
          c()->OMSetBlendState(nullptr, factor, ~0u);
-       }},
+       },
+       .verify = verify_unity_frame},
   };
 }
 
@@ -969,6 +1004,8 @@ main(int argc, char **argv) {
     }
   }
   p.context->Flush();
+  if (scene->verify)
+    scene->verify();
   for (UINT f = warmup; f < timings.size(); f++) {
     auto &t = timings[f];
     D3D11_QUERY_DATA_TIMESTAMP_DISJOINT range{};

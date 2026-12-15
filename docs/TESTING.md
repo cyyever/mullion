@@ -236,11 +236,26 @@ on, and last long enough to measure the effect claimed. Every repetition is kept
 total time reported separately, along with the number of runs, their spread and their slowest cases. Shader compilation
 and steady execution are measured separately. A run excluded from the result stays in the report with its reason.
 
+### Synthetic Unity workloads
+
+Run the nine D3D11 regression tests with `tests/run.py --build "$BUILD" --wine "$WINE" --suite unity --fresh`.
+With the same test Wine and prefix, run either performance probe separately.
+
+```sh
+WINEPREFIX="$BUILD/tests-prefix" "$WINE/bin/wine" "$BUILD/tests/perf/d3d11_perf_probe.exe" unity_frame 200 30
+WINEPREFIX="$BUILD/tests-prefix" "$WINE/bin/wine" "$BUILD/tests/perf/d3d12_perf_probe.exe" unity_frame 200 30
+```
+
+Use an absolute build path for `WINEPREFIX`. The D3D11 probe checks background, opaque geometry and blended UI
+pixels after timing. Take a new baseline for the full-screen post passes and composite. Earlier versions drew
+small quads for those passes. Compare each probe against its own baseline. D3D12 also runs compute passes and
+uses HDR targets. Its `gpu` metric measures serialized submission to completion, while `gputs` and D3D11's
+`gpu` use timestamp queries.
+
 ### Unity Graphics on the Windows Player
 
 `tests/engines/unity.py` runs the pinned [Unity Graphics](https://github.com/Unity-Technologies/Graphics) SRP projects
-on demand. The normal build skips this large checkout. The three D3D11 tests tagged `unity` and the D3D12
-`unity_frame` probe are separate, synthetic workloads. From the Mullion root, use Git LFS and the submodule commit
+on demand. The normal build skips this large checkout. From the Mullion root, use Git LFS and the submodule commit
 recorded by this checkout. The inventory reads Git tree entries, so it works before pulling LFS objects.
 
 ```sh
