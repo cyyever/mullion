@@ -186,32 +186,27 @@ init_input_reg_with_interpolation(
   return [=](context ctx) {
     pvalue interpolant = ctx.function->getArg(with_fnarg_at);
     auto const_index = llvm::ConstantInt::get(ctx.llvm, llvm::APInt{32, to_reg, false});
-    pvalue interpolated_val = nullptr;
-    switch (interpolation) {
-    case air::Interpolation::center_perspective:
-      interpolated_val = ctx.air.CreateInterpolateAtCenter(interpolant, true);
-      break;
-    case air::Interpolation::center_no_perspective:
-      interpolated_val = ctx.air.CreateInterpolateAtCenter(interpolant, false);
-      break;
-    case air::Interpolation::centroid_perspective:
-      interpolated_val = ctx.air.CreateInterpolateAtCentroid(interpolant, true);
-      break;
-    case air::Interpolation::centroid_no_perspective:
-      interpolated_val = ctx.air.CreateInterpolateAtCentroid(interpolant, false);
-      break;
-    case air::Interpolation::sample_perspective:
-      assert(~sampleidx_at);
-      interpolated_val = ctx.air.CreateInterpolateAtSample(interpolant, ctx.function->getArg(sampleidx_at), true);
-      break;
-    case air::Interpolation::sample_no_perspective:
-      assert(~sampleidx_at);
-      interpolated_val = ctx.air.CreateInterpolateAtSample(interpolant, ctx.function->getArg(sampleidx_at), false);
-      break;
-    case air::Interpolation::flat:
-      assert(0 && "unhandled interpolant mode");
-      break;
-    }
+    pvalue interpolated_val = [&]() -> pvalue {
+      switch (interpolation) {
+      case air::Interpolation::center_perspective:
+        return ctx.air.CreateInterpolateAtCenter(interpolant, true);
+      case air::Interpolation::center_no_perspective:
+        return ctx.air.CreateInterpolateAtCenter(interpolant, false);
+      case air::Interpolation::centroid_perspective:
+        return ctx.air.CreateInterpolateAtCentroid(interpolant, true);
+      case air::Interpolation::centroid_no_perspective:
+        return ctx.air.CreateInterpolateAtCentroid(interpolant, false);
+      case air::Interpolation::sample_perspective:
+        assert(~sampleidx_at);
+        return ctx.air.CreateInterpolateAtSample(interpolant, ctx.function->getArg(sampleidx_at), true);
+      case air::Interpolation::sample_no_perspective:
+        assert(~sampleidx_at);
+        return ctx.air.CreateInterpolateAtSample(interpolant, ctx.function->getArg(sampleidx_at), false);
+      case air::Interpolation::flat:
+        llvm_unreachable("unhandled interpolant mode");
+      }
+      llvm_unreachable("unhandled interpolant mode");
+    }();
     store_at_vec4_array_masked(
         ctx, ctx.resource.input.type_float4, ctx.resource.input.ptr_float4, const_index, interpolated_val, mask
     );

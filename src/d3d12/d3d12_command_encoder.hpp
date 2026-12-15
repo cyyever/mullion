@@ -64,8 +64,8 @@ struct AccelerationStructureEncoderData : EncoderData {
 
 // the passes up to `end` are left out when the predication region's kernel wrote that it skips
 struct PredicateEncoderData : EncoderData {
-  const uint32_t *skips;
-  EncoderData *end;
+  uint32_t skips_offset = 0;
+  EncoderData *end = nullptr;
 };
 
 // MetalFX temporal upscaling (`temporal`), temporal denoised upscaling (`denoised`, its inputs in `denoise`), or frame

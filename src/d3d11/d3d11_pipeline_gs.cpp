@@ -31,7 +31,7 @@ namespace mullion {
 // a point is always its square's hull
 static ShaderVariantConservative
 Conservative(const MTL_GRAPHICS_PIPELINE_DESC *pDesc) {
-  if (!pDesc->ForcedSamples)
+  if (!pDesc->ForcedSamples || !pDesc->PixelShader)
     return {};
   auto &ps = pDesc->PixelShader->reflection().PixelShader;
   return {

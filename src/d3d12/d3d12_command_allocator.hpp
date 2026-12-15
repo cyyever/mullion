@@ -493,10 +493,10 @@ public:
     encoder_count_++;
   }
 
-  template <typename T>
+  template <typename T, typename... Args>
   T *
-  AllocatePass() {
-    auto p = (new (AllocateCPUHeap(sizeof(T), alignof(T))) T());
+  AllocatePass(Args &&...args) {
+    auto p = new (AllocateCPUHeap(sizeof(T), alignof(T))) T(std::forward<Args>(args)...);
     p->id = ++passes_;
     p->event_path = event;
     encoder_current = p;
@@ -508,6 +508,11 @@ public:
   AllocateCommandData(size_t Count) {
     return (T *)AllocateCPUHeap(sizeof(T) * Count, alignof(T));
   };
+
+  uint32_t
+  ReadGPUHeapUint32(uint32_t offset) const {
+    return *reinterpret_cast<const uint32_t *>(static_cast<const char *>(gpu_heap_) + offset);
+  }
 
   template <typename cmd_struct>
   cmd_struct &

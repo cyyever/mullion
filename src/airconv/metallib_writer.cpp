@@ -87,7 +87,7 @@ writeImpl(llvm::Module *mutableModule, const llvm::Module &module, SmallVectorIm
 
     if (auto *vertexFns = module.getNamedMetadata("air.vertex")) {
       for (auto *fn : vertexFns->operands()) {
-        auto *func = dyn_cast<Function>(dyn_cast<ConstantAsMetadata>(fn->getOperand(0).get())->getValue());
+        auto *func = cast<Function>(cast<ConstantAsMetadata>(fn->getOperand(0).get())->getValue());
         emitFunctionHeader(func->getName(), FunctionType::Vertex);
         while (fn->getNumOperands() > 3 && isa<MDTuple>(fn->getOperand(3).get())) {
           auto *maybe_patch_tuple = cast<MDTuple>(fn->getOperand(3).get());
@@ -111,19 +111,19 @@ writeImpl(llvm::Module *mutableModule, const llvm::Module &module, SmallVectorIm
           break;
         }
         function_def_stream << "ENDT";
-        auto *inputs = dyn_cast<MDTuple>(fn->getOperand(2).get());
+        auto *inputs = cast<MDTuple>(fn->getOperand(2).get());
 
         std::vector<InputAttribute> attributes;
         for (auto &input : inputs->operands()) {
-          auto *inputElement = dyn_cast<MDTuple>(input.get());
-          auto inputKind = dyn_cast<MDString>(inputElement->getOperand(1))->getString();
+          auto *inputElement = cast<MDTuple>(input.get());
+          auto inputKind = cast<MDString>(inputElement->getOperand(1))->getString();
           if (inputKind == "air.vertex_input") {
             uint32_t location =
-              dyn_cast<ConstantInt>(dyn_cast<ConstantAsMetadata>(inputElement->getOperand(3))->getValue())
+              cast<ConstantInt>(cast<ConstantAsMetadata>(inputElement->getOperand(3))->getValue())
                 ->getValue()
                 .getZExtValue();
-            auto typeName = dyn_cast<MDString>(inputElement->getOperand(6))->getString();
-            auto argName = dyn_cast<MDString>(inputElement->getOperand(8))->getString();
+            auto typeName = cast<MDString>(inputElement->getOperand(6))->getString();
+            auto argName = cast<MDString>(inputElement->getOperand(8))->getString();
             attributes.push_back(InputAttribute{
               .attribute = static_cast<uint8_t>(location),
               .name = argName.str(),
@@ -177,7 +177,7 @@ writeImpl(llvm::Module *mutableModule, const llvm::Module &module, SmallVectorIm
          }) {
       if (auto *fns = module.getNamedMetadata(list)) {
         for (auto *fn : fns->operands()) {
-          auto *func = dyn_cast<Function>(dyn_cast<ConstantAsMetadata>(fn->getOperand(0).get())->getValue());
+          auto *func = cast<Function>(cast<ConstantAsMetadata>(fn->getOperand(0).get())->getValue());
           emitFunctionHeader(func->getName(), type);
           function_def_stream << "ENDT";
           public_metadata_stream << value(uint32_t{4});

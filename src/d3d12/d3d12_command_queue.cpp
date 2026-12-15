@@ -1758,7 +1758,7 @@ public:
           own_checks_ = scope.inflight->records;
         own--;
       };
-      const uint32_t *decided = nullptr;
+      std::optional<uint32_t> decided;
       while (current) {
         // with MULLION_D3D12_ISOLATE set every pass is a command buffer that is waited for, and the trace names each:
         // the last one named is the one the GPU does not finish
@@ -1954,9 +1954,9 @@ public:
         case EncoderType::Predicate: {
           // what its region's kernel decided is in memory once the command buffer with the kernel has completed
           auto data = static_cast<PredicateEncoderData *>(current);
-          if (std::exchange(decided, data->skips) != data->skips)
+          if (std::exchange(decided, data->skips_offset) != data->skips_offset)
             settle();
-          if (*data->skips)
+          if (static_cast<MTLD3D12CommandAllocatorImpl *>(allocator)->ReadGPUHeapUint32(data->skips_offset))
             current = data->end;
           break;
         }

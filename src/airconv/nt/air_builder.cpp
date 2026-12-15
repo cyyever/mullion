@@ -570,7 +570,7 @@ AIRBuilder::CreateRead(
   auto &TexInfo = TextureInfo[Texture.kind];
 
   // D3D's sample 2i and 2i + 1 are the texture's i
-  if (Texture.Paired) {
+  if (Texture.Paired && SampleIndexOrCubeFace) {
     auto Own = Texture;
     Own.Paired = nullptr;
     auto Index = builder.CreateSelect(Texture.Paired, builder.CreateLShr(SampleIndexOrCubeFace, 1), SampleIndexOrCubeFace);
@@ -581,7 +581,7 @@ AIRBuilder::CreateRead(
   // count outside it
   if (Texture.SingleSample) {
     auto Native = Texture;
-    Native.SingleSample = Native.Planes = nullptr;
+    Native.Paired = Native.SingleSample = Native.Planes = nullptr;
     auto Flat = Native;
     Flat.kind = TexInfo.is_depth ? (TexInfo.is_array ? Texture::depth2d_array : Texture::depth2d)
                                  : (TexInfo.is_array ? Texture::texture2d_array : Texture::texture2d);
@@ -833,7 +833,7 @@ AIRBuilder::CreateTextureQuery(const Texture &Texture, Value *Handle, Texture::Q
 
   if (Texture.SingleSample) {
     auto Native = Texture;
-    Native.SingleSample = Native.Planes = nullptr;
+    Native.Paired = Native.SingleSample = Native.Planes = nullptr;
     auto Flat = Native;
     Flat.kind = TexInfo.is_depth ? (TexInfo.is_array ? Texture::depth2d_array : Texture::depth2d)
                                  : (TexInfo.is_array ? Texture::texture2d_array : Texture::texture2d);

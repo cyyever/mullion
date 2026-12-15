@@ -606,7 +606,9 @@ class MTLD3D12GraphicsCommandListImpl : public MTLD3D12DeviceChild<MTLD3D12Graph
       allocator.InvalidateCurrentPass();
       predicate = allocator.AllocatePass<PredicateEncoderData>();
       predicate->type = EncoderType::Predicate;
-      predicate->skips = &list.predication_region_->skips;
+      predicate->skips_offset = uint32_t(
+          reinterpret_cast<char *>(&list.predication_region_->skips) - static_cast<char *>(allocator.gpu_heap_)
+      );
       allocator.InvalidateCurrentPass();
     }
 

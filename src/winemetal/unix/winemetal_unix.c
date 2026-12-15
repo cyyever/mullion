@@ -6297,7 +6297,7 @@ _MTL4CommandBuffer_encoder(void *obj) {
       return STATUS_SUCCESS;
     }
   }
-  if (state->render) {
+  if (state->render && p->render.ptr) {
     [owner closeCompute];
     const struct WMTRenderPassInfo *info = p->render.ptr;
     bool custom_tile = info->tile_height && info->tile_width;
