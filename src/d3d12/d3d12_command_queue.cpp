@@ -2927,19 +2927,22 @@ public:
     }
     auto state = presenter->synchronizeLayerProperties();
     state.layer_props.display_sync_enabled = after > 0;
-    if (Holding() &&
-        Hold([this, swapchain = Com(swapchain), presenter,
-              backbuffer = Com<MTLD3D12Resource, false>(static_cast<MTLD3D12Resource *>(backbuffer)), view,
-              hLantecyWaitable, after, id, number, state,
-              previous = Com<MTLD3D12Resource, false>(static_cast<MTLD3D12Resource *>(previous)),
-              copies = std::move(copies),
-              scaler = Rc(scaler), upscaled = WMT::Reference<WMT::Texture>(upscaled), occluded] {
-          Commit(
-              presenter, backbuffer.ptr(), view, state, hLantecyWaitable, after, id, number, previous.ptr(), copies,
-              scaler.ptr(), upscaled, occluded
-          );
-        }))
-      return S_OK;
+    if (Holding()) {
+      auto work = [this, swapchain = Com(swapchain), presenter,
+                   backbuffer = Com<MTLD3D12Resource, false>(static_cast<MTLD3D12Resource *>(backbuffer)), view,
+                   hLantecyWaitable, after, id, number, state,
+                   previous = Com<MTLD3D12Resource, false>(static_cast<MTLD3D12Resource *>(previous)),
+                   copies = std::move(copies),
+                   scaler = Rc(scaler), upscaled = WMT::Reference<WMT::Texture>(upscaled), occluded] {
+        return Commit(
+            presenter, backbuffer.ptr(), view, state, hLantecyWaitable, after, id, number, previous.ptr(), copies,
+            scaler.ptr(), upscaled, occluded
+        );
+      };
+      if (Hold(work))
+        return S_OK;
+      return work();
+    }
     return Commit(
         presenter, backbuffer, view, state, hLantecyWaitable, after, id, number, previous, copies, scaler, upscaled,
         occluded
