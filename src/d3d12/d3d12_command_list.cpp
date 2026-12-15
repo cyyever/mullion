@@ -3273,7 +3273,8 @@ public:
     if (pSrc->texture->chroma || pDst->texture->chroma || pDst->texture->accurateBC) {
       MTL_DXGI_FORMAT_DESC format;
       MTLQueryDXGIFormat(device_->GetMTLDevice(), SrcDesc.Format, format);
-      UINT subresources = SrcDesc.MipLevels * SrcDesc.DepthOrArraySize * format.PlanarCount;
+      UINT slices = SrcDesc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D ? 1 : SrcDesc.DepthOrArraySize;
+      UINT subresources = SrcDesc.MipLevels * slices * format.PlanarCount;
       for (UINT sub = 0; sub < subresources; sub++) {
         D3D12_TEXTURE_COPY_LOCATION src{
             pSrcResource, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, {.SubresourceIndex = sub}},
@@ -6476,7 +6477,7 @@ public:
         for (uint64_t i = 0; i < x; i += width) {
           if (pso_graphics_->object_stage && (i || j || k)) {
             allocator_->InvalidateCurrentPass();
-            if (PreDraw() == DrawCallStatus::Invalid)
+            if (!PreDraw())
               return;
           }
           auto [part, offset] = allocator_->AllocateGPUHeap(SM50_RASTER_SCALE_WORDS * sizeof(uint32_t), alignof(uint32_t));

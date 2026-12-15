@@ -3193,19 +3193,26 @@ public:
     auto state = presenter->synchronizeLayerProperties(number + 1);
     state.layer_props.display_sync_enabled = after > 0;
     const bool defer = flags & DXGI_PRESENT_DO_NOT_WAIT;
-    if ((defer || Holding()) &&
-        Hold([this, swapchain = Com(swapchain), presenter,
-              backbuffer = Com<MTLD3D12Resource, false>(static_cast<MTLD3D12Resource *>(backbuffer)), view, latency, after,
-              id, number, state, previous = Com<MTLD3D12Resource, false>(static_cast<MTLD3D12Resource *>(previous)),
-              copies, scaler = Rc(scaler),
-              upscaled = WMT::Reference<WMT::Texture>(upscaled), occluded, async_presenter = Rc(async_presenter)] {
-          if (FAILED(Commit(
-                  presenter, backbuffer.ptr(), view, state, latency, after, id, number, previous.ptr(), copies,
-                  scaler.ptr(), upscaled, occluded, async_presenter.ptr()
-              )))
-            latency->release();
-        }, defer))
-      return S_OK;
+    if (defer || Holding()) {
+      auto work = [this, swapchain = Com(swapchain), presenter,
+                   backbuffer = Com<MTLD3D12Resource, false>(static_cast<MTLD3D12Resource *>(backbuffer)), view,
+                   latency, after, id, number, state,
+                   previous = Com<MTLD3D12Resource, false>(static_cast<MTLD3D12Resource *>(previous)),
+                   copies = std::move(copies),
+                   scaler = Rc(scaler), upscaled = WMT::Reference<WMT::Texture>(upscaled), occluded,
+                   async_presenter = Rc(async_presenter)](bool queued = true) {
+        auto hr = Commit(
+            presenter, backbuffer.ptr(), view, state, latency, after, id, number, previous.ptr(), copies,
+            scaler.ptr(), upscaled, occluded, async_presenter.ptr()
+        );
+        if (queued && FAILED(hr))
+          latency->release();
+        return hr;
+      };
+      if (Hold(work, defer))
+        return S_OK;
+      return work(false);
+    }
     return Commit(
         presenter, backbuffer, view, state, latency, after, id, number, previous, copies, scaler, upscaled,
         occluded, async_presenter
