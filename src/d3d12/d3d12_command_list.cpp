@@ -2482,7 +2482,7 @@ public:
       if (!PreDispatch())
         return;
       parts->at_once = pso_compute_->groups_at_once;
-      parts->size = {.width=X, .height=Y, .depth=Z};
+      parts->dispatch = WMTSize{.width=X, .height=Y, .depth=Z};
       parts->type = EncoderType::ComputeParts;
       Isolate(X, Y, Z);
       allocator_->InvalidateCurrentPass();
@@ -4981,7 +4981,7 @@ public:
             }
           }
           pass->at_once = pso_compute_->groups_at_once;
-          pass->indirect = static_cast<const D3D12_DISPATCH_ARGUMENTS *>(mapped) + i;
+          pass->dispatch = static_cast<const D3D12_DISPATCH_ARGUMENTS *>(mapped) + i;
           pass->type = EncoderType::ComputeParts;
         }
         allocator_->InvalidateCurrentPass();
@@ -5876,10 +5876,10 @@ public:
 
   // the current pass's build or copy fills the structure, with inputs it kept or those of the structure it copies
   void
-  Fills(AccelerationStructure *Structure, AccelerationStructureInputs *Kept, AccelerationStructure *From) {
+  Fills(AccelerationStructure *Structure, AccelerationStructureFilled::Source Source) {
     auto pass = static_cast<AccelerationStructureEncoderData *>(allocator_->encoder_current);
     auto filled = allocator_->AllocateCommandData<AccelerationStructureFilled>(1).data();
-    *filled = {.structure=Structure, .kept=Kept, .from=From, .next=nullptr};
+    *filled = {.structure=Structure, .source=Source, .next=nullptr};
     *pass->filled_tail = filled;
     pass->filled_tail = &filled->next;
   }
@@ -6134,7 +6134,7 @@ public:
       allocator_->RecordGPUHeap(
           ptr_add(allocator_->gpu_heap_, count_offset), sizeof(inputs.NumDescs), "instance count"
       );
-    Fills(structure.get(), kept.get(), nullptr);
+    Fills(structure.get(), kept ? AccelerationStructureFilled::Source(kept.get()) : std::monostate{});
     auto &build = allocator_->EncodeAccelerationStructureCommand<wmtcmd_accelerationstructure_build>();
     build.type = WMTAccelerationStructureCommandBuild;
     build.dst = structure->structure;
@@ -6343,7 +6343,7 @@ public:
       instances.copy_length = source->instance_count * kAccelerationStructureInstanceSize;
     }
     PreAccelerationStructure(joined, allocator_->encoder_current, nullptr);
-    Fills(structure.get(), nullptr, source.get());
+    Fills(structure.get(), source.get());
     auto &copy = allocator_->EncodeAccelerationStructureCommand<wmtcmd_accelerationstructure_copy>();
     copy.type = compact ? WMTAccelerationStructureCommandCopyAndCompact : WMTAccelerationStructureCommandCopy;
     copy.src = source->structure;
@@ -6840,9 +6840,10 @@ public:
     if (!cache->spatial)
       return false;
     auto pass = RecordUpscale();
-    pass->spatial = cache->spatial;
-    pass->color = UpscaleView(color);
-    pass->output = UpscaleView(output);
+    auto &op = pass->op.emplace<UpscaleEncoderData::Spatial>();
+    op.scaler = cache->spatial;
+    op.color = UpscaleView(color);
+    op.output = UpscaleView(output);
     return true;
   }
 
@@ -7075,18 +7076,19 @@ public:
       ConvertUpscaleInput(motion, UpscaleView(motion, motion_format), cache->motion, device_->downscale_motion, scale);
     }
     auto pass = RecordUpscale();
+    auto &op = pass->op.emplace<UpscaleEncoderData::Temporal>();
     if (resize_depth)
-      pass->converted_depth = cache->depth;
+      op.converted_depth = cache->depth;
     if (motion_pass)
-      pass->converted_motion = cache->motion;
-    pass->temporal = cache->temporal;
-    pass->color = UpscaleView(color);
-    pass->output = UpscaleView(output);
-    pass->depth = resize_depth ? WMT::Texture(cache->depth) : UpscaleView(depth, depth_format);
-    pass->motion = motion_pass ? WMT::Texture(cache->motion) : UpscaleView(motion, motion_format);
-    pass->exposure =
+      op.converted_motion = cache->motion;
+    op.scaler = cache->temporal;
+    op.color = UpscaleView(color);
+    op.output = UpscaleView(output);
+    op.depth = resize_depth ? WMT::Texture(cache->depth) : UpscaleView(depth, depth_format);
+    op.motion = motion_pass ? WMT::Texture(cache->motion) : UpscaleView(motion, motion_format);
+    op.exposure =
         UpscaleView(exposure, exposure ? ScalarFloatFormat(exposure->pixelFormat()) : WMTPixelFormatInvalid);
-    pass->reactive = UpscaleView(reactive, reactive_format);
+    op.reactive = UpscaleView(reactive, reactive_format);
     // where each input's content starts: within its texture, and in the depth or motion vectors brought to the input
     // resolution where they are. MetalFX reads motion vectors at the output resolution over the content's part of them
     uint32_t depth_x = pDesc->DepthOffsetX, depth_y = pDesc->DepthOffsetY;
@@ -7104,7 +7106,7 @@ public:
     uint32_t motion_width = native_motion ? uint64_t(content_width) * motion->width() / color->width() : content_width,
              motion_height =
                  native_motion ? uint64_t(content_height) * motion->height() / color->height() : content_height;
-    pass->props = WMTFXTemporalScalerProps{
+    op.props = WMTFXTemporalScalerProps{
         .input_content_width=content_width,
         .input_content_height=content_height,
         .reset=bool(pDesc->InReset) || std::exchange(cache->fresh, false),
@@ -7123,7 +7125,7 @@ public:
         .reactive_offset_x=reactive ? ContentOffset(pDesc->ReactiveMaskOffsetX, content_width, reactive->width()) : 0,
         .reactive_offset_y=reactive ? ContentOffset(pDesc->ReactiveMaskOffsetY, content_height, reactive->height()) : 0,
     };
-    auto &props = pass->props;
+    auto &props = op.props;
     if (!cache->support.content_offsets &&
         (props.color_offset_x || props.color_offset_y || props.depth_offset_x || props.depth_offset_y ||
          props.motion_offset_x || props.motion_offset_y || props.reactive_offset_x || props.reactive_offset_y)) {
@@ -7200,8 +7202,9 @@ public:
       ));
     }
     auto pass = RecordUpscale();
-    pass->denoised = cache->denoised;
-    auto &args = pass->denoise;
+    auto &op = pass->op.emplace<UpscaleEncoderData::Denoised>();
+    op.scaler = cache->denoised;
+    auto &args = op.args;
     args.color = UpscaleView(color).handle;
     args.depth = UpscaleView(depth, depth_format).handle;
     args.motion = UpscaleView(motion, motion_format).handle;
@@ -7291,8 +7294,9 @@ public:
         ));
     }
     auto pass = RecordUpscale();
-    pass->interpolator = cache->interpolator;
-    auto &args = pass->interpolate;
+    auto &op = pass->op.emplace<UpscaleEncoderData::Interpolate>();
+    op.interpolator = cache->interpolator;
+    auto &args = op.args;
     args.color = UpscaleView(color).handle;
     args.depth = UpscaleView(depth, depth_format).handle;
     args.motion = UpscaleView(motion, motion_format).handle;

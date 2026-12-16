@@ -10,6 +10,7 @@
 @interface CacheReader : NSObject
 - (instancetype)initWithPath:(NSString *)path version:(uint64_t)version;
 - (dispatch_data_t)get:(NSData *)key;
+- (dispatch_data_t)getBytes:(const void *)bytes length:(size_t)length;
 @end
 
 @interface CacheWriter : NSObject
@@ -50,6 +51,7 @@ reader_open(NSString *path, NSString *sql, struct reader_connection *connection)
     return false;
   }
   sqlite3_busy_timeout(connection->db, kBusyTimeoutMs);
+  sqlite3_exec(connection->db, "PRAGMA query_only=ON; PRAGMA mmap_size=268435456;", NULL, NULL, NULL);
   if (sqlite3_prepare_v2(connection->db, sql.UTF8String, -1, &connection->stmt, NULL) != SQLITE_OK) {
     NSLog(@"[CacheReader] Failed to prepare SELECT: %s", sqlite3_errmsg(connection->db));
     sqlite3_close(connection->db);
@@ -139,6 +141,10 @@ remove_other_versions(NSString *stem, NSString *kept) {
 }
 
 - (dispatch_data_t)get:(NSData *)key {
+  return [self getBytes:key.bytes length:key.length];
+}
+
+- (dispatch_data_t)getBytes:(const void *)bytes length:(size_t)length {
   struct reader_connection connection;
   os_unfair_lock_lock(&_lock);
   bool taken = _idle_count > 0;
@@ -148,7 +154,7 @@ remove_other_versions(NSString *stem, NSString *kept) {
   if (!taken && !reader_open(_dbPath, _sqlGet, &connection))
     return nil;
 
-  int rc = sqlite3_bind_blob64(connection.stmt, 1, key.bytes, key.length, SQLITE_STATIC);
+  int rc = sqlite3_bind_blob64(connection.stmt, 1, bytes, length, SQLITE_STATIC);
   if (rc == SQLITE_OK)
     rc = sqlite3_step(connection.stmt);
   dispatch_data_t result = nil;
@@ -187,12 +193,22 @@ remove_other_versions(NSString *stem, NSString *kept) {
 
 @end
 
+struct pending_write {
+  NSData *key;
+  dispatch_data_t value;
+  struct pending_write *next;
+};
+
 @interface CacheWriter () {
   sqlite3 *_db;
   sqlite3_stmt *_stmt, *_delete_stmt;
   int _lock_fd;
+  os_unfair_lock _pending_lock;
+  struct pending_write *_pending_head;
+  struct pending_write *_pending_tail;
+  bool _drain_scheduled;
 }
-- (void)write:(NSData *)key value:(dispatch_data_t)value;
+- (void)drainPending;
 @end
 
 static dispatch_queue_t write_queue;
@@ -223,6 +239,7 @@ writes(void) {
 - (instancetype)initWithPath:(NSString *)path version:(uint64_t)version {
   if ((self = [super init])) {
     _lock_fd = -1;
+    _pending_lock = OS_UNFAIR_LOCK_INIT;
     NSString *dbPath = resolve_cache_dir(path, true);
     if (!dbPath) {
       NSLog(@"[CacheReader] Failed to resolve cache path");
@@ -235,7 +252,7 @@ writes(void) {
                           versioned(dbPath, version));
     dbPath = versioned(dbPath, version);
     NSString *lockPath = [dbPath stringByAppendingString:@"-lock"];
-    _lock_fd = open([lockPath fileSystemRepresentation], O_RDWR | O_CREAT, 0666);
+    _lock_fd = open([lockPath fileSystemRepresentation], O_RDWR | O_CREAT | O_CLOEXEC, 0666);
     if (_lock_fd < 0) {
       NSLog(@"[CacheWriter] Failed to open file for locking %@", lockPath);
       [self release];
@@ -272,7 +289,7 @@ writes(void) {
       [self release];
       return nil;
     }
-    if (sqlite3_exec(_db, "PRAGMA synchronous=NORMAL;", NULL, NULL, NULL) != SQLITE_OK) {
+    if (sqlite3_exec(_db, "PRAGMA synchronous=NORMAL; PRAGMA temp_store=MEMORY;", NULL, NULL, NULL) != SQLITE_OK) {
       NSLog(@"[CacheWriter] Failed to set synchronous=NORMAL: %s", sqlite3_errmsg(_db));
       [self release];
       return nil;
@@ -305,49 +322,116 @@ writes(void) {
 }
 
 - (void)set:(NSData *)key value:(dispatch_data_t)value {
-  [key retain];
+  struct pending_write *entry = malloc(sizeof(*entry));
+  if (!entry)
+    return;
+  entry->key = [key retain];
+  entry->value = value;
   if (value)
     dispatch_retain(value);
-  // the queue can outlive its caller: keep the writer until the block has run
-  CacheWriter *writer = [self retain];
-  dispatch_async(writes(), ^{
-    [writer write:key value:value];
-    [key release];
-    if (value)
-      dispatch_release(value);
-    [writer release];
-  });
+  entry->next = NULL;
+
+  os_unfair_lock_lock(&_pending_lock);
+  if (_pending_tail)
+    _pending_tail->next = entry;
+  else
+    _pending_head = entry;
+  _pending_tail = entry;
+  bool schedule = !_drain_scheduled;
+  if (schedule)
+    _drain_scheduled = true;
+  os_unfair_lock_unlock(&_pending_lock);
+
+  if (schedule) {
+    // the queue can outlive its caller: keep the writer until the drain block has run
+    CacheWriter *writer = [self retain];
+    dispatch_async(writes(), ^{
+      [writer drainPending];
+      [writer release];
+    });
+  }
 }
 
-- (void)write:(NSData *)key value:(dispatch_data_t)value {
+- (void)drainPending {
+  os_unfair_lock_lock(&_pending_lock);
+  struct pending_write *batch = _pending_head;
+  _pending_head = NULL;
+  _pending_tail = NULL;
+  _drain_scheduled = false;
+  os_unfair_lock_unlock(&_pending_lock);
+
+  if (!batch)
+    return;
+
+  bool locked = true;
   while (flock(_lock_fd, LOCK_EX)) {
     if (errno == EINTR)
       continue;
     NSLog(@"[CacheWriter] Failed to lock DB: %s", strerror(errno));
-    return;
+    locked = false;
+    break;
   }
-  sqlite3_stmt *stmt = value ? _stmt : _delete_stmt;
-  sqlite3_reset(stmt);
-  sqlite3_clear_bindings(stmt);
-  sqlite3_bind_blob64(stmt, 1, key.bytes, key.length, SQLITE_STATIC);
 
-  const void *bytes = NULL;
-  size_t length = 0;
-  dispatch_data_t flat = value ? dispatch_data_create_map(value, &bytes, &length) : NULL;
-  if (value)
-    sqlite3_bind_blob64(stmt, 2, bytes, length, SQLITE_STATIC);
+  if (locked) {
+    bool batched = batch->next != NULL;
+    bool in_txn = false;
+    if (batched) {
+      if (sqlite3_exec(_db, "BEGIN IMMEDIATE;", NULL, NULL, NULL) == SQLITE_OK)
+        in_txn = true;
+      else
+        NSLog(@"[CacheWriter] Failed to begin batch transaction: %s", sqlite3_errmsg(_db));
+    }
 
-  if (sqlite3_step(stmt) != SQLITE_DONE)
-    NSLog(@"[CacheWriter] Failed to write: %s", sqlite3_errmsg(_db));
+    for (struct pending_write *cur = batch; cur; cur = cur->next) {
+      sqlite3_stmt *stmt = cur->value ? _stmt : _delete_stmt;
+      sqlite3_reset(stmt);
+      sqlite3_clear_bindings(stmt);
+      sqlite3_bind_blob64(stmt, 1, cur->key.bytes, cur->key.length, SQLITE_STATIC);
 
-  // SQLITE_STATIC borrows both blobs: reset finishes the statement before either is released
-  sqlite3_reset(stmt);
-  if (flat)
-    dispatch_release(flat);
-  flock(_lock_fd, LOCK_UN);
+      const void *bytes = NULL;
+      size_t length = 0;
+      dispatch_data_t flat = cur->value ? dispatch_data_create_map(cur->value, &bytes, &length) : NULL;
+      if (cur->value)
+        sqlite3_bind_blob64(stmt, 2, bytes, length, SQLITE_STATIC);
+
+      if (sqlite3_step(stmt) != SQLITE_DONE)
+        NSLog(@"[CacheWriter] Failed to write: %s", sqlite3_errmsg(_db));
+
+      // SQLITE_STATIC borrows both blobs: reset finishes the statement before either is released
+      sqlite3_reset(stmt);
+      if (flat)
+        dispatch_release(flat);
+    }
+
+    if (in_txn) {
+      if (sqlite3_exec(_db, "COMMIT;", NULL, NULL, NULL) != SQLITE_OK) {
+        NSLog(@"[CacheWriter] Failed to commit batch transaction: %s", sqlite3_errmsg(_db));
+        sqlite3_exec(_db, "ROLLBACK;", NULL, NULL, NULL);
+      }
+    }
+    flock(_lock_fd, LOCK_UN);
+  }
+
+  while (batch) {
+    struct pending_write *next = batch->next;
+    [batch->key release];
+    if (batch->value)
+      dispatch_release(batch->value);
+    free(batch);
+    batch = next;
+  }
 }
 
 - (void)dealloc {
+  struct pending_write *cur = _pending_head;
+  while (cur) {
+    struct pending_write *next = cur->next;
+    [cur->key release];
+    if (cur->value)
+      dispatch_release(cur->value);
+    free(cur);
+    cur = next;
+  }
   if (_stmt)
     sqlite3_finalize(_stmt);
   if (_delete_stmt)
@@ -370,17 +454,43 @@ _CacheReader_alloc_init(void *obj) {
   return 0;
 }
 
+static const char *
+airconv_skip_env(size_t *out_len) {
+  static const char *cached;
+  static size_t cached_len;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    // airconv reads the Unix environment, which Windows environment changes do not update
+    const char *skip = getenv("MULLION_AIRCONV_SKIP");
+    if (skip) {
+      cached = strdup(skip);
+      cached_len = cached ? strlen(cached) : 0;
+    }
+  });
+  *out_len = cached_len;
+  return cached;
+}
+
 int
 _CacheReader_get(void *obj) {
   struct unixcall_cache_get *params = obj;
-  NSMutableData *key = [[NSMutableData alloc] initWithBytes:&params->key_length length:sizeof(params->key_length)];
-  [key appendBytes:params->key.ptr length:params->key_length];
-  const char *skip = getenv("MULLION_AIRCONV_SKIP");
-  if (skip)
-    [key appendBytes:skip length:strlen(skip)];
+  size_t skip_len = 0;
+  const char *skip = airconv_skip_env(&skip_len);
+  size_t total_len = sizeof(params->key_length) + params->key_length + skip_len;
+  unsigned char stack_buf[256];
+  unsigned char *key_buf = total_len <= sizeof(stack_buf) ? stack_buf : malloc(total_len);
+  if (!key_buf) {
+    params->ret_data = 0;
+    return 0;
+  }
+  memcpy(key_buf, &params->key_length, sizeof(params->key_length));
+  memcpy(key_buf + sizeof(params->key_length), params->key.ptr, params->key_length);
+  if (skip_len)
+    memcpy(key_buf + sizeof(params->key_length) + params->key_length, skip, skip_len);
   CacheReader *reader = (CacheReader *)params->cache;
-  params->ret_data = (obj_handle_t)[reader get:key];
-  [key release];
+  params->ret_data = (obj_handle_t)[reader getBytes:key_buf length:total_len];
+  if (key_buf != stack_buf)
+    free(key_buf);
   return 0;
 }
 
@@ -396,12 +506,14 @@ _CacheWriter_alloc_init(void *obj) {
 int
 _CacheWriter_set(void *obj) {
   struct unixcall_cache_set *params = obj;
-  // airconv reads the Unix environment, which Windows environment changes do not update
-  NSMutableData *key = [[NSMutableData alloc] initWithBytes:&params->key_length length:sizeof(params->key_length)];
+  size_t skip_len = 0;
+  const char *skip = airconv_skip_env(&skip_len);
+  size_t total_len = sizeof(params->key_length) + params->key_length + skip_len;
+  NSMutableData *key = [[NSMutableData alloc] initWithCapacity:total_len];
+  [key appendBytes:&params->key_length length:sizeof(params->key_length)];
   [key appendBytes:params->key.ptr length:params->key_length];
-  const char *skip = getenv("MULLION_AIRCONV_SKIP");
-  if (skip)
-    [key appendBytes:skip length:strlen(skip)];
+  if (skip_len)
+    [key appendBytes:skip length:skip_len];
   CacheWriter *writer = (CacheWriter *)params->cache;
   [writer set:key value:(dispatch_data_t)params->value_data];
   [key release];

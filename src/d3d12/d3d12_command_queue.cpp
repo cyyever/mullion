@@ -427,7 +427,7 @@ class MTLD3D12CommandQueueImpl : public MTLD3D12Pageable<MTLD3D12CommandQueue, I
     case EncoderType::Render:
       return !static_cast<const RenderEncoderData *>(pass)->omitted;
     case EncoderType::ComputeParts:
-      return !static_cast<const ComputePartsEncoderData *>(pass)->indirect;
+      return !static_cast<const ComputePartsEncoderData *>(pass)->is_indirect();
     // a flag of the command buffer's, which EncodeParallel carries to the next where it ends one
     case EncoderType::Settle:
       return Metal4;
@@ -1074,9 +1074,7 @@ private:
           else if (pass.type == EncoderType::ComputeParts) {
             // one dispatch, which the queue cuts in parts: its pipeline, the fewest parts it takes and its groups
             auto data = static_cast<const ComputePartsEncoderData *>(pass.pass);
-            auto size = data->indirect ? WMTSize{.width=data->indirect->ThreadGroupCountX, .height=data->indirect->ThreadGroupCountY,
-                                                 .depth=data->indirect->ThreadGroupCountZ}
-                                       : data->size;
+            auto size = data->extent();
             uint64_t groups = size.width * size.height * size.depth;
             runs = str::format(name(reinterpret_cast<const wmtcmd_compute_setpso *>(data->cmd_head.next.ptr)->pso), '*',
                                (groups + data->at_once - 1) / data->at_once, '*', groups, "*0");
@@ -1767,7 +1765,7 @@ public:
           Trace("pass ", current->id, " of kind ", uint32_t(current->type), " starts");
         }
         // indirect dimensions and bindings are read only after their resolver has finished
-        if (current->type == EncoderType::ComputeParts && static_cast<ComputePartsEncoderData *>(current)->indirect)
+        if (current->type == EncoderType::ComputeParts && static_cast<ComputePartsEncoderData *>(current)->is_indirect())
           settle();
         if (record_totals_ && current->type != EncoderType::Render && current->type != EncoderType::Compute)
           SnapshotGPURecords(records, current, "unlabelled", scope.inflight->records);
@@ -1851,12 +1849,18 @@ public:
           for (auto filled = data->filled; filled; filled = filled->next) {
             auto &structure = *filled->structure;
             structure.built = true;
-            if (filled->kept)
-              structure.inputs = filled->kept->shared_from_this();
-            else if (filled->from)
-              structure.inputs = filled->from->inputs;
-            else
-              structure.inputs = nullptr;
+            structure.inputs = std::visit(
+                [](auto src) -> std::shared_ptr<const AccelerationStructureInputs> {
+                  using T = decltype(src);
+                  if constexpr (std::is_same_v<T, AccelerationStructureInputs *>)
+                    return src->shared_from_this();
+                  else if constexpr (std::is_same_v<T, AccelerationStructure *>)
+                    return src->inputs;
+                  else
+                    return nullptr;
+                },
+                filled->source
+            );
           }
           if (diag::trace_encoders)
             scope.inflight->physical[WMTMetal4AccelerationStructure]++;
@@ -1879,32 +1883,43 @@ public:
           // the queue's fences updates the scaler's, which MetalFX waits for and updates, and one that waits for that
           // updates the queue's (as the D3D11 context's scaler boundaries)
           auto data = static_cast<UpscaleEncoderData *>(current);
-          WMT::Fence scaler_fence = data->temporal   ? data->temporal->fence()
-                                    : data->spatial  ? data->spatial->fence()
-                                    : data->denoised ? data->denoised->fence()
-                                                     : data->interpolator->fence();
+          WMT::Fence scaler_fence = std::visit(
+              [](const auto &op) -> WMT::Fence {
+                if constexpr (std::is_same_v<std::decay_t<decltype(op)>, UpscaleEncoderData::Interpolate>)
+                  return op.interpolator->fence();
+                else
+                  return op.scaler->fence();
+              },
+              data->op
+          );
           if (diag::trace_encoders)
             scope.inflight->physical[WMTMetal4Blit] += 2;
           auto begin = cmdbuf.blitCommandEncoder();
           WaitAll([&](WMT::Fence fence) { begin.waitForFence(fence); });
           begin.updateFence(scaler_fence);
           begin.endEncoding();
-          if (data->temporal) {
-            cmdbuf.encodeTemporalScale(
-                data->temporal->scaler(), data->color, data->output, data->depth, data->motion, data->exposure,
-                data->reactive, scaler_fence, data->props
-            );
-          } else if (data->spatial) {
-            cmdbuf.encodeSpatialScale(data->spatial->scaler(), data->color, data->output, scaler_fence);
-          } else if (data->denoised) {
-            auto args = data->denoise;
-            args.fence = scaler_fence.handle;
-            cmdbuf.encodeDenoisedScale(data->denoised->scaler(), args);
-          } else {
-            auto args = data->interpolate;
-            args.fence = scaler_fence.handle;
-            cmdbuf.encodeFrameInterpolation(data->interpolator->interpolator(), args);
-          }
+          std::visit(
+              [&](const auto &op) {
+                using T = std::decay_t<decltype(op)>;
+                if constexpr (std::is_same_v<T, UpscaleEncoderData::Temporal>) {
+                  cmdbuf.encodeTemporalScale(
+                      op.scaler->scaler(), op.color, op.output, op.depth, op.motion, op.exposure, op.reactive,
+                      scaler_fence, op.props
+                  );
+                } else if constexpr (std::is_same_v<T, UpscaleEncoderData::Spatial>) {
+                  cmdbuf.encodeSpatialScale(op.scaler->scaler(), op.color, op.output, scaler_fence);
+                } else if constexpr (std::is_same_v<T, UpscaleEncoderData::Denoised>) {
+                  auto args = op.args;
+                  args.fence = scaler_fence.handle;
+                  cmdbuf.encodeDenoisedScale(op.scaler->scaler(), args);
+                } else if constexpr (std::is_same_v<T, UpscaleEncoderData::Interpolate>) {
+                  auto args = op.args;
+                  args.fence = scaler_fence.handle;
+                  cmdbuf.encodeFrameInterpolation(op.interpolator->interpolator(), args);
+                }
+              },
+              data->op
+          );
           auto end = cmdbuf.blitCommandEncoder();
           end.waitForFence(scaler_fence);
           end.updateFence(WMT::Fence(fence_));
@@ -2391,8 +2406,7 @@ public:
     }
     case EncoderType::ComputeParts: {
       auto data = static_cast<ComputePartsEncoderData *>(current);
-      auto size = data->indirect ? WMTSize{.width=data->indirect->ThreadGroupCountX, .height=data->indirect->ThreadGroupCountY,
-                                         .depth=data->indirect->ThreadGroupCountZ} : data->size;
+      auto size = data->extent();
       const std::array<uint64_t, 3> extent{size.width, size.height, size.depth};
       auto pipeline = reinterpret_cast<const wmtcmd_compute_setpso *>(data->cmd_head.next.ptr);
       assert(pipeline->type == WMTComputeCommandSetPSO);

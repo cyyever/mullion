@@ -23,6 +23,7 @@
 #include "mullion_command_constants.hpp"
 #include <algorithm>
 #include <cstdint>
+#include <type_traits>
 #include <optional>
 #include <span>
 #include <type_traits>
@@ -45,20 +46,36 @@ struct StatisticsBlock {
 
 // bindings recorded once; the queue submits each part before making the next
 struct ComputePartsEncoderData : ComputeEncoderData {
-  WMTSize size;
-  const D3D12_DISPATCH_ARGUMENTS *indirect = nullptr;
+  std::variant<WMTSize, const D3D12_DISPATCH_ARGUMENTS *> dispatch;
   uint64_t at_once;
+
+  bool is_indirect() const {
+    return std::holds_alternative<const D3D12_DISPATCH_ARGUMENTS *>(dispatch);
+  }
+  WMTSize extent() const {
+    return std::visit(
+        [](const auto &d) -> WMTSize {
+          if constexpr (std::is_same_v<std::decay_t<decltype(d)>, WMTSize>)
+            return d;
+          else
+            return {.width = d->ThreadGroupCountX, .height = d->ThreadGroupCountY, .depth = d->ThreadGroupCountZ};
+        },
+        dispatch
+    );
+  }
 };
+static_assert(std::is_trivially_destructible_v<ComputePartsEncoderData>);
 struct AccelerationStructure;
 struct AccelerationStructureInputs;
 
 // a build or a copy fills a structure when the queue gets to it: its inputs are then `kept`, or those `from` has
 struct AccelerationStructureFilled {
+  using Source = std::variant<std::monostate, AccelerationStructureInputs *, AccelerationStructure *>;
   AccelerationStructure *structure;
-  AccelerationStructureInputs *kept;
-  AccelerationStructure *from;
+  Source source;
   AccelerationStructureFilled *next;
 };
+static_assert(std::is_trivially_destructible_v<AccelerationStructureFilled>);
 struct AccelerationStructureEncoderData : EncoderData {
   wmtcmd_accelerationstructure_nop cmd_head;
   wmtcmd_base *cmd_tail;
@@ -72,19 +89,28 @@ struct PredicateEncoderData : EncoderData {
   EncoderData *end = nullptr;
 };
 
-// MetalFX temporal upscaling (`temporal`), temporal denoised upscaling (`denoised`, its inputs in `denoise`), or frame
-// interpolation (`interpolator`, its inputs in `interpolate`). `spatial` scales `color` to `output` alone: a frame's
-// upscale while its temporal scaler is being made ready
+// MetalFX temporal upscaling (`Temporal`), spatial upscaling (`Spatial`, a frame's upscale while its temporal
+// scaler is being made ready), temporal denoised upscaling (`Denoised`), or frame interpolation (`Interpolate`).
 struct UpscaleEncoderData : EncoderData {
-  Rc<TemporalScaler> temporal;
-  Rc<SpatialScaler> spatial;
-  Rc<DenoisedScaler> denoised;
-  Rc<FrameInterpolator> interpolator;
-  WMT::Texture color, output, depth, motion, exposure, reactive;
-  WMT::Reference<WMT::Texture> converted_depth, converted_motion;
-  WMTFXTemporalScalerProps props;
-  WMTFXDenoisedScaleArgs denoise;
-  WMTFXFrameInterpolateArgs interpolate;
+  struct Temporal {
+    Rc<TemporalScaler> scaler;
+    WMT::Texture color, output, depth, motion, exposure, reactive;
+    WMT::Reference<WMT::Texture> converted_depth, converted_motion;
+    WMTFXTemporalScalerProps props;
+  };
+  struct Spatial {
+    Rc<SpatialScaler> scaler;
+    WMT::Texture color, output;
+  };
+  struct Denoised {
+    Rc<DenoisedScaler> scaler;
+    WMTFXDenoisedScaleArgs args;
+  };
+  struct Interpolate {
+    Rc<FrameInterpolator> interpolator;
+    WMTFXFrameInterpolateArgs args;
+  };
+  std::variant<Temporal, Spatial, Denoised, Interpolate> op;
 };
 
 // a command on acceleration structures that cannot be recorded when the application records it: a deserializing
