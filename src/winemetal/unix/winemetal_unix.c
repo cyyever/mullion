@@ -4401,7 +4401,7 @@ static NTSTATUS
 _MTLDevice_supportsPlacementSparse(void *obj) {
   struct unixcall_generic_obj_uint64_ret *params = obj;
   id<MTLDevice> device = (id<MTLDevice>)params->handle;
-  params->ret = [device supportsPlacementSparse];
+  params->ret = [device supportsPlacementSparse] ? 1 : 0;
   return STATUS_SUCCESS;
 }
 

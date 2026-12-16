@@ -1379,6 +1379,10 @@ static id<MTLRenderPipelineState> vp_get_pipeline(id<MTLDevice> device, MTLPixel
   if (!g_vp_lib) {
     NSError *err = nil;
     NSString *src = [NSString stringWithUTF8String:kVideoProcessorMSL];
+    if (!src) {
+      pthread_mutex_unlock(&g_vp_mutex);
+      return nil;
+    }
     g_vp_lib = [device newLibraryWithSource:src options:nil error:&err];
     if (!g_vp_lib) {
       pthread_mutex_unlock(&g_vp_mutex);

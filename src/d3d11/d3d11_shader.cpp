@@ -118,7 +118,7 @@ static std::unique_ptr<CompiledShader>
 compile_task(MTLD3D11Device *pDevice, ManagedShader shader, const char *prefix, Sha1HashState &h, Proc &&proc) {
   auto digest = h.final();
   auto name = prefix + shader->sha1().string().substr(0, 8) + "_" + digest.string();
-  return std::make_unique<GeneralShaderCompileTask<Proc>>(pDevice, shader, std::move(proc), name, digest);
+  return std::make_unique<GeneralShaderCompileTask<Proc>>(pDevice, shader, std::forward<Proc>(proc), name, digest);
 }
 
 template <>

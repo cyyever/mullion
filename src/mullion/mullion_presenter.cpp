@@ -1,5 +1,6 @@
 
 #include <algorithm>
+#include <cmath>
 #include "Metal.hpp"
 #include "mullion_format.hpp"
 #include "mullion_presenter.hpp"
@@ -32,8 +33,8 @@ Presenter::upscaleOutputSize(uint32_t input_width, uint32_t input_height, uint32
     return false;
   layer_.getProps(props);
   double scale = native_contents_scale_ > 0 ? native_contents_scale_ : 1.0;
-  auto native_width = uint32_t(props.bounds_width * scale + 0.5);
-  auto native_height = uint32_t(props.bounds_height * scale + 0.5);
+  auto native_width = uint32_t(std::lround(props.bounds_width * scale));
+  auto native_height = uint32_t(std::lround(props.bounds_height * scale));
   if (native_width < input_width || native_height < input_height)
     return false;
   width = native_width;

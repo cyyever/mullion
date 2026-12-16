@@ -697,6 +697,10 @@ class MTLD3D12GraphicsCommandListImpl : public MTLD3D12DeviceChild<MTLD3D12Graph
         auto last = std::find_if(first, sums.end(), [&](const auto &entry) { return entry.first != first->first; });
         auto length = (last - first) * sizeof(Sum);
         auto [mapped, offset] = allocator_->AllocateGPUHeap(length, 16);
+        if (!mapped) {
+          recording_error_ = E_OUTOFMEMORY;
+          break;
+        }
         auto dest = static_cast<Sum *>(mapped);
         for (auto it = first; it != last; ++it)
           std::construct_at(dest++, it->second);
@@ -1006,6 +1010,10 @@ public:
     auto stride = align(sizeof(VERTEX_BUFFER_ENTRY) * max_slot, 16);
 
     auto [mapped, offset] = allocator_->AllocateGPUHeap(stride, 16);
+    if (!mapped) {
+      recording_error_ = E_OUTOFMEMORY;
+      return {0, 0};
+    }
     if (allocator_->records_)
       allocator_->RecordGPUHeap(mapped, stride, "vertex buffer table");
 
@@ -4766,12 +4774,12 @@ public:
           {heap->results, uint64_t(StartIndex) * heap->result_size},
           {dst, AlignedDstBufferOffset},
       };
-      for (uint8_t i = 0; i < std::size(buffers); i++) {
+      for (size_t i = 0; i < std::size(buffers); i++) {
         auto &cmd = allocator_->EncodeComputeCommand<wmtcmd_compute_setbuffer>();
         cmd.type = WMTComputeCommandSetBuffer;
         cmd.buffer = buffers[i].first;
         cmd.offset = buffers[i].second;
-        cmd.index = i;
+        cmd.index = uint8_t(i);
       }
       auto &cmd_dispatch = allocator_->EncodeComputeCommand<wmtcmd_compute_dispatch>();
       cmd_dispatch.type = WMTComputeCommandDispatch;
@@ -4832,12 +4840,12 @@ public:
         {static_cast<MTLD3D12Resource *>(pBuffer)->buffer->current()->buffer(), AlignedBufferOffset},
         {allocator_->gpu_heap_buffer_, offset},
     };
-    for (uint8_t i = 0; i < std::size(buffers); i++) {
+    for (size_t i = 0; i < std::size(buffers); i++) {
       auto &cmd = allocator_->EncodeComputeCommand<wmtcmd_compute_setbuffer>();
       cmd.type = WMTComputeCommandSetBuffer;
       cmd.buffer = buffers[i].first;
       cmd.offset = buffers[i].second;
-      cmd.index = i;
+      cmd.index = uint8_t(i);
     }
     auto &cmd_dispatch = allocator_->EncodeComputeCommand<wmtcmd_compute_dispatch>();
     cmd_dispatch.type = WMTComputeCommandDispatch;
@@ -4861,8 +4869,10 @@ public:
       return;
     std::string path = events_.empty() ? "" : events_.back();
     diag::PushEvent(path, diag::EventName(Metadata, data, size));
-    auto copy = static_cast<char *>(allocator_->AllocateCPUHeap(path.size() + 1, 1));
-    allocator_->event = events_.emplace_back(strcpy(copy, path.c_str()));
+    auto copy = allocator_->AllocateCommandData<char>(path.size() + 1);
+    std::ranges::copy(path, copy.begin());
+    copy.back() = '\0';
+    allocator_->event = events_.emplace_back(copy.data());
   };
 
   void STDMETHODCALLTYPE

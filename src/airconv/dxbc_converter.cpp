@@ -2531,7 +2531,7 @@ AIRCONV_API int SM50Initialize(
   if (pRefl)
     *pRefl = reflection;
   if (shader->shader_type == mullion::dxbc::kShaderLibrary) {
-    shader.release();
+    *ppShader = shader.release();
     return 0;
   }
   {

@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <map>
 
@@ -70,7 +71,7 @@ Factor() {
       WARN("MULLION_BUDGET_FACTOR=", value, " is not between 0.25 and 0.95: 0.95 is used");
       return uint64_t(9500);
     }
-    return uint64_t(f * 10000 + 0.5);
+    return uint64_t(std::lround(f * 10000.0));
   }();
   return factor;
 }
