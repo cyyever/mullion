@@ -23,6 +23,10 @@
 #include "mullion_command_constants.hpp"
 #include <algorithm>
 #include <cstdint>
+#include <optional>
+#include <span>
+#include <type_traits>
+#include <variant>
 #include "mullion_context.hpp"
 
 namespace mullion {
@@ -87,29 +91,36 @@ struct UpscaleEncoderData : EncoderData {
 // copy, whose source is in memory only once the work before has run, or a command on a structure that such a copy
 // makes. the queue records it when it gets there, on a list of its own
 struct LaterEncoderData : EncoderData {
-  enum { Copy, Information, Build } command;
-  // CopyRaytracingAccelerationStructure
-  D3D12_GPU_VIRTUAL_ADDRESS destination, source;
-  D3D12_RAYTRACING_ACCELERATION_STRUCTURE_COPY_MODE mode;
-  // EmitRaytracingAccelerationStructurePostbuildInfo, and BuildRaytracingAccelerationStructure's information
-  const D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_DESC *information;
-  UINT information_count;
-  const D3D12_GPU_VIRTUAL_ADDRESS *sources;
-  UINT source_count;
-  // BuildRaytracingAccelerationStructure, its geometries in an array
-  D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC build;
+  struct Copy {
+    D3D12_GPU_VIRTUAL_ADDRESS destination, source;
+    D3D12_RAYTRACING_ACCELERATION_STRUCTURE_COPY_MODE mode;
+  };
+  struct Information {
+    const D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_DESC *desc;
+    std::span<const D3D12_GPU_VIRTUAL_ADDRESS> sources;
+  };
+  struct Build {
+    D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC desc;
+    std::span<const D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_DESC> information;
+  };
+  std::variant<Copy, Information, Build> command;
+
+  explicit LaterEncoderData(std::variant<Copy, Information, Build> cmd) : command(cmd) {}
 };
+static_assert(std::is_trivially_destructible_v<LaterEncoderData>);
 
 // timestamp queries' samples, copied to a buffer: Metal makes them readable only once their command buffer completes.
 // a readback heap's buffer is one the GPU never reads, so the CPU writes it then, through `readback` at its memory
 struct ResolveTimestampsData : EncoderData {
-  MTLD3D12QueryHeap *heap;
+  MTLD3D12QueryHeap &heap;
   ID3D12Resource *readback = nullptr;
   void *memory = nullptr;
-  uint32_t start;
-  uint32_t count;
+  uint32_t start = 0;
+  uint32_t count = 0;
   WMT::Buffer dst;
-  uint64_t dst_offset;
+  uint64_t dst_offset = 0;
+
+  explicit ResolveTimestampsData(MTLD3D12QueryHeap &heap) : heap(heap) {}
 };
 
 }; // namespace mullion

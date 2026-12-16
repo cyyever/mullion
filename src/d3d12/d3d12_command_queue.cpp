@@ -1924,7 +1924,7 @@ public:
           WMTBufferInfo info{.length=data->count * sizeof(uint64_t), .options=WMTResourceStorageModeShared};
           auto staging = data->memory ? WMT::Reference<WMT::Buffer>{} : device_->GetMTLDevice().newBuffer(info);
           memcpy(data->memory ? static_cast<char *>(data->memory) + data->dst_offset : info.memory.ptr,
-                 &data->heap->timestamps[data->start], data->count * sizeof(uint64_t));
+                 &data->heap.timestamps[data->start], data->count * sizeof(uint64_t));
           scope.Start();
           cmdbuf = scope.inflight->cmdbuf;
           if (data->memory)
@@ -1985,12 +1985,15 @@ public:
             auto bytes = static_cast<const char *>(info.memory.get());
             return std::vector<char>(bytes, bytes + length);
           };
-          bool deserialize = data->command == LaterEncoderData::Copy &&
-                             data->mode == D3D12_RAYTRACING_ACCELERATION_STRUCTURE_COPY_MODE_DESERIALIZE;
-          D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC desc = data->build;
+          const auto *copy_cmd = std::get_if<LaterEncoderData::Copy>(&data->command);
+          const auto *build_cmd = std::get_if<LaterEncoderData::Build>(&data->command);
+          const auto *info_cmd = std::get_if<LaterEncoderData::Information>(&data->command);
+          bool deserialize =
+              copy_cmd && copy_cmd->mode == D3D12_RAYTRACING_ACCELERATION_STRUCTURE_COPY_MODE_DESERIALIZE;
+          D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC desc = build_cmd ? build_cmd->desc : D3D12_BUILD_RAYTRACING_ACCELERATION_STRUCTURE_DESC{};
           std::vector<D3D12_RAYTRACING_GEOMETRY_DESC> geometries;
           std::vector<D3D12_RAYTRACING_INSTANCE_DESC> instances;
-          if (deserialize && !Deserialized(data->source, data->destination, read, desc, geometries, instances))
+          if (deserialize && !Deserialized(copy_cmd->source, copy_cmd->destination, read, desc, geometries, instances))
             break;
           // reading the serialized structure has waited already
           if (!deserialize)
@@ -2004,16 +2007,22 @@ public:
           record([&](MTLD3D12GraphicsCommandList *list) {
             if (deserialize && !Place(desc, placed))
               return false;
-            if (deserialize || data->command == LaterEncoderData::Build)
-              list->BuildRaytracingAccelerationStructure(&desc, data->information_count, data->information);
-            else if (data->command == LaterEncoderData::Copy)
-              list->CopyRaytracingAccelerationStructure(data->destination, data->source, data->mode);
+            if (deserialize)
+              list->BuildRaytracingAccelerationStructure(&desc, 0, nullptr);
+            else if (build_cmd)
+              list->BuildRaytracingAccelerationStructure(
+                  &desc, UINT(build_cmd->information.size()), build_cmd->information.data()
+              );
+            else if (copy_cmd)
+              list->CopyRaytracingAccelerationStructure(copy_cmd->destination, copy_cmd->source, copy_cmd->mode);
             else
-              list->EmitRaytracingAccelerationStructurePostbuildInfo(data->information, data->source_count, data->sources);
+              list->EmitRaytracingAccelerationStructurePostbuildInfo(
+                  info_cmd->desc, UINT(info_cmd->sources.size()), info_cmd->sources.data()
+              );
             return true;
           });
-          if (auto structure = waits ? device_->LookupAccelerationStructure(data->destination) : nullptr)
-            unresolved_.push_back({data->destination, structure, structure->inputs, desc.Inputs, std::move(instances)});
+          if (auto structure = waits ? device_->LookupAccelerationStructure(copy_cmd->destination) : nullptr)
+            unresolved_.push_back({copy_cmd->destination, structure, structure->inputs, desc.Inputs, std::move(instances)});
           break;
         }
         }
@@ -2483,7 +2492,7 @@ public:
   // a resolve into a readback buffer, of the queries as the command buffer's samples so far leave them
   static void
   ReadBack(InflightCommandBuffer &inflight, const ResolveTimestampsData *data) {
-    inflight.resolves.push_back({data->heap, data->start, data->count, data->readback,
+    inflight.resolves.push_back({&data->heap, data->start, data->count, data->readback,
                                  static_cast<char *>(data->memory) + data->dst_offset, inflight.sampled.size()});
   }
 

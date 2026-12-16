@@ -1650,10 +1650,10 @@ public:
                                .height=viewport.Height,   .znear=double(viewport.MinDepth) + metal_depth_bias_.offset,
                                .zfar=double(viewport.MaxDepth) + metal_depth_bias_.offset};
         }
-        vp_transform = EnlargeViewports({metal_viewport, count}, D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION);
+        vp_transform = EnlargeViewports(metal_viewport, D3D12_REQ_TEXTURE2D_U_OR_V_DIMENSION);
         auto &cmd = allocator_->EncodeRenderCommand<wmtcmd_render_setviewports>();
         cmd.type = WMTRenderCommandSetViewports;
-        cmd.viewports.set(metal_viewport);
+        cmd.viewports.set(metal_viewport.data());
         cmd.viewport_count = count;
         static_cast<RenderEncoderData *>(allocator_->encoder_current)->viewports += count;
       }
@@ -1694,7 +1694,7 @@ public:
       }
       auto &cmd = allocator_->EncodeRenderCommand<wmtcmd_render_setscissorrects>();
       cmd.type = WMTRenderCommandSetScissorRects;
-      cmd.scissor_rects.set(metal_scissors);
+      cmd.scissor_rects.set(metal_scissors.data());
       // Metal takes as many scissors as it has viewports, or one, and it has one viewport until some are set
       cmd.rect_count = num_viewports ? count : 1;
       pass->scissors += cmd.rect_count;
@@ -4086,7 +4086,7 @@ public:
           vp[0] = {.originX=0.0, .originY=0.0, .width=double(render->render_target_width), .height=double(render->render_target_height), .znear=0.0, .zfar=1.0};
           auto &cmd_vp = allocator_->EncodeRenderCommand<wmtcmd_render_setviewports>();
           cmd_vp.type = WMTRenderCommandSetViewports;
-          cmd_vp.viewports.set(vp);
+          cmd_vp.viewports.set(vp.data());
           cmd_vp.viewport_count = 1;
           render->viewports += 1;
 
@@ -4094,7 +4094,7 @@ public:
           sc[0] = {.x=0, .y=0, .width=render->render_target_width, .height=render->render_target_height};
           auto &cmd_sc = allocator_->EncodeRenderCommand<wmtcmd_render_setscissorrects>();
           cmd_sc.type = WMTRenderCommandSetScissorRects;
-          cmd_sc.scissor_rects.set(sc);
+          cmd_sc.scissor_rects.set(sc.data());
           cmd_sc.rect_count = 1;
           render->scissors += 1;
 
@@ -4667,7 +4667,7 @@ public:
       if (auto open = allocator_->encoder_current;
           open && (open->type == EncoderType::Render || open->type == EncoderType::Compute ||
                    open->type == EncoderType::Blit)) {
-        open->stamps = new (allocator_->AllocateCommandData<Stamp>(1)) Stamp{.heap=heap, .query=Index, .next=open->stamps};
+        open->stamps = new (allocator_->AllocateCommandData<Stamp>(1).data()) Stamp{.heap=heap, .query=Index, .next=open->stamps};
         return;
       }
       allocator_->InvalidateCurrentPass();
@@ -4684,7 +4684,7 @@ public:
         fill.value = 0;
         allocator_->InvalidateCurrentPass();
       }
-      pass->stamps = new (allocator_->AllocateCommandData<Stamp>(1)) Stamp{.heap=heap, .query=Index, .next=pass->stamps};
+      pass->stamps = new (allocator_->AllocateCommandData<Stamp>(1).data()) Stamp{.heap=heap, .query=Index, .next=pass->stamps};
       return;
     }
     auto query = std::ranges::find_if(active_queries_, [&](auto &q) {
@@ -4736,9 +4736,8 @@ public:
       if (!device_->timestamp_queries)
         return;
       allocator_->InvalidateCurrentPass();
-      auto resolve = allocator_->AllocatePass<ResolveTimestampsData>();
+      auto resolve = allocator_->AllocatePass<ResolveTimestampsData>(*heap);
       resolve->type = EncoderType::ResolveTimestamps;
-      resolve->heap = heap;
       D3D12_HEAP_PROPERTIES placed{};
       pDstBuffer->GetHeapProperties(&placed, nullptr);
       // custom cached pages are CPU-writable, but only READBACK forbids later GPU reads (D3D12_HEAP_TYPE)
@@ -5879,7 +5878,7 @@ public:
   void
   Fills(AccelerationStructure *Structure, AccelerationStructureInputs *Kept, AccelerationStructure *From) {
     auto pass = static_cast<AccelerationStructureEncoderData *>(allocator_->encoder_current);
-    auto filled = allocator_->AllocateCommandData<AccelerationStructureFilled>(1);
+    auto filled = allocator_->AllocateCommandData<AccelerationStructureFilled>(1).data();
     *filled = {.structure=Structure, .kept=Kept, .from=From, .next=nullptr};
     *pass->filled_tail = filled;
     pass->filled_tail = &filled->next;
@@ -5991,17 +5990,17 @@ public:
     bool update = inputs.Flags & D3D12_RAYTRACING_ACCELERATION_STRUCTURE_BUILD_FLAG_PERFORM_UPDATE;
     if (update)
       source = device_->LookupAccelerationStructure(pDesc->SourceAccelerationStructureData);
-    if (auto later = Later(LaterEncoderData::Build, update && !source)) {
-      later->build = *pDesc;
-      later->information = Kept(pPostbuildInfoDescs, later->information_count = NumPostbuildInfoDescs);
+    if (ShouldLeaveForLater(update && !source)) {
+      auto desc = *pDesc;
       if (!top) {
         auto geometries = allocator_->AllocateCommandData<D3D12_RAYTRACING_GEOMETRY_DESC>(inputs.NumDescs);
         for (UINT i = 0; i < inputs.NumDescs; i++)
           geometries[i] =
               inputs.DescsLayout == D3D12_ELEMENTS_LAYOUT_ARRAY ? inputs.pGeometryDescs[i] : *inputs.ppGeometryDescs[i];
-        later->build.Inputs.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY;
-        later->build.Inputs.pGeometryDescs = geometries;
+        desc.Inputs.DescsLayout = D3D12_ELEMENTS_LAYOUT_ARRAY;
+        desc.Inputs.pGeometryDescs = geometries.data();
       }
+      PushLater(LaterEncoderData::Build{desc, Kept(pPostbuildInfoDescs, NumPostbuildInfoDescs)});
       return;
     }
     if (update && !source) {
@@ -6023,7 +6022,7 @@ public:
     }
     auto geometries =
         allocator_->AllocateCommandData<WMTAccelerationStructureGeometry>(top ? 0 : std::max(inputs.NumDescs, 1u));
-    auto info = AccelerationStructureInfo(device_, inputs, geometries, &allocator_->buffer_aliases_, 0, count, count_offset);
+    auto info = AccelerationStructureInfo(device_, inputs, geometries.data(), &allocator_->buffer_aliases_, 0, count, count_offset);
     // elements a stride of zero apart are one element, which Metal reads as many: it is repeated, twice as many with
     // each copy. elements of 16-bit components may lie at any even address ("D3D12_RAYTRACING_GEOMETRY_TRIANGLES_DESC",
     // VertexBuffer), where Metal does not read them: they are moved
@@ -6160,9 +6159,10 @@ public:
     // what a structure was built of is known when the queue gets here
     bool of_inputs = pDesc->InfoType == D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_SERIALIZATION ||
                      pDesc->InfoType == D3D12_RAYTRACING_ACCELERATION_STRUCTURE_POSTBUILD_INFO_TOOLS_VISUALIZATION;
-    if (auto later = Later(LaterEncoderData::Information, missing || of_inputs)) {
-      later->information = Kept(pDesc, later->information_count = 1);
-      later->sources = Kept(pSourceAccelerationStructureData, later->source_count = NumSourceAccelerationStructures);
+    if (ShouldLeaveForLater(missing || of_inputs)) {
+      PushLater(LaterEncoderData::Information{
+          Kept(pDesc, 1).data(), Kept(pSourceAccelerationStructureData, NumSourceAccelerationStructures)
+      });
       return;
     }
     if (missing) {
@@ -6178,24 +6178,26 @@ public:
   // a command the queue records when it gets there (LaterEncoderData), unless this is the list it records on: one
   // that cannot be recorded now, and those on acceleration structures after it in the list, to stay in its order
   bool left_for_later_ = false;
-  LaterEncoderData *
-  Later(decltype(LaterEncoderData::command) Command, bool Needed) {
-    if (!leaves_for_later || !(left_for_later_ |= Needed))
-      return nullptr;
+  bool
+  ShouldLeaveForLater(bool Needed) {
+    return leaves_for_later && (left_for_later_ |= Needed);
+  }
+  void
+  PushLater(std::variant<LaterEncoderData::Copy, LaterEncoderData::Information, LaterEncoderData::Build> Command) {
     allocator_->InvalidateCurrentPass();
-    auto later = allocator_->AllocatePass<LaterEncoderData>();
+    auto later = allocator_->AllocatePass<LaterEncoderData>(Command);
     later->type = EncoderType::Later;
-    later->command = Command;
     allocator_->InvalidateCurrentPass();
-    return later;
   }
 
   // an array of a call's, for as long as the list's commands are
   template <typename T>
-  const T *
+  std::span<const T>
   Kept(const T *Values, size_t Count) {
+    if (!Count)
+      return {};
     auto kept = allocator_->AllocateCommandData<T>(Count);
-    std::copy_n(Values, Count, kept);
+    std::copy_n(Values, Count, kept.data());
     return kept;
   }
 
@@ -6309,10 +6311,8 @@ public:
     bool clone = compact || Mode == D3D12_RAYTRACING_ACCELERATION_STRUCTURE_COPY_MODE_CLONE;
     auto source = deserialize ? nullptr : device_->LookupAccelerationStructure(SourceAccelerationStructureData);
     // what the source was built of, which the other copies give, is known when the queue gets here
-    if (auto later = Later(LaterEncoderData::Copy, !source || !clone)) {
-      later->destination = DestAccelerationStructureData;
-      later->source = SourceAccelerationStructureData;
-      later->mode = Mode;
+    if (ShouldLeaveForLater(!source || !clone)) {
+      PushLater(LaterEncoderData::Copy{DestAccelerationStructureData, SourceAccelerationStructureData, Mode});
       return;
     }
     if (!source) {

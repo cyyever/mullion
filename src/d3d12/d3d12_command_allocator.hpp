@@ -431,7 +431,7 @@ public:
   // and Close cuts what it recorded off): what it records from then on goes to memory of the allocator's own, which
   // no list holds, each allocation its own until Reset: a pass's commands are linked into the pass as they come, so
   // one in the pass's memory would overwrite it
-  std::optional<size_t>
+  size_t
   Allocate(RecordingArena &arena, Cursor &cursor, size_t Length, size_t Alignment) {
     auto aligned = cursor.offset + align_forward_adjustment((void *)cursor.offset, Alignment);
     if (unlikely(Length > cursor.end - std::min(aligned, cursor.end))) {
@@ -474,8 +474,7 @@ public:
 
   void *
   AllocateCPUHeap(size_t Length, size_t Alignment) {
-    auto at = Allocate(device_->recording.commands, cpu_cursor_, Length, Alignment);
-    return at ? ptr_add(cpu_heap_, *at) : nullptr;
+    return ptr_add(cpu_heap_, Allocate(device_->recording.commands, cpu_cursor_, Length, Alignment));
   }
 
   // what logs call a pass: one count for every kind, as a profile's target names its pass by it
@@ -504,10 +503,12 @@ public:
   };
 
   template <typename T>
-  T *
+  std::span<T>
   AllocateCommandData(size_t Count) {
-    return (T *)AllocateCPUHeap(sizeof(T) * Count, alignof(T));
-  };
+    if (!Count)
+      return {};
+    return {static_cast<T *>(AllocateCPUHeap(sizeof(T) * Count, alignof(T))), Count};
+  }
 
   uint32_t
   ReadGPUHeapUint32(uint32_t offset) const {
@@ -595,8 +596,10 @@ public:
 
   std::tuple<void *, size_t>
   AllocateGPUHeap(size_t Length, size_t Alignment) {
-    auto at = Length ? Allocate(device_->recording.arguments, gpu_cursor_, Length, Alignment) : std::nullopt;
-    return {at ? ptr_add(gpu_heap_, *at) : nullptr, at.value_or(0)};
+    if (!Length)
+      return {nullptr, 0};
+    auto at = Allocate(device_->recording.arguments, gpu_cursor_, Length, Alignment);
+    return {ptr_add(gpu_heap_, at), at};
   }
 
   // a render pass stores the counts of its first 4096 counting segments; later ones it adds to what the buffer held,
