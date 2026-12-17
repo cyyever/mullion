@@ -78,6 +78,7 @@ SelectFeatureLevel(
 
   D3D_FEATURE_LEVEL maxFeatureLevel = GetMaxFeatureLevel(device);
   D3D_FEATURE_LEVEL minFeatureLevel = D3D_FEATURE_LEVEL();
+  std::optional<D3D_FEATURE_LEVEL> chosenFeatureLevel;
   devFeatureLevel = D3D_FEATURE_LEVEL();
 
   Logger::info(
@@ -101,15 +102,16 @@ SelectFeatureLevel(
     default:
       return E_INVALIDARG;
     }
-    if (!devFeatureLevel && minFeatureLevel <= maxFeatureLevel)
-      devFeatureLevel = minFeatureLevel;
+    if (!chosenFeatureLevel && minFeatureLevel <= maxFeatureLevel)
+      chosenFeatureLevel = minFeatureLevel;
   }
 
-  if (!devFeatureLevel) {
+  if (!chosenFeatureLevel) {
     Logger::err(str::format("Minimum required feature level ", minFeatureLevel,
                             " not supported"));
     return DXGI_ERROR_UNSUPPORTED;
   }
+  devFeatureLevel = *chosenFeatureLevel;
 
   return S_OK;
 }

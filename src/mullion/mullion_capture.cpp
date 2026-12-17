@@ -128,10 +128,11 @@ struct Capture {
         key = std::toupper((unsigned char)part[0]); // 'A'-'Z' and '0'-'9' are their own virtual keys
       else if (part.size() >= 2 && part.size() <= 3 && part[0] == 'f' &&
                std::all_of(part.begin() + 1, part.end(), [](unsigned char c) { return std::isdigit(c); })) {
-        int n = std::atoi(part.c_str() + 1);
-        if (n < 1 || n > 24)
+        char *end = nullptr;
+        long n = std::strtol(part.c_str() + 1, &end, 10);
+        if (end == part.c_str() + 1 || *end != '\0' || n < 1 || n > 24)
           return false;
-        key = VK_F1 + n - 1;
+        key = VK_F1 + int(n) - 1;
       } else
         return false;
     }
@@ -189,9 +190,13 @@ struct Capture {
       return 0;
     uint64_t count = default_frame_count;
     if (auto file = std::fopen(trigger_path.c_str(), "r")) {
-      unsigned long long n = 0;
-      if (std::fscanf(file, "%llu", &n) == 1 && n)
-        count = n;
+      char buf[64]{};
+      if (std::fgets(buf, sizeof(buf), file)) {
+        char *end = nullptr;
+        unsigned long long n = std::strtoull(buf, &end, 10);
+        if (end != buf && n)
+          count = n;
+      }
       std::fclose(file);
     }
     DeleteFileA(trigger_path.c_str());

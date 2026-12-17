@@ -102,7 +102,7 @@ MeshBytesPerDraw(WMT::Device device) {
 
 uint32_t
 MeshGridLimit(WMT::Device device) {
-  static const char source[] = R"(#include <metal_stdlib>
+  static constexpr char source[] = R"(#include <metal_stdlib>
 using namespace metal;
 struct Vertex {
   float4 position [[position]];

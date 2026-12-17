@@ -323,7 +323,7 @@ RayDispatchers(
     MTLD3D12Device *device, const std::vector<std::pair<uint32_t, const RayFunction *>> &shaders,
     std::vector<WMT::Reference<WMT::Function>> &dispatchers, std::string &error
 ) {
-  static const char *const names[SM50_RAY_DISPATCHER_COUNT] = {
+  static constexpr const char *names[SM50_RAY_DISPATCHER_COUNT] = {
       "mullion_ray_generation_shader", "mullion_ray_closest_shader", "mullion_ray_any_hit_shader",
       "mullion_ray_intersection_shader", "mullion_ray_callable_shader",
   };
@@ -1140,7 +1140,7 @@ public:
     auto at = name.find(L"::");
     bool part = at != std::wstring::npos;
     if (part) {
-      const std::wstring_view parts[] = {L"closesthit", L"anyhit", L"intersection"};
+      constexpr std::wstring_view parts[] = {L"closesthit", L"anyhit", L"intersection"};
       index = std::ranges::find(parts, std::wstring_view(name).substr(at + 2)) - parts;
       name.resize(at);
     }

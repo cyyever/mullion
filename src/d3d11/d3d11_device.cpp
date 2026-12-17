@@ -1087,7 +1087,7 @@ public:
       return E_INVALIDARG;
 
     auto maximum = GetMaxFeatureLevel(GetMTLDevice());
-    D3D_FEATURE_LEVEL chosen{};
+    std::optional<D3D_FEATURE_LEVEL> chosen;
     for (UINT i = 0; i < FeatureLevels; ++i) {
       switch (pFeatureLevels[i]) {
       case D3D_FEATURE_LEVEL_9_1:
@@ -1117,7 +1117,7 @@ public:
       d3d10_interfaces_ = true;
     }
     if (pChosenFeatureLevel)
-      *pChosenFeatureLevel = chosen;
+      *pChosenFeatureLevel = *chosen;
     return ppContextState ? S_OK : S_FALSE;
   }
 

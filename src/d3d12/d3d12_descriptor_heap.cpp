@@ -673,7 +673,7 @@ public:
     // shader can sample through, so every descriptor starts as the sampler Direct3D 11 has by default
     // (D3D11_SAMPLER_DESC): linear filters, clamped addresses, no comparison and every LOD
     if (!samplers_.empty()) {
-      const D3D12_SAMPLER_DESC unwritten{
+      constexpr D3D12_SAMPLER_DESC unwritten{
           .Filter=D3D12_FILTER_MIN_MAG_MIP_LINEAR,
           .AddressU=D3D12_TEXTURE_ADDRESS_MODE_CLAMP,
           .AddressV=D3D12_TEXTURE_ADDRESS_MODE_CLAMP,

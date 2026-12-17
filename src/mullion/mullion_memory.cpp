@@ -66,8 +66,9 @@ Factor() {
     auto value = env::getEnvVar("MULLION_BUDGET_FACTOR");
     if (value.empty())
       return uint64_t(7000);
-    double f = atof(value.c_str());
-    if (!(f >= 0.25 && f <= 0.95)) {
+    char *end = nullptr;
+    double f = std::strtod(value.c_str(), &end);
+    if (end == value.c_str() || !(f >= 0.25 && f <= 0.95)) {
       WARN("MULLION_BUDGET_FACTOR=", value, " is not between 0.25 and 0.95: 0.95 is used");
       return uint64_t(9500);
     }

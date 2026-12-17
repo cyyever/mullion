@@ -168,15 +168,11 @@ CreateMTLTextureDescriptorInternal(
           ? (d3d11 ? D3D11_REQ_TEXTURE1D_U_DIMENSION : D3D10_REQ_TEXTURE1D_U_DIMENSION)
       : Dimension == D3D11_RESOURCE_DIMENSION_TEXTURE2D
           ? (d3d11 ? D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION : D3D10_REQ_TEXTURE2D_U_OR_V_DIMENSION)
-          : (d3d11 ? D3D11_REQ_TEXTURE3D_U_V_OR_W_DIMENSION : D3D10_REQ_TEXTURE3D_U_V_OR_W_DIMENSION);
+          : D3D11_REQ_TEXTURE3D_U_V_OR_W_DIMENSION;
   if (Width > dimension_limit || Height > dimension_limit || Depth > dimension_limit)
     return E_INVALIDARG;
 
-  UINT array_limit = pDevice->GetFeatureLevel() >= D3D_FEATURE_LEVEL_11_0 ?
-                       (Dimension == D3D11_RESOURCE_DIMENSION_TEXTURE1D ? D3D11_REQ_TEXTURE1D_ARRAY_AXIS_DIMENSION :
-                                                                         D3D11_REQ_TEXTURE2D_ARRAY_AXIS_DIMENSION) :
-                       (Dimension == D3D11_RESOURCE_DIMENSION_TEXTURE1D ? D3D10_REQ_TEXTURE1D_ARRAY_AXIS_DIMENSION :
-                                                                         D3D10_REQ_TEXTURE2D_ARRAY_AXIS_DIMENSION);
+  UINT array_limit = d3d11 ? D3D11_REQ_TEXTURE2D_ARRAY_AXIS_DIMENSION : D3D10_REQ_TEXTURE2D_ARRAY_AXIS_DIMENSION;
   UINT mip_limit = std::bit_width(Width | Height | Depth);
   if (ArraySize > array_limit || MipLevels > mip_limit ||
       (SampleCount > 1 && (MipLevels != 1 || Usage != D3D11_USAGE_DEFAULT)) ||

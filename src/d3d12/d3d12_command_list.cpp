@@ -268,6 +268,7 @@ class MTLD3D12GraphicsCommandListImpl : public MTLD3D12DeviceChild<MTLD3D12Graph
     FLOAT depth_bias_clamp;
     FLOAT scole_scale;
     WMTWinding winding;
+    bool operator==(const PassRasterizerState &) const = default;
   } pass_rasterizer_{};
   obj_handle_t compute_root_buf_ = 0;
   // the last render pass a draw of a pipeline that uses UAVs or stream output was in: a UAV barrier orders nothing
@@ -1511,7 +1512,7 @@ public:
           .scole_scale=scole_scale,
           .winding=pso_graphics_->winding,
       };
-      if (!pass_rasterizer_set_ || memcmp(&pass_rasterizer_, &rs, sizeof(rs)) != 0) {
+      if (!pass_rasterizer_set_ || pass_rasterizer_ != rs) {
         auto &cmd_setrs = allocator_->EncodeRenderCommand<wmtcmd_render_setrasterizerstate>();
         cmd_setrs.type = WMTRenderCommandSetRasterizerState;
         cmd_setrs.cull_mode = rs.cull_mode;
@@ -3380,7 +3381,7 @@ public:
     BlendFactors ? (void)std::copy_n(BlendFactors, std::size(f), f) : (void)std::fill_n(f, std::size(f), 1.0f);
     if (Bundled() && Record([=](auto *l) { l->OMSetBlendFactor(f); }))
       return;
-    if (memcmp(blend_factor_, f, sizeof(f)) == 0)
+    if (std::ranges::equal(blend_factor_, f))
       return;
     std::copy_n(f, std::size(f), blend_factor_);
     dirty_state_.set(DirtyState::BlendFactor);
@@ -3407,7 +3408,7 @@ public:
     if (Bundled() && Record([=](auto *l) { l->RSSetDepthBias(DepthBias, DepthBiasClamp, SlopeScaledDepthBias); }))
       return;
     std::array<FLOAT, 3> next{DepthBias, DepthBiasClamp, SlopeScaledDepthBias};
-    if (depth_bias_ && memcmp(depth_bias_->data(), next.data(), sizeof(next)) == 0)
+    if (depth_bias_ == next)
       return;
     depth_bias_ = next;
     dirty_state_.set(DirtyState::GraphicsPipelineState);

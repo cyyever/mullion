@@ -3,6 +3,7 @@
 #include "mullion_tessellation_templates.hpp"
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstring>
 #include <cstdio>
 #include <mutex>
@@ -90,7 +91,7 @@ build(const Patch &patch, bool interior, built &out, int &meshlet_count) {
     int number = edge_number(patch, k, s, edge, i);
     uint code = point_code(patch, k, s, edge, i);
     float2 at = point(edge, i), decoded = template_point(patch, code);
-    if (memcmp(&at, &decoded, sizeof(at)))
+    if (std::bit_cast<uint64_t>(at) != std::bit_cast<uint64_t>(decoded))
       return -1;
     if (codes.size() <= size_t(number))
       codes.resize(number + 1, ~0u);

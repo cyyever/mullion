@@ -118,7 +118,7 @@ struct D3D12_FEATURE_DATA_BARRIER_LAYOUT {
 };
 } // namespace sdk
 
-const GUID kD3D12DeviceDownlevelUUID = {.Data1=0x74eaee3f, .Data2=0x2f4b, .Data3=0x476d, .Data4={0x82, 0xba, 0x2b, 0x85, 0xcb, 0x49, 0xe3, 0x10}};
+constexpr GUID kD3D12DeviceDownlevelUUID = {.Data1=0x74eaee3f, .Data2=0x2f4b, .Data3=0x476d, .Data4={0x82, 0xba, 0x2b, 0x85, 0xcb, 0x49, 0xe3, 0x10}};
 
 HRESULT PopulateWMTTextureInfo(
     MTLD3D12Device *Device, WMTTextureInfo &InfoOut, const D3D12_RESOURCE_DESC &Desc, UINT Plane = ~0u,
@@ -909,8 +909,8 @@ public:
   // the highest level the device supports, as D3D12_FEATURE_FEATURE_LEVELS answers it (the HUD shows it)
   D3D_FEATURE_LEVEL
   GetFeatureLevel() override {
-    static const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_12_2, D3D_FEATURE_LEVEL_12_1, D3D_FEATURE_LEVEL_12_0,
-                                               D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
+    static constexpr D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_12_2, D3D_FEATURE_LEVEL_12_1, D3D_FEATURE_LEVEL_12_0,
+                                                   D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
     D3D12_FEATURE_DATA_FEATURE_LEVELS data{.NumFeatureLevels=ARRAYSIZE(levels), .pFeatureLevelsRequested=levels, .MaxSupportedFeatureLevel=D3D_FEATURE_LEVEL_11_0};
     if (FAILED(CheckFeatureSupport(D3D12_FEATURE_FEATURE_LEVELS, &data, sizeof(data))))
       return D3D_FEATURE_LEVEL_11_0;
@@ -1210,8 +1210,9 @@ public:
         // slabs a texel deep rather than D3D11.3's standard 3D shapes, 5.9.4) and reserved 2D arrays with packed mips
         // (a packed tail per slice). d3d12.tiledResources = False reports none, and the feature level is then 11_1 at most
         static const bool tiled = Config::getInstance().getOption<bool>("d3d12.tiledResources", true);
-        out.TiledResourcesTier =
-            sparse_page_size_ && tiled ? D3D12_TILED_RESOURCES_TIER(4) : D3D12_TILED_RESOURCES_TIER_NOT_SUPPORTED;
+        out.TiledResourcesTier = sparse_page_size_ != WMTSparsePageSize(0) && tiled
+                                     ? D3D12_TILED_RESOURCES_TIER(4)
+                                     : D3D12_TILED_RESOURCES_TIER_NOT_SUPPORTED;
         out.ResourceBindingTier = D3D12_RESOURCE_BINDING_TIER_3;
         out.PSSpecifiedStencilRefSupported = TRUE;
         out.TypedUAVLoadAdditionalFormats = TRUE;
@@ -1969,7 +1970,7 @@ public:
       const D3D12_CLEAR_VALUE *OptimizedClearValue, REFIID riid, void **resource, std::span<const DXGI_FORMAT> Castable
   ) {
     InitReturnPtr(resource);
-    if (!sparse_page_size_) {
+    if (sparse_page_size_ == WMTSparsePageSize(0)) {
       ERR("CreateReservedResource: tiled resources need placement sparse resources");
       return E_NOTIMPL;
     }

@@ -679,7 +679,6 @@ read_control_flow(
     } else {
       bb_current->target = BasicBlockUnconditionalBranch{bb_return};
     }
-    bb_current = bb_return;
   }
 
   for (int stack_depth = 32; stack_depth > 0; stack_depth--) {

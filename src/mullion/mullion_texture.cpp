@@ -40,12 +40,12 @@ TextureView::decRef() {
     delete this;
 };
 
-static bool
+static constexpr bool
 IsBC7Format(WMTPixelFormat format) {
   return format == WMTPixelFormatBC7_RGBAUnorm || format == WMTPixelFormatBC7_RGBAUnorm_sRGB;
 }
 
-static WMTPixelFormat
+static constexpr WMTPixelFormat
 SignedBCFormat(WMTPixelFormat format) {
   return format == WMTPixelFormatBC4_RSnorm ? WMTPixelFormatR32Float
        : format == WMTPixelFormatBC5_RGSnorm ? WMTPixelFormatRG32Float
@@ -139,7 +139,8 @@ TextureAllocation::TextureAllocation(
   gpuResourceID = textureDescriptor.gpu_resource_id;
   machPort = textureDescriptor.mach_port;
   // a MiB or more by an estimate of four bytes a texel, for the heartbeat
-  if (!flags.test(TextureAllocationFlag::AllocatedOnHeap) && !textureDescriptor.placement_sparse_page_size)
+  if (!flags.test(TextureAllocationFlag::AllocatedOnHeap) &&
+      textureDescriptor.placement_sparse_page_size == WMTSparsePageSize(0))
     kept_ = heartbeat::Keep(obj_, uint64_t(textureDescriptor.width) * textureDescriptor.height *
                                       textureDescriptor.depth * textureDescriptor.array_length *
                                       std::max(1u, uint32_t(textureDescriptor.sample_count)) * 4);
@@ -204,7 +205,7 @@ Texture::prepareAllocationViews(TextureAllocation &allocation) {
 }
 
 // a view's fields, which fill 64 bits between them
-static uint64_t
+static constexpr uint64_t
 ViewWord(const TextureViewDescriptor &descriptor) {
   return uint64_t(descriptor.format) | uint64_t(descriptor.type) << 24 | uint64_t(descriptor.firstMiplevel) << 32 |
          uint64_t(descriptor.miplevelCount) << 36 | uint64_t(descriptor.firstArraySlice) << 40 |

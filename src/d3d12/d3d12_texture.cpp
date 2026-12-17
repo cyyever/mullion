@@ -412,7 +412,7 @@ EncodeComponentMapping(UINT Shader4ComponentMapping, WMTPixelFormat Format) {
 
 // whether `count` slices from slice `first` lie in the `length` a resource has: a render target or depth stencil view
 // that runs past the end is refused, as Metal makes no view and no render pass of slices that are not there
-static bool
+static constexpr bool
 WithinSlices(UINT first, UINT count, UINT length) {
   return first < length && count <= length - first;
 }
@@ -1489,7 +1489,7 @@ public:
       else
         view_descriptor.miplevelCount = ViewDesc.TextureCubeArray.MipLevels;
       // the cubes from the face the view starts at: as many as asked, or the whole ones that are left
-      const UINT faces = 6;
+      constexpr UINT faces = 6;
       view_descriptor.firstArraySlice = ViewDesc.TextureCubeArray.First2DArrayFace;
       if (ViewDesc.TextureCubeArray.NumCubes == ~0u)
         view_descriptor.arraySize = (desc_.DepthOrArraySize - ViewDesc.TextureCubeArray.First2DArrayFace) / faces * faces;
@@ -2118,7 +2118,7 @@ CreateCommittedTexture(
   return texture->QueryInterface(riid, ppResource);
 }
 
-static bool
+static constexpr bool
 SameTexture(const WMTTextureInfo &a, const WMTTextureInfo &b) {
   return a.pixel_format == b.pixel_format && a.width == b.width && a.height == b.height && a.depth == b.depth &&
          a.array_length == b.array_length && a.type == b.type && a.mipmap_level_count == b.mipmap_level_count &&

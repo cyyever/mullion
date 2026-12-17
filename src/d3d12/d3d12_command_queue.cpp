@@ -85,7 +85,7 @@ DispatchesOverlap(const wmtcmd_base *cmd) {
   return false;
 }
 
-const GUID kD3D12CommandQueueDownlevelUUID = {
+constexpr GUID kD3D12CommandQueueDownlevelUUID = {
     .Data1=0x38a8c5ef, .Data2=0x7ccb, .Data3=0x4e81, .Data4={0x91, 0x4f, 0xa6, 0xe9, 0xd0, 0x72, 0xc4, 0x94}
 };
 
@@ -875,7 +875,11 @@ private:
       if (!trace::On(trace::Gpu))
         return std::chrono::milliseconds(10'000);
       auto given = env::getEnvVar("MULLION_TRACE_GPU_HANG_MS");
-      return std::chrono::milliseconds(given.empty() ? 2000 : std::max(1, std::atoi(given.c_str())));
+      if (given.empty())
+        return std::chrono::milliseconds(2000);
+      char *end = nullptr;
+      long ms = std::strtol(given.c_str(), &end, 10);
+      return std::chrono::milliseconds(end != given.c_str() ? std::max(1L, ms) : 2000L);
     }();
     return time;
   }
