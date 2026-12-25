@@ -4591,7 +4591,7 @@ public:
         batch->uploads.push_back(upload);
         if (batch->uploads.size() == 1) {
           WrittenInPass(resource);
-          pass_prelude_->emplace_back([batch](ArgumentEncodingContext &enc) { batch->prepare(enc); });
+          AddPrelude(pass_prelude_, [batch](ArgumentEncodingContext &enc) { batch->prepare(enc); });
           uploads_ = batch;
         }
       }

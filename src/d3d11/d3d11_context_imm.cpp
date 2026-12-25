@@ -122,7 +122,7 @@ public:
   MTLD3D11ImmediateContext(MTLD3D11Device *pDevice, CommandQueue &cmd_queue) :
       ImmediateContextBase(pDevice, ctx_state, pDevice->mutex),
       cmd_queue(cmd_queue),
-      ctx_state({cmd_queue}),
+      ctx_state{.cmd_queue = cmd_queue},
       d3dmt_(this, mutex),
       video_(this) {
         ignore_map_flag_no_wait_ = Config::getInstance().getOption<bool>("d3d11.ignoreMapFlagNoWait", false);
@@ -431,7 +431,7 @@ public:
       VisibilityQueryBoundary(active_visibility_queries_-- != 0);
       active_occlusion_queries_ -= desc.Query != D3D11_QUERY_PIPELINE_STATISTICS;
       EmitST([query = Rc(query)](ArgumentEncodingContext &enc) mutable {
-        enc.endVisibilityResultQuery(query);
+        enc.endVisibilityResultQuery(std::move(query));
       });
       promote_flush = true;
       if (desc.Query == D3D11_QUERY_PIPELINE_STATISTICS)

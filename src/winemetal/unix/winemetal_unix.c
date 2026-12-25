@@ -324,7 +324,10 @@ void cache_index_archive(const struct unixcall_generic_index_archive *params);
     return STATUS_SUCCESS;                                                                                             \
   }
 #define WMT_UNPACK_NONE(name)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
 WMT_UNIX_CALLS(WMT_UNPACK_NONE, WMT_UNPACK_NONE, WMT_UNPACK_GET, WMT_UNPACK_DO)
+#pragma clang diagnostic pop
 
 void
 fill_texture_descriptor(MTLTextureDescriptor *desc, struct WMTTextureInfo *info) {
@@ -1845,7 +1848,7 @@ temporal_scaler_warm_inputs(id<MTLDevice> device, id object, const struct WMTFXT
   textures[3] =
       warm_texture(device, info->output_format, info->output_width, info->output_height, scaler.outputTextureUsage);
   textures[4] = warm_texture(device, info->reactive_mask_format, info->input_width, info->input_height,
-                             scaler.reactiveTextureUsage);
+                             scaler.reactiveMaskTextureUsage);
   if (!textures[0] || !textures[1] || !textures[2] || !textures[3])
     return false;
   scaler.colorTexture = textures[0];
@@ -3947,7 +3950,11 @@ _MTLSharedEvent_setWin32EventAtValue(void *obj) {
                    pthread_mutex_unlock(&q->mutex);
                    if (runloop || stopped)
                      break;
+#if defined(__aarch64__)
                    __asm__ __volatile__("yield");
+#elif defined(__x86_64__) || defined(__i386__)
+                   __builtin_ia32_pause();
+#endif
                  }
                }];
   [hold release];
@@ -4062,8 +4069,11 @@ static NTSTATUS
 _MTLBuffer_updateContents(void *obj) {
   struct unixcall_mtlbuffer_updatecontents *params = obj;
   memcpy((void *)((char *)[(id<MTLBuffer>)params->buffer contents] + params->offset), params->data.ptr, params->length);
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
   if ([(id<MTLBuffer>)params->buffer storageMode] == MTLStorageModeManaged)
     [(id<MTLBuffer>)params->buffer didModifyRange:NSMakeRange(params->offset, params->length)];
+#pragma clang diagnostic pop
   return STATUS_SUCCESS;
 }
 

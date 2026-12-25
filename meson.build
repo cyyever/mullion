@@ -21,15 +21,17 @@ if build_machine.system() != 'darwin' or build_machine.cpu_family() != 'aarch64'
 endif
 compilers = [clang, clangpp]
 if mullion_crossbuild
-  if host_machine.system() != 'windows' or cpu_family != 'aarch64'
-    error('Use build-arm64ec.txt for the ARM64X DLLs')
+  if host_machine.system() != 'windows' or (cpu_family != 'aarch64' and cpu_family != 'x86_64')
+    error('Use build-arm64ec.txt for ARM64X or an x86_64-w64-mingw32 cross file for x86_64 DLLs')
   endif
   compilers += [cc, cpp]
-  foreach option : ['c_args', 'cpp_args', 'c_link_args', 'cpp_link_args']
-    if not get_option(option).contains('-marm64x')
-      error('Use build-arm64ec.txt with -marm64x for compilation and linking')
-    endif
-  endforeach
+  if cpu_family == 'aarch64'
+    foreach option : ['c_args', 'cpp_args', 'c_link_args', 'cpp_link_args']
+      if not get_option(option).contains('-marm64x')
+        error('Use build-arm64ec.txt with -marm64x for compilation and linking')
+      endif
+    endforeach
+  endif
 endif
 
 foreach compiler : compilers
@@ -137,16 +139,32 @@ else
 endif
 
 xcrun = find_program('xcrun')
+metal_prog = find_program('metal', native : true, required : false)
+metallib_prog = find_program('metallib', native : true, required : false)
 
-metalir_generator = generator(xcrun,
-  output    : [ '@BASENAME@.air'],
-  arguments : [ '-sdk', 'macosx', 'metal', '-o', '@OUTPUT@', '-c', '@INPUT@', '@EXTRA_ARGS@'],
-)
+if metal_prog.found()
+  metalir_generator = generator(metal_prog,
+    output    : [ '@BASENAME@.air'],
+    arguments : [ '-o', '@OUTPUT@', '-c', '@INPUT@', '@EXTRA_ARGS@'],
+  )
+else
+  metalir_generator = generator(xcrun,
+    output    : [ '@BASENAME@.air'],
+    arguments : [ '-sdk', 'macosx', 'metal', '-o', '@OUTPUT@', '-c', '@INPUT@', '@EXTRA_ARGS@'],
+  )
+endif
 
-metallib_generator = generator(xcrun,
-  output    : [ '@BASENAME@.metallib'],
-  arguments : [ '-sdk', 'macosx', 'metallib', '-o', '@OUTPUT@', '@INPUT@'],
-)
+if metallib_prog.found()
+  metallib_generator = generator(metallib_prog,
+    output    : [ '@BASENAME@.metallib'],
+    arguments : [ '-o', '@OUTPUT@', '@INPUT@'],
+  )
+else
+  metallib_generator = generator(xcrun,
+    output    : [ '@BASENAME@.metallib'],
+    arguments : [ '-sdk', 'macosx', 'metallib', '-o', '@OUTPUT@', '@INPUT@'],
+  )
+endif
 
 xxd = find_program('xxd')
 
@@ -187,7 +205,7 @@ else
   windows_native_install_dir = ''
 endif
 
-native_compiler_arch = 'arm64'
+native_compiler_arch = cpu_family == 'aarch64' ? 'arm64' : 'x86_64'
 
 # clang 23 accepts these flags together. if a toolchain rejects the group, keep every flag it supports.
 foreach lang : ['cpp', 'c']
@@ -208,10 +226,8 @@ foreach lang : ['cpp', 'c']
   add_project_link_arguments(flags, language: lang)
 endforeach
 
-# the oldest macOS Mullion runs on: the Metal bridge uses its APIs without asking whether they are there (residency
-# sets, row-major matrices in acceleration structures) and asks for what is newer. a Metal library made for a newer
-# macOS does not load on it, and the SDK's own version is the metal compiler's default
-macos_min = '-mmacosx-version-min=15.0'
+# Match the deployment target of the Flagon Wine runtime and embedded Metal libraries.
+macos_min = '-mmacosx-version-min=27.2'
 if mullion_crossbuild
   add_project_arguments(['-arch', native_compiler_arch], language: 'c',  native: true)
   add_project_arguments(['-arch', native_compiler_arch], language: 'cpp',  native: true)

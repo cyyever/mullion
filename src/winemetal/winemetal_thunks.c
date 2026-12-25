@@ -114,9 +114,16 @@ static uint64_t flight_started, flight_started_qpc;
 
 static inline uint64_t
 flight_ticks(void) {
+// ARM64EC code defines __x86_64__ too
+#if defined(__aarch64__) || defined(__arm64ec__)
   uint64_t ticks;
   __asm__ volatile("mrs %0, cntvct_el0" : "=r"(ticks));
   return ticks;
+#elif defined(__x86_64__) || defined(__i386__)
+  return __rdtsc();
+#else
+#error "the flight recorder has no counter for this CPU"
+#endif
 }
 static const void *flight_exception_site;
 #ifdef __arm64ec__
