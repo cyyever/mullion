@@ -834,8 +834,11 @@ unix_MTLBuffer_updateContents(
     obj_handle_t buffer, uint64_t offset, struct WMTConstMemoryPointer data, uint64_t length
 ) {
   memcpy((void *)((char *)[(id<MTLBuffer>)buffer contents] + offset), data.ptr, length);
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
   if ([(id<MTLBuffer>)buffer storageMode] == MTLStorageModeManaged)
     [(id<MTLBuffer>)buffer didModifyRange:NSMakeRange(offset, length)];
+#pragma clang diagnostic pop
 }
 
 

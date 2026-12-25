@@ -112,8 +112,17 @@ temporal_scaler_warm_inputs(id<MTLDevice> device, id object, const struct WMTFXT
                              output_motion ? info->output_height : info->input_height, scaler.motionTextureUsage);
   textures[3] =
       warm_texture(device, info->output_format, info->output_width, info->output_height, scaler.outputTextureUsage);
-  textures[4] = warm_texture(device, info->reactive_mask_format, info->input_width, info->input_height,
-                             scaler.reactiveTextureUsage);
+  MTLTextureUsage reactive_usage;
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 270000
+  if (@available(macOS 27.0, *))
+    reactive_usage = scaler.reactiveMaskTextureUsage;
+  else
+#endif
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    reactive_usage = scaler.reactiveTextureUsage;
+#pragma clang diagnostic pop
+  textures[4] = warm_texture(device, info->reactive_mask_format, info->input_width, info->input_height, reactive_usage);
   if (!textures[0] || !textures[1] || !textures[2] || !textures[3])
     return false;
   scaler.colorTexture = textures[0];

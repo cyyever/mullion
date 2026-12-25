@@ -63,8 +63,8 @@ template <typename T, bool Public = true> class Com {
   template <typename T2, bool Public2> friend class Com;
 
 public:
-  Com() {}
-  Com(std::nullptr_t) {}
+  Com() noexcept = default;
+  Com(std::nullptr_t) noexcept {}
   Com(T *object) : m_ptr(object) { this->incRef(); }
 
   Com(const Com &other) : m_ptr(other.m_ptr) { this->incRef(); }

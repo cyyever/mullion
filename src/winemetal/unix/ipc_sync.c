@@ -162,7 +162,11 @@ unix_MTLSharedEvent_setWin32EventAtValue(
                    pthread_mutex_unlock(&q->mutex);
                    if (runloop || stopped)
                      break;
+#if defined(__aarch64__)
                    __asm__ __volatile__("yield");
+#elif defined(__x86_64__) || defined(__i386__)
+                   __builtin_ia32_pause();
+#endif
                  }
                }];
   [hold release];
