@@ -1,6 +1,7 @@
 #import <Foundation/Foundation.h>
 #include <os/lock.h>
 #include <stdatomic.h>
+#include <stdio.h>
 #include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/time.h>
@@ -593,12 +594,15 @@ new_store_key(const void *bytes, uint64_t length) {
 
 - (void)indexArchive:(uint64_t)file keys:(NSData *)keys stride:(uint64_t)stride {
   if (!_archive_stmt) {
-    NSString *sql = [NSString stringWithFormat:
-        @"INSERT INTO cache_%llu (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = "
+    char sql[512];
+    int length = snprintf(sql, sizeof(sql),
+        "INSERT INTO cache_%llu (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = "
          "CASE WHEN length(value) = 0 OR length(value) %% %zu THEN excluded.value ELSE "
          "CAST(substr(value, -%zu) || excluded.value AS BLOB) END",
-        _version, sizeof(file), (WMTArchiveFileLimit - 1) * sizeof(file)];
-    if (sqlite3_prepare_v2(_db, sql.UTF8String, -1, &_archive_stmt, NULL) != SQLITE_OK) {
+        _version, sizeof(file), (WMTArchiveFileLimit - 1) * sizeof(file));
+    if (length < 0 || (size_t)length >= sizeof(sql))
+      return;
+    if (sqlite3_prepare_v2(_db, sql, length, &_archive_stmt, NULL) != SQLITE_OK) {
       NSLog(@"[CacheWriter] Failed to prepare archive index: %s", sqlite3_errmsg(_db));
       return;
     }
